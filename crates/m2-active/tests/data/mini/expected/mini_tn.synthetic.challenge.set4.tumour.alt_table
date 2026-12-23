@@ -1,0 +1,7 @@
+#<METADATA>SAMPLE=synthetic.challenge.set4.tumour
+context	ref_count	alt_count	ref_f1r2	alt_f1r2	depth	alt
+TTA	27	4	7	3	31	A
+ACC	27	2	10	0	29	A
+GCC	19	14	8	4	33	T
+GGT	21	4	10	3	25	C
+CAA	13	9	3	2	22	G

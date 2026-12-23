@@ -158,13 +158,157 @@ pub fn coordinate_compare_keys(a: &SortKey, b: &SortKey) -> Ordering {
     } else if a_reverse { Ordering::Greater } else { Ordering::Less }
 }
 
+/// Index files htslib / htsjdk look for next to an alignment file: `x.bam.bai`, `x.bai`, `.csi`, and for CRAM
+/// `x.cram.crai`, `x.crai`.
+fn index_candidates(path: &Path) -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    for ext in ["bai", "csi", "crai"] {
+        let mut s = path.as_os_str().to_os_string();
+        s.push(".");
+        s.push(ext);
+        v.push(std::path::PathBuf::from(s));
+        v.push(path.with_extension(ext));
+    }
+    v
+}
+
+/// Open a coordinate-sorted, indexed BAM or CRAM for interval queries. `reference` (the `-R` FASTA, plain or
+/// bgzip-compressed) is what a CRAM is decoded against. The index may be `x.bam.bai` / `x.bai` / `.csi`
+/// (BAM) or `x.cram.crai` / `x.crai` (CRAM), as accepted by GATK. All failures are reported as readable errors.
+pub fn open_indexed(path: &Path, reference: Option<&Path>) -> Result<bam::IndexedReader> {
+    let is_remote = path.to_str().is_some_and(|s| s.contains("://"));
+    if !is_remote {
+        if !path.is_file() { return Err(Error::msg(format!("input file {} does not exist or is not a file", path.display()))); }
+        if !index_candidates(path).iter().any(|p| p.is_file()) {
+            let sort_order = bam::Reader::from_path(path).ok().and_then(|r| {
+                let text = String::from_utf8_lossy(r.header().as_bytes()).into_owned();
+                text.lines().find(|l| l.starts_with("@HD")).and_then(|l| l.split('\t').find_map(|f| f.strip_prefix("SO:").map(|s| s.to_string())))
+            });
+            let so = match sort_order.as_deref() {
+                Some("coordinate") => String::new(),
+                Some(o) => format!(" Its header declares sort order '{}'.", o),
+                None => " Its header declares no sort order.".to_string(),
+            };
+            return Err(Error::msg(format!("no index found for {} (looked for {} and {}).{} Inputs must be coordinate-sorted and indexed (samtools sort, samtools index)",
+                                          path.display(), index_candidates(path)[0].display(), index_candidates(path)[1].display(), so)));
+        }
+    }
+    let mut reader = bam::IndexedReader::from_path(path).map_err(|e| Error::msg(format!("cannot open {} with its index: {}", path.display(), e)))?;
+    if let Some(r) = reference {
+        // only CRAM decoding uses it; harmless for BAM
+        reader.set_reference(r).map_err(|e| Error::msg(format!("cannot use reference {} for {}: {}", r.display(), path.display(), e)))?;
+    }
+    Ok(reader)
+}
+
+/// One index query: all records overlapping `span`, minus those starting at or before `prev_end` (they were
+/// returned by the query before; htsjdk's multi-interval query returns every record once) and - if `filter` -
+/// minus those that overlap none of the intervals the query stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FetchUnit { pub span: Loc, pub prev_end: i64, pub filter: bool }
+
+/// Intervals closer than this are queried together in a CRAM without a readable `.crai`.
+const CRAM_COALESCE_GAP: i64 = 100_000;
+
+/// How to query one input file efficiently. BAM: one query per interval (the index is fine-grained). CRAM: a
+/// query decodes whole slices (10,000 reads by default), so nearby intervals are fetched in one go and the
+/// records between them are dropped by an overlap test - the resulting record sequence is the same.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FileLayout {
+    pub is_cram: bool,
+    /// CRAM: alignment starts of the slices per contig index (ascending), from the `.crai`
+    pub slice_starts: Option<Vec<Vec<i64>>>,
+}
+
+impl FileLayout {
+    pub(crate) fn of(path: &Path, n_contigs: usize) -> FileLayout {
+        use std::io::Read as _;
+        let mut magic = [0u8; 4];
+        let is_cram = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"CRAM";
+        if !is_cram { return FileLayout::default(); }
+        let crai = index_candidates(path).into_iter().find(|p| p.extension().is_some_and(|e| e == "crai") && p.is_file());
+        let slice_starts = crai.and_then(|p| std::fs::File::open(p).ok()).and_then(|f| {
+            let mut text = String::new();
+            flate2::read::MultiGzDecoder::new(f).read_to_string(&mut text).ok()?;
+            Self::parse_crai(&text, n_contigs)
+        });
+        FileLayout { is_cram, slice_starts }
+    }
+
+    /// `.crai` lines: sequence id, alignment start, span, container offset, slice offset, slice size.
+    fn parse_crai(text: &str, n_contigs: usize) -> Option<Vec<Vec<i64>>> {
+        let mut starts = vec![Vec::new(); n_contigs];
+        for line in text.lines() {
+            let mut f = line.split('\t');
+            let (seq, start) = (f.next()?.parse::<i64>().ok()?, f.next()?.parse::<i64>().ok()?);
+            if seq >= 0 && (seq as usize) < n_contigs { starts[seq as usize].push(start); }
+        }
+        for v in starts.iter_mut() { v.sort_unstable(); v.dedup(); }
+        Some(starts)
+    }
+
+    /// number of slices starting in `(a, b]` on contig `tid`
+    pub(crate) fn slices_starting_in(&self, tid: i32, a: i64, b: i64) -> Option<usize> {
+        let v = self.slice_starts.as_ref()?.get(tid as usize)?;
+        Some(v.partition_point(|&s| s <= b) - v.partition_point(|&s| s <= a))
+    }
+
+    /// The queries for a list of sorted, non-overlapping intervals.
+    pub(crate) fn fetch_units(&self, intervals: &[Loc]) -> Vec<FetchUnit> {
+        let mut out: Vec<FetchUnit> = Vec::new();
+        for iv in intervals {
+            if let Some(last) = out.last_mut() {
+                if self.is_cram && last.span.tid == iv.tid {
+                    // two intervals that touch the same or adjacent slices cost no more when fetched together
+                    let together = match self.slices_starting_in(iv.tid, last.span.end, iv.start) { Some(n) => n <= 1, None => iv.start - last.span.end <= CRAM_COALESCE_GAP };
+                    if together { last.span.end = iv.end; last.filter = true; continue; }
+                }
+            }
+            let prev_end = match out.last() { Some(l) if l.span.tid == iv.tid => l.span.end, _ => 0 };
+            out.push(FetchUnit { span: *iv, prev_end, filter: false });
+        }
+        out
+    }
+}
+
+/// Does the record overlap one of `intervals` (sorted, non-overlapping)? Record span as htslib / htsjdk queries
+/// see it: an unmapped or cigar-less record occupies one base.
+#[inline]
+pub(crate) fn overlaps_any(intervals: &[Loc], rec: &bam::Record) -> bool {
+    let tid = rec.tid();
+    let start = rec.pos() + 1;
+    let mut ref_len = 0i64;
+    if !rec.is_unmapped() {
+        for &c in rec.raw_cigar() { if matches!(c & 0xf, 0 | 2 | 3 | 7 | 8) { ref_len += (c >> 4) as i64; } }
+    }
+    let end = start + ref_len.max(1) - 1;
+    let i = intervals.partition_point(|iv| (iv.tid, iv.end) < (tid, start));
+    i < intervals.len() && intervals[i].tid == tid && intervals[i].start <= end
+}
+
+/// The inputs must be coordinate-sorted: within one index query the alignment starts never decrease.
+#[inline]
+pub(crate) fn check_sorted(path: &Path, rec: &bam::Record, last_pos: &mut i64) -> Result<()> {
+    let pos = rec.pos();
+    if pos < *last_pos {
+        return Err(Error::msg(format!("{} is not coordinate-sorted: read {} at position {} follows a read at position {}. Sort and index the file (samtools sort, samtools index)",
+                                      path.display(), String::from_utf8_lossy(rec.qname()), pos + 1, *last_pos + 1)));
+    }
+    *last_pos = pos;
+    Ok(())
+}
+
 struct FileCursor {
+    path: std::path::PathBuf,
+    /// alignment start of the previous record of the current fetch
+    last_pos: i64,
     reader: bam::IndexedReader,
     record: bam::Record,
-    /// intervals still to fetch (index into the shared list)
+    layout: FileLayout,
+    /// the index queries for the current traversal bounds
+    units: Vec<FetchUnit>,
+    /// queries still to make (index into `units`)
     next_interval: usize,
-    /// end of the previously fetched interval on this contig (reads starting at or before it were already returned)
-    prev_end: i64,
     fetching: bool,
     head: Option<(Read, RecordExtra)>,
 }
@@ -177,16 +321,20 @@ pub struct MergedBamReader {
 }
 
 impl MergedBamReader {
-    pub fn open<P: AsRef<Path>>(paths: &[P]) -> Result<(MergedBamReader, MergedHeader)> {
+    pub fn open<P: AsRef<Path>>(paths: &[P]) -> Result<(MergedBamReader, MergedHeader)> { Self::open_with_reference(paths, None) }
+
+    /// Open BAM and/or CRAM files; `reference` is needed to decode CRAM.
+    pub fn open_with_reference<P: AsRef<Path>>(paths: &[P], reference: Option<&Path>) -> Result<(MergedBamReader, MergedHeader)> {
         let mut files = Vec::new();
         let mut headers = Vec::new();
         for p in paths {
-            let reader = bam::IndexedReader::from_path(p.as_ref()).map_err(|e| Error::msg(format!("cannot open indexed BAM {}: {}", p.as_ref().display(), e)))?;
+            let reader = open_indexed(p.as_ref(), reference)?;
             let hv = reader.header();
             let names: Vec<String> = hv.target_names().iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect();
             let lengths: Vec<i64> = (0..names.len()).map(|i| hv.target_len(i as u32).unwrap_or(0) as i64).collect();
+            let layout = FileLayout::of(p.as_ref(), names.len());
             headers.push((String::from_utf8_lossy(hv.as_bytes()).into_owned(), SeqDict { names, lengths }));
-            files.push(FileCursor { reader, record: bam::Record::new(), next_interval: 0, prev_end: 0, fetching: false, head: None });
+            files.push(FileCursor { path: p.as_ref().to_path_buf(), last_pos: -1, reader, record: bam::Record::new(), layout, units: Vec::new(), next_interval: 0, fetching: false, head: None });
         }
         let header = MergedHeader::from_headers(&headers)?;
         Ok((MergedBamReader { files, intervals: Vec::new(), pq: JavaPriorityQueue::new() }, header))
@@ -197,7 +345,7 @@ impl MergedBamReader {
     pub fn set_traversal_bounds(&mut self, intervals: &[Loc], header: &MergedHeader) -> Result<()> {
         self.intervals = intervals.to_vec();
         self.pq = JavaPriorityQueue::new();
-        for f in self.files.iter_mut() { f.next_interval = 0; f.prev_end = 0; f.fetching = false; f.head = None; }
+        for f in self.files.iter_mut() { f.units = f.layout.fetch_units(intervals); f.next_interval = 0; f.fetching = false; f.head = None; }
         for i in 0..self.files.len() {
             self.advance(i, header)?;
             // MergingSamRecordIterator: addIfNotEmpty in reader order
@@ -218,22 +366,24 @@ impl MergedBamReader {
         f.head = None;
         loop {
             if !f.fetching {
-                if f.next_interval >= intervals.len() { return Ok(()); }
-                let iv = intervals[f.next_interval];
-                f.reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("BAM fetch failed: {}", e)))?;
+                if f.next_interval >= f.units.len() { return Ok(()); }
+                let iv = f.units[f.next_interval].span;
+                f.reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("query of {} failed: {}", f.path.display(), e)))?;
                 f.fetching = true;
+                f.last_pos = -1;
             }
             match f.reader.read(&mut f.record) {
                 None => {
-                    let iv = intervals[f.next_interval];
-                    f.prev_end = if f.next_interval + 1 < intervals.len() && intervals[f.next_interval + 1].tid == iv.tid { iv.end } else { 0 };
                     f.next_interval += 1;
                     f.fetching = false;
                 }
-                Some(Err(e)) => return Err(Error::msg(format!("BAM read failed: {}", e))),
+                Some(Err(e)) => return Err(Error::msg(format!("reading {} failed: {}", f.path.display(), e))),
                 Some(Ok(())) => {
+                    check_sorted(&f.path, &f.record, &mut f.last_pos)?;
                     // a read overlapping two query intervals is returned once by htsjdk's multi-interval query
-                    if f.record.pos() + 1 <= f.prev_end { continue; }
+                    let unit = f.units[f.next_interval];
+                    if f.record.pos() + 1 <= unit.prev_end { continue; }
+                    if unit.filter && !overlaps_any(intervals, &f.record) { continue; }
                     f.head = Some(record_to_read(&f.record, i, header)?);
                     return Ok(());
                 }

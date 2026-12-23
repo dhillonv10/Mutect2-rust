@@ -4,8 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+flate2 = "1.1.11"
 m2-core = { path = "../m2-core" }
-rust-htslib = { version = "2.0.0", default-features = false, features = ["libdeflate"] }
+rust-htslib = { version = "2.0.0", default-features = false, features = ["libdeflate", "bzip2", "lzma"] }
 
 [[bin]]
 name = "m2_regions"

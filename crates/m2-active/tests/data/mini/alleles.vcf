@@ -1,0 +1,11 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=bad,Description="filtered record">
+##contig=<ID=mini,length=12000>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+mini	40	.	A	C	.	.	.
+mini	3000	.	G	A	.	.	.
+mini	3500	.	T	A	.	bad	.
+mini	5000	.	TTCTCT	T	.	.	.
+mini	6480	.	C	A	.	PASS	.
+mini	9000	.	C	A	.	.	.
+mini	11990	.	A	C	.	.	.

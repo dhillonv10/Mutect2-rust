@@ -1,7 +1,7 @@
 //! `Mutect2Engine.isActive(...)` and its helpers (`PileupQualBuffer`, `getCurrentOrFollowingIndelLength`,
 //! `indelQual`, `isNextToUsefulSoftClip`, callable-site counting), default code path:
-//! no forced alleles (`--alleles`), no pileup detection, no f1r2 collection, no mutect3 training mode.
-//! Germline-resource and panel-of-normals lookups are available through the [`LocusResources`] hook.
+//! no pileup detection, no mutect3 training mode. Germline-resource, panel-of-normals and given-alleles
+//! (`--alleles`) lookups are available through the [`LocusResources`] hook; F1R2 collection is in `f1r2.rs`.
 
 use crate::libs::{AlignmentContext, LocusIteratorByState, PileupElement};
 use crate::local_util::*;
@@ -51,6 +51,17 @@ pub trait LocusResources: Send {
     /// traversal needs one per worker; the default (`None`) makes a traversal with resources single-threaded.
     /// Lookups must not depend on the order in which loci are queried.
     fn try_clone(&self) -> Option<Box<dyn LocusResources>> { None }
+    /// Force-calling (`--alleles`): true if the locus is covered by a record of the given-alleles VCF that counts
+    /// for `isActive`, i.e. `features.getValues(MTAC.alleles, ref).stream().anyMatch(vc -> MTAC.forceCallFiltered ||
+    /// vc.isNotFiltered())` - any record whose span (start .. end, as htsjdk computes it) contains `pos` and that
+    /// is unfiltered (or any record at all with `--force-call-filtered-alleles`). Such a locus is active
+    /// (probability 1) whatever the pileup, even without reads; it is not counted as callable and no F1R2
+    /// counts are taken there. Default: no given alleles.
+    fn is_forced_active(&mut self, _tid: i32, _pos: i64) -> bool { false }
+    /// The smallest locus `>= from` on contig `tid` for which [`LocusResources::is_forced_active`] is true, if
+    /// any. Must be consistent with `is_forced_active`; the traversal uses it to step over read-free stretches
+    /// and to place the chunk boundaries of the parallel mode. Default: none.
+    fn next_forced_active(&mut self, _tid: i32, _from: i64) -> Option<i64> { None }
 }
 
 /// `Mutect2Engine.PileupQualBuffer`
@@ -198,6 +209,11 @@ pub struct MutectActivityEvaluator {
     normal: PileupQualBuffer,
     math: LlrMath,
     resources: Option<Box<dyn LocusResources>>,
+    /// `Mutect2Engine.f1R2CountsCollector` (`--f1r2-tar-gz`)
+    f1r2: Option<crate::f1r2::F1r2Collector>,
+    /// false while the parallel mode pre-computes activity on reads whose qualities are not yet in the state
+    /// GATK would see (the counts are then taken when the chunk is replayed by the serial engine)
+    pub(crate) f1r2_collecting: bool,
     /// `Mutect2Engine.callableSites` (written to the `.stats` file as "callable")
     pub callable_sites: u64,
 }
@@ -218,8 +234,31 @@ impl MutectActivityEvaluator {
             normal: PileupQualBuffer::default(),
             math: LlrMath::new(),
             resources: None,
+            f1r2: None,
+            f1r2_collecting: true,
             callable_sites: 0,
         }
+    }
+
+    /// Switch on F1R2 collection for the tumor samples (`samples`: all sample names in canonical order).
+    pub(crate) fn enable_f1r2(&mut self, params: crate::f1r2::F1r2Params, samples: &[String]) {
+        self.f1r2 = Some(crate::f1r2::F1r2Collector::new(params, samples, &self.is_normal));
+    }
+    pub(crate) fn has_f1r2(&self) -> bool { self.f1r2.is_some() }
+    /// The F1R2 counts collected since the last call (None if collection is off).
+    pub(crate) fn take_f1r2(&mut self) -> Option<crate::f1r2::F1r2Counts> { self.f1r2.as_mut().map(|c| c.take()) }
+    pub(crate) fn drain_f1r2_alt(&mut self) -> Option<Vec<Vec<crate::f1r2::AltSiteRecord>>> { self.f1r2.as_mut().map(|c| c.drain_alt()) }
+
+    /// `forceCallingAllelesPresent && features.getValues(MTAC.alleles, ref)...anyMatch(...)`: the first statement
+    /// of `Mutect2Engine.isActive`, evaluated for every locus (also those without reads).
+    #[inline]
+    pub(crate) fn is_forced_active(&mut self, tid: i32, pos: i64) -> bool {
+        match self.resources.as_mut() { Some(r) => r.is_forced_active(tid, pos), None => false }
+    }
+    /// See [`LocusResources::next_forced_active`].
+    #[inline]
+    pub(crate) fn next_forced_active(&mut self, tid: i32, from: i64) -> Option<i64> {
+        match self.resources.as_mut() { Some(r) => r.next_forced_active(tid, from), None => None }
     }
 
     pub fn set_resources(&mut self, r: Option<Box<dyn LocusResources>>) { self.resources = r; }
@@ -260,17 +299,23 @@ impl MutectActivityEvaluator {
     }
 
     /// `Mutect2Engine.isActive`: returns the activity probability (0.0 or 1.0) of the locus.
-    /// `ref_base` is the (normalised) reference base at the locus.
-    pub(crate) fn is_active(&mut self, ctx: &AlignmentContext, store: &ReadStore, ref_base: u8) -> f64 {
-        self.is_active_pileup(&ContextPileup { ctx, store }, ctx.tid, ctx.pos, ref_base)
+    /// `contig`: the (normalised) bases of the whole contig.
+    pub(crate) fn is_active(&mut self, ctx: &AlignmentContext, store: &ReadStore, contig: &[u8]) -> f64 {
+        self.is_active_pileup(&ContextPileup { ctx, store }, ctx.tid, ctx.pos, contig)
     }
 
     /// `Mutect2Engine.isActive`: returns the activity probability (0.0 or 1.0) of the locus.
-    /// `ref_base` is the (normalised) reference base at the locus.
-    pub(crate) fn is_active_pileup<P: Pileup>(&mut self, ctx: &P, tid: i32, pos: i64, ref_base: u8) -> f64 {
+    /// `contig`: the (normalised) bases of the whole contig. The caller has already dealt with forced alleles
+    /// ([`MutectActivityEvaluator::is_forced_active`]).
+    pub(crate) fn is_active_pileup<P: Pileup>(&mut self, ctx: &P, tid: i32, pos: i64, contig: &[u8]) -> f64 {
+        let ref_base = contig.get((pos - 1) as usize).copied().unwrap_or(b'N');
         let pileup_size = ctx.len();
         if pileup_size == 0 { return 0.0; }
         if pileup_size >= self.min_callable_depth { self.callable_sites += 1; }
+        // f1R2CountsCollector.ifPresent(collector -> collector.process(tumorPileup, ref))
+        if self.f1r2_collecting {
+            if let Some(c) = self.f1r2.as_mut() { c.process(ctx, &self.is_normal, pos, contig); }
+        }
 
         Self::accumulate_quals(&mut self.tumor, &self.is_normal, false, ctx, pos, ref_base, self.pcr_snv_qual, self.correction);
         let best_tumor = self.tumor.likeliest_index();

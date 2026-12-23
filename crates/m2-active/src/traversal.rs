@@ -286,7 +286,7 @@ impl Shard {
     /// probability to the activity profile, i.e. (a) no read pileup before the next non-empty locus,
     /// (b) the profile cannot pop a region at any of the skipped loci, (c) no pending region becomes ready,
     /// (d) all skipped loci and the following one lie in the same traversal interval. Returns true if it skipped.
-    fn skip_empty_loci(&mut self, padding: i64) -> bool {
+    fn skip_empty_loci(&mut self, padding: i64, evaluator: &mut MutectActivityEvaluator) -> bool {
         let Some(cur) = self.current_interval else { return false };
         // the interval containing `cur` must continue beyond it (then iv_pos == cur + 1)
         if self.iv_idx >= self.intervals.len() || self.iv_pos != cur + 1 { return false; }
@@ -303,6 +303,11 @@ impl Shard {
             m = m.min((front.loc.end + padding).min(self.contig_len) - cur + 1);
         }
         if m <= 0 { return false; }
+        // (e) none of the skipped loci is active without reads (given alleles)
+        if evaluator.has_resources() {
+            if let Some(f) = evaluator.next_forced_active(self.tid, cur) { m = m.min(f - cur); }
+            if m <= 0 { return false; }
+        }
         self.profile.add_zeros(cur, m);
         self.current_interval = Some(cur + m);
         self.iv_pos = cur + m + 1;
@@ -315,15 +320,15 @@ impl Shard {
         let (min_size, max_size, padding) = (env.params.min_assembly_region_size, env.params.max_assembly_region_size, env.params.assembly_region_padding);
         let mut next_region: Option<ProfileRegion> = None;
         while self.locus_has_next() && next_region.is_none() {
-            if self.skip_empty_loci(padding) { continue; }
+            if self.skip_empty_loci(padding, env.evaluator) { continue; }
             let pileup = self.locus_next(env)?;
             if !self.profile.is_empty() {
                 let force_conversion = pileup.pos != self.profile.end() + 1;
                 self.profile.pop_ready_assembly_regions(min_size, max_size, force_conversion, &mut self.pending_regions);
             }
-            let prob = if pileup.elements.is_empty() { 0.0 } else {
-                let ref_base = self.contig_seq.get((pileup.pos - 1) as usize).copied().unwrap_or(b'N');
-                env.evaluator.is_active(&pileup, &self.store, ref_base)
+            // Mutect2Engine.isActive: given alleles first (also for an empty pileup), then the empty-pileup case
+            let prob = if env.evaluator.is_forced_active(self.tid, pileup.pos) { 1.0 } else if pileup.elements.is_empty() { 0.0 } else {
+                env.evaluator.is_active(&pileup, &self.store, &self.contig_seq)
             };
             self.profile.add(pileup.pos, prob);
             // a pending region becomes ready once the locus iterator is past the end of its padded span
@@ -422,6 +427,7 @@ pub struct Traversal {
     failed: bool,
     started: bool,
     par: Option<crate::parallel::ParallelTraversal>,
+    f1r2: Option<crate::f1r2::F1r2Sink>,
 }
 
 /// sort + merge overlapping/abutting intervals (`IntervalMergingRule.ALL`)
@@ -446,9 +452,13 @@ impl Traversal {
     /// * `params.threads`: 1 = single-threaded reference mode, 0 = one thread per available core
     pub fn new<P: AsRef<Path>, Q: AsRef<Path>>(bams: &[P], reference: Q, intervals: &[Loc], normal_samples: &[String], params: Params) -> Result<Traversal> {
         params.validate()?;
-        let (reader, header) = MergedBamReader::open(bams)?;
         let reference_path = reference.as_ref().to_path_buf();
         let reference = Reference::open(&reference_path)?;
+        let (reader, header) = MergedBamReader::open_with_reference(bams, Some(&reference_path))?;
+        if header.samples.is_empty() {
+            // GATK: "UserException: ... no samples" - every read needs a read group with a sample
+            return Err(Error::msg("the input files have no @RG header line with an SM (sample) field; read groups with sample names are required (e.g. picard AddOrReplaceReadGroups)"));
+        }
         // Mutect2Engine: decodeSampleNameIfNecessary + checkSampleInBamHeader
         let mut is_normal = vec![false; header.samples.len()];
         for n in normal_samples {
@@ -476,14 +486,24 @@ impl Traversal {
             let len = dict.len(s.tid);
             s.padded = sort_and_merge(s.intervals.iter().map(|l| l.expand_within_contig(params.assembly_region_padding, len)).collect());
         }
-        let evaluator = MutectActivityEvaluator::new(is_normal.clone(), &params);
+        // contigs that are only in the reads are an error when (and if) the traversal reaches them
+        reference.check_compatible(dict, &[])?;
+        let mut evaluator = MutectActivityEvaluator::new(is_normal.clone(), &params);
+        let f1r2 = match &params.f1r2 {
+            Some(f) => {
+                if is_normal.iter().all(|&n| n) { return Err(Error::msg("F1R2 collection needs at least one tumor sample")); }
+                evaluator.enable_f1r2(f.clone(), &header.samples);
+                Some(crate::f1r2::F1r2Sink::new(f.clone(), &header.samples, &is_normal)?)
+            }
+            None => None,
+        };
         let rng = JavaRandom::new(params.random_seed);
         let header = Arc::new(header);
         let src = SerialSource { reader, header: header.clone(), params: params.clone(), counts: FilterCounts::default(), rng, pipeline: Pipeline::new(&params), contig: Arc::new(Vec::new()), reads_downsampled: 0 };
         Ok(Traversal {
             header, params, bams: bams.iter().map(|p| p.as_ref().to_path_buf()).collect(), reference_path, src, evaluator,
             reference, shards: Arc::new(shards), next_shard: 0, cur: None, next_read_id: 0, is_normal, regions: 0, active_regions: 0, failed: false,
-            started: false, par: None,
+            started: false, par: None, f1r2,
         })
     }
 
@@ -516,6 +536,17 @@ impl Traversal {
     /// chunks processed as a stream).
     pub fn parallel_chunk_counts(&self) -> Option<(usize, usize, usize)> { self.par.as_ref().map(|p| p.chunk_counts()) }
 
+    /// `Mutect2.onTraversalSuccess` / `closeTool`: write the F1R2 counts (`Params::f1r2`) gathered by the
+    /// traversal as `--f1r2-tar-gz` file. To be called once, after the iterator is exhausted.
+    pub fn write_f1r2<P: AsRef<Path>>(&mut self, output: P) -> Result<()> {
+        match self.f1r2.take() {
+            Some(sink) => sink.finish(output),
+            None => Err(Error::msg("F1R2 collection was not requested (Params::f1r2) or its output has already been written")),
+        }
+    }
+    /// Alt-site records gathered so far by the F1R2 collection (None if it is off).
+    pub fn f1r2_alt_records(&self) -> Option<u64> { self.f1r2.as_ref().map(|s| s.alt_records()) }
+
     /// Number of threads the traversal may use (`Params::threads`, 0 = all cores).
     fn resolved_threads(&self) -> usize {
         if self.params.threads == 0 { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) } else { self.params.threads }
@@ -536,11 +567,16 @@ impl Traversal {
                     None => return Ok(()), // resources cannot be shared between workers: stay single-threaded
                 }
             }
+            if let Some(f) = &self.params.f1r2 { e.enable_f1r2(f.clone(), &self.header.samples); }
             evaluators.push(e);
         }
+        // one more instance for the merge thread (it must not cut the read stream next to a forced-active locus)
+        let forced = if self.evaluator.has_resources() {
+            match self.evaluator.clone_resources() { Some(r) => Some(r), None => return Ok(()) }
+        } else { None };
         self.par = Some(crate::parallel::ParallelTraversal::start(crate::parallel::Config {
             bams: self.bams.clone(), reference_path: self.reference_path.clone(), header: self.header.clone(), params: self.params.clone(),
-            shards: self.shards.clone(), evaluators,
+            shards: self.shards.clone(), evaluators, forced,
         })?);
         Ok(())
     }
@@ -549,7 +585,8 @@ impl Traversal {
         let plan = self.shards[idx].clone();
         let name = self.header.seq_dict.name(plan.tid).to_string();
         let contig_len = self.header.seq_dict.len(plan.tid);
-        let contig_seq = Arc::new(self.reference.load_contig(&name)?);
+        let ref_tid = self.reference.dict().tid(&name).ok_or_else(|| Error::msg(format!("contig {} of the reads is not in the reference", name)))?;
+        let contig_seq = self.reference.contig(ref_tid)?;
         self.src.reader.set_traversal_bounds(&plan.padded, &self.header)?;
         self.src.pipeline = Pipeline::new(&self.params);
         self.src.contig = contig_seq.clone();
@@ -560,17 +597,30 @@ impl Traversal {
 
     fn next_region(&mut self) -> Result<Option<AssemblyRegion>> {
         if !self.started { self.start()?; }
-        if let Some(par) = self.par.as_mut() { return par.next_region(); }
+        if let Some(par) = self.par.as_mut() {
+            let r = par.next_region()?;
+            if let Some(sink) = self.f1r2.as_mut() {
+                for c in par.take_f1r2() { sink.absorb(c)?; }
+            }
+            return Ok(r);
+        }
         loop {
             if self.cur.is_none() {
-                if self.next_shard >= self.shards.len() { return Ok(None); }
+                if self.next_shard >= self.shards.len() {
+                    if let (Some(sink), Some(c)) = (self.f1r2.as_mut(), self.evaluator.take_f1r2()) { sink.absorb(c)?; }
+                    return Ok(None);
+                }
                 let idx = self.next_shard;
                 self.next_shard += 1;
                 self.cur = Some(self.open_shard(idx)?);
             }
             let shard = self.cur.as_mut().unwrap();
             match shard.next_region(&mut Env { src: &mut self.src, evaluator: &mut self.evaluator, params: &self.params })? {
-                Some(region) => return Ok(Some(region)),
+                Some(region) => {
+                    // keep the alt-site records out of memory (the histograms stay in the collector)
+                    if let (Some(sink), Some(alt)) = (self.f1r2.as_mut(), self.evaluator.drain_f1r2_alt()) { sink.absorb_alt(alt)?; }
+                    return Ok(Some(region));
+                }
                 None => {
                     self.next_read_id = shard.next_read_id();
                     self.src.reads_downsampled += self.src.pipeline.downsampler.discarded;

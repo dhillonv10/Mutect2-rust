@@ -28,8 +28,9 @@
 //!   it is parked and finished by whichever worker publishes the origin.
 
 use crate::activity::{BandPassActivityProfile, ProfileRegion};
-use crate::bam_input::{coordinate_compare_keys, empty_read, fill_light_read, fill_read, SortKey};
+use crate::bam_input::{coordinate_compare_keys, empty_read, fill_light_read, fill_read, overlaps_any, FetchUnit, FileLayout, SortKey};
 use crate::downsampler::{Downsampled, MutectDownsampler};
+use crate::f1r2::F1r2Counts;
 use crate::filters::{first_failing_cheap_filter, first_failing_expensive_filter, FilterCounts};
 use crate::fragments::{adjust_quals_of_overlapping_paired_fragments, pairs_by_sample};
 use crate::header::MergedHeader;
@@ -89,6 +90,8 @@ pub(crate) struct Config {
     pub shards: Arc<Vec<ShardPlan>>,
     /// one per worker thread
     pub evaluators: Vec<MutectActivityEvaluator>,
+    /// given-alleles lookup for the merge thread (chunk boundaries must keep away from forced-active loci)
+    pub forced: Option<Box<dyn crate::mutect_active::LocusResources>>,
 }
 
 /// Worker threads for a budget of `threads` busy threads: the readers and the merge thread together need
@@ -281,30 +284,56 @@ fn pack_body(buf: &mut Vec<u8>, r: &Read) {
 /// A unit of work for the reader threads of one file: a few consecutive fetches. `(interval, previous end)`:
 /// records starting at or before `previous end` were already returned by the fetch before (htsjdk returns a
 /// record overlapping several query intervals once).
-struct Segment { tid: i32, fetches: Vec<(Loc, i64)> }
+struct Segment { tid: i32, shard: usize, fetches: Vec<FetchUnit> }
+
+/// a CRAM segment covers at least this many slices (the slice at each segment boundary is decoded twice)
+const CRAM_SLICES_PER_SEGMENT: usize = 4;
 
 /// Cut the padded intervals of all shards into segments of roughly `SEGMENT_BP` loci. Splitting an interval
 /// into consecutive pieces does not change the record sequence: a record is returned by the first piece it
 /// overlaps and skipped (start <= previous end) by the following ones.
-fn plan_segments(shards: &[ShardPlan]) -> (Vec<Segment>, Vec<(usize, usize)>) {
+///
+/// The plan is per file: a CRAM query decodes whole slices, so there the intervals are coalesced
+/// (`FileLayout::fetch_units`) and the cuts are placed on slice starts, several slices apart.
+fn plan_segments(shards: &[ShardPlan], layout: &FileLayout) -> (Vec<Segment>, Vec<(usize, usize)>) {
     let mut segments = Vec::new();
     let mut ranges = Vec::new();
-    for plan in shards {
+    for (shard, plan) in shards.iter().enumerate() {
         let first = segments.len();
-        let mut cur = Segment { tid: plan.tid, fetches: Vec::new() };
+        let mut cur = Segment { tid: plan.tid, shard, fetches: Vec::new() };
         let mut bp = 0i64;
+        let mut slices = 0usize;
         let mut prev_end = 0i64;
-        for iv in &plan.padded {
+        let slice_starts: &[i64] = layout.slice_starts.as_ref().and_then(|v| v.get(plan.tid as usize)).map(|v| v.as_slice()).unwrap_or(&[]);
+        let by_slices = layout.is_cram && !slice_starts.is_empty();
+        let segment_bp = if layout.is_cram && !by_slices { 5 * SEGMENT_BP } else { SEGMENT_BP };
+        for unit in layout.fetch_units(&plan.padded) {
+            let iv = unit.span;
             let mut start = iv.start;
+            if by_slices { slices += 1; }
             while start <= iv.end {
-                let end = iv.end.min(start + (SEGMENT_BP - bp).max(1) - 1);
-                cur.fetches.push((Loc::new(iv.tid, start, end), prev_end));
+                let end = if by_slices {
+                    // the first slice start beyond `start` that completes the quota of this segment
+                    let mut k = slice_starts.partition_point(|&s| s <= start);
+                    let mut end = iv.end;
+                    while k < slice_starts.len() && slice_starts[k] <= iv.end {
+                        slices += 1;
+                        if slices > CRAM_SLICES_PER_SEGMENT && bp + (slice_starts[k] - start) >= segment_bp { end = slice_starts[k] - 1; break; }
+                        k += 1;
+                    }
+                    end
+                } else {
+                    iv.end.min(start + (segment_bp - bp).max(1) - 1)
+                };
+                cur.fetches.push(FetchUnit { span: Loc::new(iv.tid, start, end), prev_end, filter: unit.filter });
                 bp += end - start + 1;
                 prev_end = end;
                 start = end + 1;
-                if bp >= SEGMENT_BP || cur.fetches.len() >= 256 {
-                    segments.push(std::mem::replace(&mut cur, Segment { tid: plan.tid, fetches: Vec::new() }));
+                let full = if by_slices { end < iv.end } else { bp >= segment_bp };
+                if full || cur.fetches.len() >= 256 {
+                    segments.push(std::mem::replace(&mut cur, Segment { tid: plan.tid, shard, fetches: Vec::new() }));
                     bp = 0;
+                    slices = 0;
                 }
             }
         }
@@ -347,9 +376,9 @@ impl SegmentQueue {
 /// Reader thread of one BAM file (there may be several per file): the records of whole segments, each record
 /// converted and run through the read filters and (if it passes) the post-filter transformer. Everything done
 /// here is a pure function of the single record, so it can run ahead of the merge and out of order.
-fn reader_thread(file_index: usize, path: PathBuf, header: Arc<MergedHeader>, params: Params, segments: Arc<Vec<Segment>>, queue: Arc<SegmentQueue>,
-                 cache: Arc<ContigCache>, ctl: Arc<Control>) -> Result<()> {
-    let mut reader = bam::IndexedReader::from_path(&path).map_err(|e| Error::msg(format!("cannot open indexed BAM {}: {}", path.display(), e)))?;
+fn reader_thread(file_index: usize, path: PathBuf, reference_path: PathBuf, header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<ShardPlan>>, segments: Arc<Vec<Segment>>,
+                 queue: Arc<SegmentQueue>, cache: Arc<ContigCache>, ctl: Arc<Control>) -> Result<()> {
+    let mut reader = crate::bam_input::open_indexed(&path, Some(&reference_path))?;
     let mut rec = bam::Record::new();
     let mut scratch = empty_read();
     while let Some(idx) = queue.claim(segments.len(), &ctl) {
@@ -359,11 +388,14 @@ fn reader_thread(file_index: usize, path: PathBuf, header: Arc<MergedHeader>, pa
         let mut arena: Vec<u8> = Vec::new();
         let mut protos: Vec<PackedRead> = Vec::new();
         let placeholder: Arc<Vec<u8>> = Arc::new(Vec::new());
-        for &(iv, prev_end) in &seg.fetches {
-            reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("BAM fetch failed: {}", e)))?;
+        for &FetchUnit { span: iv, prev_end, filter } in &seg.fetches {
+            reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("query of {} failed: {}", path.display(), e)))?;
+            let mut last_pos = -1i64;
             while let Some(r) = reader.read(&mut rec) {
-                r.map_err(|e| Error::msg(format!("BAM read failed: {}", e)))?;
+                r.map_err(|e| Error::msg(format!("reading {} failed: {}", path.display(), e)))?;
+                crate::bam_input::check_sorted(&path, &rec, &mut last_pos)?;
                 if rec.pos() + 1 <= prev_end { continue; }
+                if filter && !overlaps_any(&shards[seg.shard].padded, &rec) { continue; }
                 let verdict = convert_record(&rec, file_index, &header, &params, &contig, &mut scratch)?;
                 let offset = arena.len();
                 arena.extend_from_slice(scratch.name.as_bytes());
@@ -449,6 +481,7 @@ struct Chunker<'a> {
     tuning: Tuning,
     job_tx: &'a SyncSender<ChunkJob>,
     ctl: &'a Control,
+    forced: Option<&'a mut Box<dyn crate::mutect_active::LocusResources>>,
 }
 
 impl Chunker<'_> {
@@ -478,8 +511,18 @@ impl Chunker<'_> {
 
     fn push(&mut self, read: PackedRead) -> Result<()> {
         if self.n_in_chunk >= self.tuning.min_chunk_reads && read.start - self.max_end > 2 * self.margin {
-            let limit = self.max_end + self.margin;
-            self.close(Some(limit))?;
+            // Loci that are active without reads (`--alleles`) count like reads: the cut needs a stretch of
+            // `2 M` without any of them. `g`: the last occupied locus before the candidate stretch.
+            let (tid, two_m) = (self.plan.tid, 2 * self.margin);
+            let mut g = self.max_end;
+            let cut = loop {
+                if read.start - g <= two_m { break None; }
+                match self.forced.as_mut().and_then(|r| r.next_forced_active(tid, g + 1)) {
+                    Some(f) if f <= g + two_m => g = f,
+                    _ => break Some(g + self.margin),
+                }
+            };
+            if let Some(limit) = cut { self.close(Some(limit))?; }
         }
         if self.n_in_chunk == 0 { self.first_id = read.id; self.max_end = i64::MIN; }
         self.max_end = self.max_end.max(read.end);
@@ -523,7 +566,8 @@ impl Chunker<'_> {
 }
 
 fn merge_thread(header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<ShardPlan>>, cache: Arc<ContigCache>, queues: Vec<Arc<SegmentQueue>>,
-                segment_ranges: Vec<(usize, usize)>, job_tx: SyncSender<ChunkJob>, ctl: Arc<Control>, tuning: Tuning) -> Result<()> {
+                segment_ranges: Vec<Vec<(usize, usize)>>, job_tx: SyncSender<ChunkJob>, ctl: Arc<Control>, tuning: Tuning,
+                mut forced: Option<Box<dyn crate::mutect_active::LocusResources>>) -> Result<()> {
     let mut files: Vec<FileHead> = queues.into_iter().map(|queue| FileHead { queue, next_segment: 0, shard_end: 0, batch: Vec::new().into_iter(), head: None }).collect();
     let mut rng = JavaRandom::new(params.random_seed);
     let mut counts = FilterCounts::default();
@@ -536,8 +580,8 @@ fn merge_thread(header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<Shard
         // MergingSamRecordIterator: a java.util.PriorityQueue of the per-file iterators, added in reader order
         let mut pq = JavaPriorityQueue::new();
         for i in 0..files.len() {
-            files[i].next_segment = segment_ranges[shard_index].0;
-            files[i].shard_end = segment_ranges[shard_index].1;
+            files[i].next_segment = segment_ranges[i][shard_index].0;
+            files[i].shard_end = segment_ranges[i][shard_index].1;
             files[i].advance(&ctl)?;
             if files[i].head.is_some() {
                 let f = &files;
@@ -546,7 +590,7 @@ fn merge_thread(header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<Shard
         }
         let mut downsampler: MutectDownsampler<PackedRead> = MutectDownsampler::new(params.max_reads_per_alignment_start, params.max_suspicious_reads_per_alignment_start, params.downsampling_stride);
         let mut chunker = Chunker { plan, contig, contig_len: header.seq_dict.len(plan.tid), margin, iv_idx: 0, pos: 0, continues_prev: false, reads: Vec::new(), max_end: i64::MIN,
-                                    n_in_chunk: 0, first_id: next_id, stream: None, seq: &mut seq, tuning, job_tx: &job_tx, ctl: &ctl };
+                                    n_in_chunk: 0, first_id: next_id, stream: None, seq: &mut seq, tuning, job_tx: &job_tx, ctl: &ctl, forced: forced.as_mut() };
         loop {
             let polled = { let f = &files; pq.poll(&mut |a, b| coordinate_compare_keys(&f[a].head.as_ref().unwrap().sort_key(), &f[b].head.as_ref().unwrap().sort_key())) };
             let Some(i) = polled else { break };
@@ -578,9 +622,9 @@ fn merge_thread(header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<Shard
 // ------------------------------------------------------------------------------------------------------------
 // workers
 
-enum StreamOut { Regions(Vec<AssemblyRegion>), Done { callable: u64 } }
+enum StreamOut { Regions(Vec<AssemblyRegion>), Done { callable: u64, f1r2: Option<F1r2Counts> } }
 enum OutBody { Regions(Vec<AssemblyRegion>), Stream(Receiver<Result<StreamOut>>) }
-struct ChunkOut { seq: u64, body: OutBody, callable: u64, n_reads: usize }
+struct ChunkOut { seq: u64, body: OutBody, callable: u64, n_reads: usize, f1r2: Option<F1r2Counts> }
 
 /// A region as cut from the activity profile, plus the locus at which the serial engine hands it out
 /// (`i64::MAX`: only when the loci of the chunk are exhausted).
@@ -693,7 +737,7 @@ impl Worker {
         self.ctl.chunks_stream.fetch_add(1, Ordering::Relaxed);
         let rx_in = job.stream.take().expect("stream job");
         let (tx, rx) = sync_channel::<Result<StreamOut>>(4);
-        res_tx.send(Ok(ChunkOut { seq: job.seq, body: OutBody::Stream(rx), callable: 0, n_reads: 0 })).map_err(|_| cancelled())?;
+        res_tx.send(Ok(ChunkOut { seq: job.seq, body: OutBody::Stream(rx), callable: 0, n_reads: 0, f1r2: None })).map_err(|_| cancelled())?;
         let callable0 = self.evaluator.callable_sites;
         let mut src = StreamSource { pending: std::mem::take(&mut job.reads).into(), rx: rx_in, end: None };
         let mut batch: Vec<AssemblyRegion> = Vec::new();
@@ -716,7 +760,8 @@ impl Worker {
         match result {
             Ok(()) => {
                 if !batch.is_empty() { tx.send(Ok(StreamOut::Regions(batch))).map_err(|_| cancelled())?; }
-                tx.send(Ok(StreamOut::Done { callable: self.evaluator.callable_sites - callable0 })).map_err(|_| cancelled())?;
+                let f1r2 = self.evaluator.take_f1r2();
+                tx.send(Ok(StreamOut::Done { callable: self.evaluator.callable_sites - callable0, f1r2 })).map_err(|_| cancelled())?;
                 Ok(())
             }
             Err(e) => { let _ = tx.send(Err(e.clone())); Err(e) }
@@ -747,7 +792,23 @@ impl Worker {
             store.insert(r, REF_REGION);
         }
         let mut nonzero: Vec<(i64, f64)> = Vec::new();
+        // loci that are active whatever the pileup (given alleles), also those without any read
+        let mut forced: Vec<i64> = Vec::new();
+        if self.evaluator.has_resources() {
+            for piece in &pieces {
+                let mut from = piece.start;
+                while let Some(f) = self.evaluator.next_forced_active(tid, from) {
+                    if f > piece.end { break; }
+                    forced.push(f);
+                    from = f + 1;
+                }
+            }
+        }
+        // F1R2 counts depend on the base qualities as GATK sees them at each locus (after the cleaning of earlier
+        // regions): they are taken when the chunk is replayed by the serial engine, not here
+        self.evaluator.f1r2_collecting = false;
         {
+            let mut fi = 0usize;
             let mut libs = LocusIteratorByState::new(self.n_samples);
             let mut feed = StoreFeed { next: first_id, end: first_id + n as u64 };
             let mut pi = 0usize;
@@ -757,16 +818,17 @@ impl Worker {
                 if pi < pieces.len() && pieces[pi].start <= pos {
                     // loci with read states but no pileup element are skipped, as LocusIteratorByState.next does
                     let size = libs.pileup_size(pos);
-                    if size > 0 {
-                        let ref_base = contig.get((pos - 1) as usize).copied().unwrap_or(b'N');
-                        let prob = self.evaluator.is_active_pileup(&StatePileup { libs: &libs, store: &store, pos, size }, ctx_tid, pos, ref_base);
+                    while fi < forced.len() && forced[fi] < pos { fi += 1; }
+                    let is_forced = fi < forced.len() && forced[fi] == pos;
+                    if size > 0 && !is_forced {
+                        let prob = self.evaluator.is_active_pileup(&StatePileup { libs: &libs, store: &store, pos, size }, ctx_tid, pos, &contig);
                         if check {
                             // test mode: the same locus through a materialised AlignmentContext must agree
                             let mut elements = Vec::new();
                             for s in 0..libs.n_samples() { libs.for_each_element_of_sample(s, pos, |pe| elements.push(*pe)); }
                             let ctx = crate::libs::AlignmentContext { tid: ctx_tid, pos, elements };
                             let callable = self.evaluator.callable_sites;
-                            let expected = self.evaluator.is_active(&ctx, &store, ref_base);
+                            let expected = self.evaluator.is_active(&ctx, &store, &contig);
                             self.evaluator.callable_sites = callable;
                             if expected != prob || ctx.elements.len() != size { return Err(Error::msg(format!("internal error: pileup mismatch at {}", pos))); }
                         }
@@ -775,6 +837,20 @@ impl Worker {
                 }
                 libs.step(&mut store);
             }
+        }
+        self.evaluator.f1r2_collecting = true;
+        if !forced.is_empty() {
+            let mut merged = Vec::with_capacity(nonzero.len() + forced.len());
+            let (mut a, mut b) = (nonzero.into_iter().peekable(), forced.into_iter().peekable());
+            loop {
+                match (a.peek(), b.peek()) {
+                    (Some(&(p, _)), Some(&f)) if p < f => merged.push(a.next().unwrap()),
+                    (_, Some(_)) => merged.push((b.next().unwrap(), 1.0)),
+                    (Some(_), None) => merged.push(a.next().unwrap()),
+                    (None, None) => break,
+                }
+            }
+            nonzero = merged;
         }
         // ---- B: region boundaries ---------------------------------------------------------------------------
         // If the chunk continues an interval, the origin of the inactive region that is open at its start comes
@@ -820,7 +896,9 @@ impl Worker {
         // region j+1 was evaluated. A pair cleaned there can only matter for later loci that both mates cover,
         // and only where the lowered qualities are actually looked at.
         let (half_snv, half_indel) = (p.pcr_snv_qual / 2, p.pcr_indel_qual / 2);
-        let mut exact = self.force_exact;
+        // with F1R2 collection every chunk is replayed by the serial engine (see `analyse`)
+        let collect_f1r2 = self.evaluator.has_f1r2();
+        let mut exact = self.force_exact || collect_f1r2;
         for j in 0..n_emit {
             if exact { break; }
             let Some(next) = regions.get(j + 1) else { break };
@@ -840,7 +918,7 @@ impl Worker {
             }
         }
         self.ctl.chunks.fetch_add(1, Ordering::Relaxed);
-        if exact && !self.never_exact {
+        if exact && (!self.never_exact || collect_f1r2) {
             // rare: redo the chunk exactly as the single-threaded traversal would
             self.ctl.chunks_exact.fetch_add(1, Ordering::Relaxed);
             // the sites are counted again by the engine (on this worker's evaluator)
@@ -855,7 +933,7 @@ impl Worker {
                 Some(h) => out.push(h),
                 None => {}
             }
-            return Ok(ChunkOut { seq, body: OutBody::Regions(out), callable: self.evaluator.callable_sites - callable0, n_reads: n });
+            return Ok(ChunkOut { seq, body: OutBody::Regions(out), callable: self.evaluator.callable_sites - callable0, n_reads: n, f1r2: self.evaluator.take_f1r2() });
         }
 
         // ---- R: reads of each region, cleanOverlappingReadPairs in region order --------------------------------
@@ -898,7 +976,7 @@ impl Worker {
             out.push(AssemblyRegion { loc: r.loc, padded_loc: padded, is_active: r.is_active, reads });
         }
         drop(store);
-        Ok(ChunkOut { seq, body: OutBody::Regions(out), callable, n_reads: n })
+        Ok(ChunkOut { seq, body: OutBody::Regions(out), callable, n_reads: n, f1r2: None })
     }
 
     /// Process one chunk as far as possible; chunks that were waiting for a result of this one are finished too.
@@ -911,7 +989,7 @@ impl Worker {
             Parked::Stream(job)
         } else if job.pieces.is_empty() {
             // reads without any traversal locus nearby cannot occur (they are fetched for the padded intervals)
-            res_tx.send(Ok(ChunkOut { seq, body: OutBody::Regions(Vec::new()), callable: 0, n_reads: n })).map_err(|_| cancelled())?;
+            res_tx.send(Ok(ChunkOut { seq, body: OutBody::Regions(Vec::new()), callable: 0, n_reads: n, f1r2: None })).map_err(|_| cancelled())?;
             return Ok(());
         } else {
             Parked::Analysed(Box::new(self.analyse(job, &mut todo)?))
@@ -987,6 +1065,8 @@ pub(crate) struct ParallelTraversal {
     current: VecDeque<AssemblyRegion>,
     current_stream: Option<Receiver<Result<StreamOut>>>,
     callable_sites: u64,
+    /// F1R2 counts of the chunks consumed so far, in chunk order, not yet fetched by the traversal
+    f1r2: Vec<F1r2Counts>,
     done: bool,
 }
 
@@ -1010,30 +1090,32 @@ fn spawn_guarded<F: FnOnce() -> Result<()> + Send + 'static>(name: &str, ctl: Ar
 
 impl ParallelTraversal {
     pub(crate) fn start(cfg: Config) -> Result<ParallelTraversal> {
-        let Config { bams, reference_path, header, params, shards, evaluators } = cfg;
+        let Config { bams, reference_path, header, params, shards, evaluators, forced } = cfg;
         let ctl = Arc::new(Control { cancel: AtomicBool::new(false), anchors: Mutex::new(AnchorBoard::default()), in_flight: Mutex::new(0),
                                      in_flight_cv: Condvar::new(), stats: Mutex::new((FilterCounts::default(), 0)),
                                      chunks: AtomicUsize::new(0), chunks_exact: AtomicUsize::new(0), chunks_stream: AtomicUsize::new(0) });
         let cache = Arc::new(ContigCache { reference: Reference::open(&reference_path)?, header: header.clone(), map: Mutex::new(HashMap::new()) });
         let (res_tx, res_rx) = channel::<Result<ChunkOut>>();
         let tuning = Tuning::from_env();
-        let (segments, segment_ranges) = plan_segments(&shards);
-        let segments = Arc::new(segments);
+        let mut segment_ranges = Vec::new();
         let n_workers = evaluators.len();
         let readers_per_file = (n_workers.div_ceil(2)).clamp(1, 4);
         let mut queues = Vec::new();
         for (i, path) in bams.into_iter().enumerate() {
+            let (segments, ranges) = plan_segments(&shards, &FileLayout::of(&path, header.seq_dict.names.len()));
+            let segments = Arc::new(segments);
+            segment_ranges.push(ranges);
             let queue = Arc::new(SegmentQueue { state: Mutex::new(SegmentState { next_to_read: 0, consumed: 0, done: HashMap::new() }), cv: Condvar::new() });
             queues.push(queue.clone());
             for k in 0..readers_per_file {
-                let (h, p, sg, q, c, ct, path) = (header.clone(), params.clone(), segments.clone(), queue.clone(), cache.clone(), ctl.clone(), path.clone());
-                spawn_guarded(&format!("m2-read-{}-{}", i, k), ctl.clone(), res_tx.clone(), move || reader_thread(i, path, h, p, sg, q, c, ct))?;
+                let (h, p, sh, sg, q, c, ct, path, rp) = (header.clone(), params.clone(), shards.clone(), segments.clone(), queue.clone(), cache.clone(), ctl.clone(), path.clone(), reference_path.clone());
+                spawn_guarded(&format!("m2-read-{}-{}", i, k), ctl.clone(), res_tx.clone(), move || reader_thread(i, path, rp, h, p, sh, sg, q, c, ct))?;
             }
         }
         let (job_tx, job_rx) = sync_channel::<ChunkJob>(n_workers * 2);
         {
             let (h, p, s, c, k) = (header.clone(), params.clone(), shards.clone(), cache.clone(), ctl.clone());
-            spawn_guarded("m2-merge", ctl.clone(), res_tx.clone(), move || merge_thread(h, p, s, c, queues, segment_ranges, job_tx, k, tuning))?;
+            spawn_guarded("m2-merge", ctl.clone(), res_tx.clone(), move || merge_thread(h, p, s, c, queues, segment_ranges, job_tx, k, tuning, forced))?;
         }
         let job_rx = Arc::new(Mutex::new(job_rx));
         for (i, evaluator) in evaluators.into_iter().enumerate() {
@@ -1041,7 +1123,7 @@ impl ParallelTraversal {
             let (jobs, tx) = (job_rx.clone(), res_tx.clone());
             spawn_guarded(&format!("m2-region-{}", i), ctl.clone(), res_tx.clone(), move || worker_thread(w, jobs, tx))?;
         }
-        Ok(ParallelTraversal { ctl, rx: res_rx, next_seq: 0, waiting: BTreeMap::new(), current: VecDeque::new(), current_stream: None, callable_sites: 0, done: false })
+        Ok(ParallelTraversal { ctl, rx: res_rx, next_seq: 0, waiting: BTreeMap::new(), current: VecDeque::new(), current_stream: None, callable_sites: 0, f1r2: Vec::new(), done: false })
     }
 
     pub(crate) fn next_region(&mut self) -> Result<Option<AssemblyRegion>> {
@@ -1051,7 +1133,7 @@ impl ParallelTraversal {
             if let Some(rx) = &self.current_stream {
                 match rx.recv() {
                     Ok(Ok(StreamOut::Regions(v))) => self.current = v.into(),
-                    Ok(Ok(StreamOut::Done { callable })) => { self.callable_sites += callable; self.current_stream = None; self.next_seq += 1; }
+                    Ok(Ok(StreamOut::Done { callable, f1r2 })) => { self.callable_sites += callable; self.f1r2.extend(f1r2); self.current_stream = None; self.next_seq += 1; }
                     Ok(Err(e)) => return Err(e),
                     Err(_) => return Err(self.failure("a traversal worker terminated unexpectedly")),
                 }
@@ -1062,6 +1144,7 @@ impl ParallelTraversal {
                     OutBody::Regions(v) => {
                         self.current = v.into();
                         self.callable_sites += out.callable;
+                        self.f1r2.extend(out.f1r2);
                         self.ctl.release_reads(out.n_reads);
                         self.next_seq += 1;
                     }
@@ -1093,6 +1176,8 @@ impl ParallelTraversal {
         (self.callable_sites, g.0.clone(), g.1)
     }
     pub(crate) fn live_reads(&self) -> usize { *self.ctl.in_flight.lock().unwrap() }
+    /// The F1R2 counts of the chunks consumed since the last call, in genomic order.
+    pub(crate) fn take_f1r2(&mut self) -> Vec<F1r2Counts> { std::mem::take(&mut self.f1r2) }
     /// (chunks, of which re-run with the serial engine, chunks processed as a stream)
     pub(crate) fn chunk_counts(&self) -> (usize, usize, usize) {
         (self.ctl.chunks.load(Ordering::Relaxed), self.ctl.chunks_exact.load(Ordering::Relaxed), self.ctl.chunks_stream.load(Ordering::Relaxed))

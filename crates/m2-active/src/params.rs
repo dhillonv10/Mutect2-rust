@@ -56,6 +56,9 @@ pub struct Params {
     /// Whether inactive regions carry their reads (GATK attaches reads to every region, but Mutect2 never looks
     /// at the reads of an inactive region). Default false: `AssemblyRegion::reads` is empty for inactive regions.
     pub inactive_region_reads: bool,
+    /// `--f1r2-tar-gz` given: collect F1R2 counts with these arguments (`--f1r2-median-mq`, `--f1r2-min-bq`,
+    /// `--f1r2-max-depth`). None (default): no collection. The counts are written with `Traversal::write_f1r2`.
+    pub f1r2: Option<crate::f1r2::F1r2Params>,
 }
 
 impl Default for Params {
@@ -85,6 +88,7 @@ impl Default for Params {
             random_seed: crate::local_util::JavaRandom::GATK_RANDOM_SEED,
             threads: 0,
             inactive_region_reads: false,
+            f1r2: None,
         }
     }
 }
@@ -98,6 +102,7 @@ impl Params {
         if self.assembly_region_padding < 0 { return bad("assemblyRegionPadding must be >= 0"); }
         if self.max_reads_per_alignment_start < 0 { return bad("maxReadsPerAlignmentStart must be >= 0"); }
         if self.downsampling_stride <= 0 { return bad("stride must be > 0"); }
+        if self.f1r2.as_ref().is_some_and(|f| f.max_depth < 1) { return bad("--f1r2-max-depth must be at least 1"); }
         Ok(())
     }
 }
