@@ -26,6 +26,10 @@ pub fn dispatch() -> Option<Res<()>> {
         Some("CalculateContamination") => Some(calculate_contamination(&argv)),
         Some("GatherPileupSummaries") => Some(gather_pileup_summaries(&argv)),
         Some("GetPileupSummaries") => Some(get_pileup_summaries(&argv)),
+        Some("CollectF1R2Counts") => Some(collect_f1r2_counts(&argv)),
+        Some("GetNormalArtifactData") => Some(get_normal_artifact_data(&argv)),
+        Some("GatherNormalArtifactData") => Some(gather_normal_artifact_data(&argv)),
+        Some("MergeMutectStats") => Some(merge_mutect_stats(&argv)),
         _ => None,
     }
 }
@@ -220,4 +224,148 @@ pub fn get_pileup_summaries(argv: &[String]) -> Res<()> {
         eprintln!("[{:8.2}s] GetPileupSummaries: sample {}, {} sites -> {}", t0.elapsed().as_secs_f64(), s.sample, s.records, a.output.display());
     }
     Ok(())
+}
+
+/// Consumes the arguments shared by the locus walkers; false if `k` is not one of them.
+fn walker_arg(w: &mut m2_tools::walkers::WalkerInputs, reference: &mut Option<String>, k: &str, val: &mut dyn FnMut() -> Result<String, String>) -> Res<bool> {
+    match k {
+        "-I" | "--input" => w.inputs.push(PathBuf::from(val()?)),
+        "-R" | "--reference" => *reference = Some(val()?),
+        "-L" | "--intervals" => w.intervals.push(val()?),
+        "-XL" | "--exclude-intervals" => w.exclude_intervals.push(val()?),
+        "-ip" | "--interval-padding" => w.interval_padding = num(k, val()?)?,
+        "-ixp" | "--interval-exclusion-padding" => w.interval_exclusion_padding = num(k, val()?)?,
+        "--max-depth-per-sample" | "-max-depth-per-sample" => w.max_depth_per_sample = num(k, val()?)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+const WALKER_ARGS: &str = "  -I, --input FILE              BAM or CRAM (repeatable)\n\
+  -R, --reference FILE          indexed FASTA\n\
+  -L, --intervals X  -XL, --exclude-intervals X  -ip, --interval-padding N  -ixp, --interval-exclusion-padding N\n\
+  --max-depth-per-sample N      downsample each sample to N reads per locus (0 = off)\n";
+
+/// `mutect2-rs CollectF1R2Counts <args>`
+pub fn collect_f1r2_counts(argv: &[String]) -> Res<()> {
+    let usage = format!("mutect2-rs CollectF1R2Counts - port of GATK CollectF1R2Counts\n\nusage: mutect2-rs CollectF1R2Counts -R ref.fasta -I tumor.bam -O f1r2.tar.gz [options]\n\n{WALKER_ARGS}\
+  -O, --output FILE             output .tar.gz (input of LearnReadOrientationModel)\n\
+  --f1r2-median-mq N (50)  --f1r2-min-bq N (20)  --f1r2-max-depth N (200)\n  --quiet\n");
+    let mut w = m2_tools::walkers::WalkerInputs::default();
+    let mut p = m2_active::F1r2Params::default();
+    let (mut reference, mut output) = (None::<String>, None::<String>);
+    let mut quiet = false;
+    let mut it = argv.iter().cloned();
+    while let Some(k) = it.next() {
+        let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
+        if walker_arg(&mut w, &mut reference, &k, &mut val)? {
+            continue;
+        }
+        match k.as_str() {
+            "-O" | "--output" => output = Some(val()?),
+            "--f1r2-median-mq" => p.min_median_map_qual = num(&k, val()?)?,
+            "--f1r2-min-bq" => p.min_base_quality = num(&k, val()?)?,
+            "--f1r2-max-depth" => p.max_depth = num(&k, val()?)?,
+            "--quiet" => quiet = true,
+            "-h" | "--help" => {
+                print!("{usage}");
+                return Ok(());
+            }
+            o => return Err(format!("unknown argument {o}\n\n{usage}").into()),
+        }
+    }
+    w.reference = PathBuf::from(reference.ok_or_else(|| format!("-R is required\n\n{usage}"))?);
+    let output = output.ok_or_else(|| format!("-O is required\n\n{usage}"))?;
+    if w.inputs.is_empty() {
+        return Err(format!("-I is required\n\n{usage}").into());
+    }
+    let t0 = std::time::Instant::now();
+    let counts = m2_tools::walkers::run_collect_f1r2_counts(&w, &p, std::path::Path::new(&output)).map_err(boxed)?;
+    if !quiet {
+        eprintln!("{}", counts.summary());
+        eprintln!("[{:8.2}s] CollectF1R2Counts -> {output}", t0.elapsed().as_secs_f64());
+    }
+    Ok(())
+}
+
+/// `mutect2-rs GetNormalArtifactData <args>`
+pub fn get_normal_artifact_data(argv: &[String]) -> Res<()> {
+    let usage = format!("mutect2-rs GetNormalArtifactData - port of GATK GetNormalArtifactData\n\nusage: mutect2-rs GetNormalArtifactData -R ref.fasta -I tumor.bam -I normal.bam -normal NORMAL_SAMPLE -O table.tsv [options]\n\n{WALKER_ARGS}\
+  -normal, --normal-sample NAME sample name of the normal (repeatable)\n\
+  --error-prob X                error probability for p-values (0.001)\n\
+  -O, --output FILE             the output table\n  --quiet\n");
+    let mut w = m2_tools::walkers::WalkerInputs::default();
+    let (mut reference, mut output) = (None::<String>, None::<String>);
+    let mut normals: Vec<String> = Vec::new();
+    let mut error_prob = 0.001f64;
+    let mut quiet = false;
+    let mut it = argv.iter().cloned();
+    while let Some(k) = it.next() {
+        let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
+        if walker_arg(&mut w, &mut reference, &k, &mut val)? {
+            continue;
+        }
+        match k.as_str() {
+            "-O" | "--output" => output = Some(val()?),
+            "-normal" | "--normal-sample" => normals.push(val()?),
+            "--error-prob" => error_prob = num(&k, val()?)?,
+            "--quiet" => quiet = true,
+            "-h" | "--help" => {
+                print!("{usage}");
+                return Ok(());
+            }
+            o => return Err(format!("unknown argument {o}\n\n{usage}").into()),
+        }
+    }
+    w.reference = PathBuf::from(reference.ok_or_else(|| format!("-R is required\n\n{usage}"))?);
+    let output = output.ok_or_else(|| format!("-O is required\n\n{usage}"))?;
+    if w.inputs.is_empty() || normals.is_empty() {
+        return Err(format!("-I and -normal are required\n\n{usage}").into());
+    }
+    let t0 = std::time::Instant::now();
+    let (n, counts) = m2_tools::walkers::run_get_normal_artifact_data(&w, &normals, error_prob, std::path::Path::new(&output)).map_err(boxed)?;
+    if !quiet {
+        eprintln!("{}", counts.summary());
+        eprintln!("[{:8.2}s] GetNormalArtifactData: {n} records -> {output}", t0.elapsed().as_secs_f64());
+    }
+    Ok(())
+}
+
+/// `-I`/`-O` style arguments of the gather tools: (inputs, output)
+fn inputs_and_output(argv: &[String], input_keys: &[&str], usage: &str) -> Res<(Vec<PathBuf>, String)> {
+    let mut inputs = Vec::new();
+    let mut output = None::<String>;
+    let mut it = argv.iter().cloned();
+    while let Some(k) = it.next() {
+        let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
+        match k.as_str() {
+            "-O" | "--output" => output = Some(val()?),
+            "--quiet" => {}
+            "-h" | "--help" => {
+                print!("{usage}");
+                std::process::exit(0);
+            }
+            o if input_keys.contains(&o) => inputs.push(PathBuf::from(val()?)),
+            o => return Err(format!("unknown argument {o}\n\n{usage}").into()),
+        }
+    }
+    let output = output.ok_or_else(|| format!("-O is required\n\n{usage}"))?;
+    if inputs.is_empty() {
+        return Err(format!("{} is required\n\n{usage}", input_keys[0]).into());
+    }
+    Ok((inputs, output))
+}
+
+/// `mutect2-rs GatherNormalArtifactData <args>`
+pub fn gather_normal_artifact_data(argv: &[String]) -> Res<()> {
+    let usage = "mutect2-rs GatherNormalArtifactData - port of GATK GatherNormalArtifactData\n\nusage: mutect2-rs GatherNormalArtifactData -I a.tsv [-I b.tsv ...] -O out.tsv\n";
+    let (inputs, output) = inputs_and_output(argv, &["-I", "--input"], usage)?;
+    m2_tools::walkers::gather_normal_artifact_data(&inputs, std::path::Path::new(&output)).map_err(boxed)
+}
+
+/// `mutect2-rs MergeMutectStats <args>`
+pub fn merge_mutect_stats(argv: &[String]) -> Res<()> {
+    let usage = "mutect2-rs MergeMutectStats - port of GATK MergeMutectStats\n\nusage: mutect2-rs MergeMutectStats -stats a.vcf.stats [-stats b.vcf.stats ...] -O merged.stats\n";
+    let (inputs, output) = inputs_and_output(argv, &["-stats", "--stats"], usage)?;
+    m2_tools::walkers::merge_mutect_stats(&inputs, std::path::Path::new(&output)).map_err(boxed)
 }

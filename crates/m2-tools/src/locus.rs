@@ -153,12 +153,13 @@ pub struct Pileup<'a> {
     pos: i64,
 }
 
-impl Pileup<'_> {
+impl<'a> Pileup<'a> {
     /// The states that contribute a pileup element at this locus (`includeReadsWithDeletionAtLoci`, no `N`, not
     /// inside the adaptor), sample by sample in the order of GATK's sample map.
-    pub fn for_each(&self, mut f: impl FnMut(&State)) {
+    pub fn for_each(&self, mut f: impl FnMut(&'a State)) {
+        let states: &'a [Vec<State>] = self.states;
         for &si in self.sample_order {
-            for st in &self.states[si] {
+            for st in &states[si] {
                 if st.op() == CigarOp::N || is_base_inside_adaptor(&st.read, st.adaptor_boundary, self.pos) {
                     continue;
                 }

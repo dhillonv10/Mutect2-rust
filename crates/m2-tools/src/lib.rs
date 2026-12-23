@@ -11,5 +11,6 @@ pub mod locus;
 pub mod pileup_summary;
 pub mod segmenter;
 pub mod vcfio;
+pub mod walkers;
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
