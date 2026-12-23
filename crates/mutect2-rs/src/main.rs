@@ -17,6 +17,8 @@ use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+mod filter_cmd;
+
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 // [gvcf/bamout] reference-confidence output (-ERC) and --bam-output live in their own module
@@ -64,7 +66,7 @@ fn parse_args() -> Res<Args> {
         f1r2_tar_gz: None, active: ActiveParams::default() };
     let mut f1r2 = m2_active::F1r2Params::default();
     // [gvcf/bamout] the options of `ext` are taken out of the argument list first
-    let (ext_args, rest) = ext::extract_args(std::env::args().skip(1).collect())?;
+    let (ext_args, rest) = ext::extract_args(std::env::args().skip(if std::env::args().nth(1).as_deref() == Some("Mutect2") { 2 } else { 1 }).collect())?;
     a.ext = ext_args;
     let mut it = rest.into_iter();
     while let Some(k) = it.next() {
@@ -134,6 +136,7 @@ fn main() {
 }
 
 fn run() -> Res<()> {
+    if let Some(r) = filter_cmd::dispatch() { return r; }
     let args = parse_args()?;
     let t0 = Instant::now();
     // [gvcf/bamout] reference-confidence mode and --bam-output run their own (streaming) pipeline

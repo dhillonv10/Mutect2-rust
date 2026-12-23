@@ -406,6 +406,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "m2-filter"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "m2-core",
+ "m2-genotype",
+ "m2-math",
+]
+
+[[package]]
 name = "m2-genotype"
 version = "0.1.0"
 dependencies = [
@@ -466,6 +476,7 @@ dependencies = [
  "m2-assembly",
  "m2-bamout",
  "m2-core",
+ "m2-filter",
  "m2-genotype",
  "m2-likelihood",
  "m2-math",

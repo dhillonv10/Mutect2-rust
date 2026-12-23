@@ -1,0 +1,10 @@
+[package]
+name = "m2-filter"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+m2-math = { path = "../m2-math" }
+m2-core = { path = "../m2-core" }
+m2-genotype = { path = "../m2-genotype" }
+flate2 = "1"

@@ -1,0 +1,34 @@
+#<METADATA>Ln prior of deletion of length 10=-20.72326583694641
+#<METADATA>Ln prior of deletion of length 9=-20.72326583694641
+#<METADATA>Ln prior of deletion of length 8=-20.72326583694641
+#<METADATA>Ln prior of deletion of length 7=-12.425577585118337
+#<METADATA>Ln prior of deletion of length 6=-12.425577585118337
+#<METADATA>Ln prior of deletion of length 5=-20.72326583694641
+#<METADATA>Ln prior of deletion of length 4=-10.633492119194743
+#<METADATA>Ln prior of deletion of length 3=-12.42631264174141
+#<METADATA>Ln prior of deletion of length 2=-10.464184868748916
+#<METADATA>Ln prior of deletion of length 1=-9.029867850174336
+#<METADATA>Ln prior of SNV=-6.536494932023224
+#<METADATA>Ln prior of insertion of length 1=-9.246880824999442
+#<METADATA>Ln prior of insertion of length 2=-10.094551534225532
+#<METADATA>Ln prior of insertion of length 3=-11.732434179257385
+#<METADATA>Ln prior of insertion of length 4=-11.015531253621823
+#<METADATA>Ln prior of insertion of length 5=-11.732610220676069
+#<METADATA>Ln prior of insertion of length 6=-12.395319631136951
+#<METADATA>Ln prior of insertion of length 7=-20.72326583694641
+#<METADATA>Ln prior of insertion of length 8=-11.058102515570852
+#<METADATA>Ln prior of insertion of length 9=-11.732430404558391
+#<METADATA>Ln prior of insertion of length 10=-20.72326583694641
+#<METADATA>Background beta-binomial cluster=weight = 0.0408, alpha = 2.15, beta = 8.70
+#<METADATA>High-AF beta-binomial cluster=weight = 0.0142, alpha = 10.09, beta = 0.50
+#<METADATA>Binomial cluster=weight = 0.4142, mean = 0.499
+#<METADATA>Binomial cluster=weight = 0.2474, mean = 0.990
+#<METADATA>Binomial cluster=weight = 0.1476, mean = 0.496
+#<METADATA>Binomial cluster=weight = 0.0837, mean = 0.484
+#<METADATA>Binomial cluster=weight = 0.0521, mean = 0.466
+#<METADATA>threshold=0.325
+#<METADATA>fdr=0.002
+#<METADATA>sensitivity=0.992
+filter	FP	FDR	FN	FNR
+weak_evidence	0.6	0.0	2.84	0.01
+strand_bias	0.21	0.0	0.02	0.0
