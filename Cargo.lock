@@ -313,10 +313,53 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "m2-active"
+version = "0.1.0"
+dependencies = [
+ "m2-core",
+ "rust-htslib",
+]
+
+[[package]]
+name = "m2-assembly"
+version = "0.1.0"
+dependencies = [
+ "m2-active",
+ "m2-core",
+ "m2-math",
+]
+
+[[package]]
 name = "m2-core"
 version = "0.1.0"
 dependencies = [
  "rust-htslib",
+]
+
+[[package]]
+name = "m2-genotype"
+version = "0.1.0"
+dependencies = [
+ "m2-active",
+ "m2-core",
+ "m2-likelihood",
+ "m2-math",
+ "rust-htslib",
+]
+
+[[package]]
+name = "m2-likelihood"
+version = "0.1.0"
+dependencies = [
+ "m2-core",
+ "m2-math",
+]
+
+[[package]]
+name = "m2-math"
+version = "0.1.0"
+dependencies = [
+ "m2-core",
 ]
 
 [[package]]
