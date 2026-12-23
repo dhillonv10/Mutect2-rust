@@ -50,7 +50,7 @@ Update this table at the end of every stage.
 - One agent. Brief = the stage text above plus `PORTING.md` (phase 2 addendum).
 - Commit and push the stage branch at every working milestone, so an interruption loses little.
 - Merge into `main` as soon as the stage passes; the next stage starts from the new `main`.
-- No stage starts automatically after another: one stage per usage window.
+- Stages run back to back, never in parallel; the next one starts as soon as the previous is merged and pushed.
 
 ## Rebuilding the test environment
 
