@@ -93,9 +93,51 @@ cargo build --release
 target/release/mutect2-rs -R ref.fasta -I tumor.bam -I normal.bam -normal NORMAL_SAMPLE -L 20 -O out.vcf
 ```
 
-Options mirror GATK's: `-R`, `-I` (repeatable), `-normal` (repeatable), `-L` (repeatable; `contig`, `contig:start-end`, or a `.list`/`.interval_list`/`.bed` file), `-O`, `--germline-resource`, `--panel-of-normals`, `--threads`, `--pair-hmm-implementation {FASTEST_AVAILABLE,LOGLESS_CACHING}`, `--timing-json`. The output VCF and `out.vcf.stats` can be passed directly to GATK `FilterMutectCalls`.
+`mutect2-rs --help` lists every argument. Names, short names, meanings and defaults are GATK's; a GATK Mutect2 argument that is not supported is rejected with an error, never silently ignored. Extra options: `--threads`, `--pair-hmm-implementation {FASTEST_AVAILABLE,LOGLESS_CACHING}`, `--timing-json`.
 
-Requirements: a Rust toolchain, a C compiler (for htslib), coordinate-sorted indexed BAMs, and an uncompressed FASTA with a `.fai` index.
+The whole somatic workflow up to filtering runs without GATK:
+
+```bash
+target/release/mutect2-rs Mutect2 -R ref.fasta -I tumor.cram -I normal.bam -normal NORMAL_SAMPLE --germline-resource gnomad.vcf.gz --f1r2-tar-gz f1r2.tar.gz -O unfiltered.vcf
+```
+
+```bash
+target/release/mutect2-rs LearnReadOrientationModel -I f1r2.tar.gz -O priors.tar.gz
+```
+
+```bash
+target/release/mutect2-rs FilterMutectCalls -R ref.fasta -V unfiltered.vcf --orientation-bias-artifact-priors priors.tar.gz -O filtered.vcf
+```
+
+Requirements: a Rust toolchain, a C compiler and the zlib, bzip2 and lzma headers (for htslib), coordinate-sorted indexed BAM or CRAM files, and a FASTA (plain, or bgzip-compressed with `.gzi`) with a `.fai` index.
+
+## Features beyond the default path
+
+Each feature was compared with GATK 4.6.1.0 run with the same arguments. "Identical" means every non-header VCF line (and the listed side files) is byte-identical. None of these features is part of the speed benchmarks above.
+
+| Feature | Arguments | Compared with GATK on | Result |
+|---|---|---|---|
+| Filtering | `FilterMutectCalls` subcommand: all filters, three threshold strategies, contamination tables, tumor segmentation, orientation priors, mitochondria and microbial modes | 53 cases (77-9,086 records each) | records, added header lines and `.filteringStats.tsv` identical |
+| Orientation model | `LearnReadOrientationModel` subcommand | 3 archives, plus the full chains below | priors tables identical |
+| F1R2 collection | `--f1r2-tar-gz`, `--f1r2-median-mq`, `--f1r2-min-bq`, `--f1r2-max-depth` | DREAM 1-4 (tumor-normal and tumor-only), NA12878 exome chr21, HCC1143 interval, multi-tumor | alt tables and ref histograms identical; alt histograms identical up to column order, which GATK itself does not keep stable |
+| CRAM and compressed FASTA | `-I x.cram`, `-R x.fa.gz` | DREAM pairs 1 and 4 and an HCC1143 interval as CRAM 3.0 | identical. GATK 4.6.1.0 refuses CRAM 3.1; those files were checked against the BAM results instead |
+| Force-calling | `--alleles`, `--force-call-filtered-alleles` | 14 runs (78-1,795 records) with called, uncalled, indel, MNP, multi-allelic, filtered and boundary alleles | identical |
+| Mitochondria mode | `--mitochondria-mode` | DREAM, NA12878 and HCC1143 nuclear intervals; synthetic `OA`-tagged reads | identical. No real mitochondrial data was available |
+| Reference confidence | `-ERC GVCF`, `-ERC BP_RESOLUTION`, `--gvcf-lod-band`, `--minimum-allele-fraction` | 14 runs, 223,654 records | identical |
+| Assembled-haplotype BAM | `--bam-output`, `--bam-writer-type`, `--create-output-bam-index` | 13 runs, 407,141 BAM records | header and every decoded record identical; BAM bytes are not (different compressor) |
+| Other caller arguments | about 70 thresholds, assembly, likelihood, read-filter and interval options (see `--help`) | about 100 runs with non-default values | identical |
+| Combinations | mitochondria + GVCF, `--alleles` + GVCF or bamout, CRAM + bamout, F1R2 + GVCF, and others | 19 runs | identical |
+| Full chains | call with F1R2, learn priors, filter; and mitochondria call, filter | DREAM pair 4, HCC1143 pair, NA12878, HCC1143 | every intermediate and final file identical to the all-GATK chain |
+
+Known caveats of these features:
+
+- **`FilterMutectCalls` exactness is x86-64 Linux only.** Java's `log`/`exp`/`pow` round differently from the C library on a few inputs; the port bundles the same Intel routines Java uses there. On other platforms it uses the system maths library and the last digits of the stats file (and, rarely, a threshold decision) can differ.
+- **F1R2 collection removes the traversal speed-up:** with `--f1r2-tar-gz` the read-traversal stage runs at single-thread speed, because the counts depend on processing order.
+- **Bamout haplotype order depends on GATK's Java version.** The default matches Java 19 and later (checked with Java 21); `--bamout-java-version 17` selects the older order and was not checked against a real Java 17.
+- **`-ERC` works with a single sample only**, as in GATK.
+- **`--independent-mates`:** GATK orders read pairs by an internal hash that cannot be reproduced; the two test runs were identical, but last-digit differences are possible elsewhere.
+- **Untested inputs:** symbolic or `*` alleles in `--alleles` and in `FilterMutectCalls` input, more than one contamination table, real mitochondrial data.
+- The filtered VCF header carries `##Mutect2RsCommandLine` instead of `##GATKCommandLine`; `FilterMutectCalls` takes no `-L`.
 
 ## How it was validated
 
@@ -109,9 +151,11 @@ Each stage was ported from the GATK/htsjdk Java source and checked against the r
 | `m2-assembly` | read preparation, read-threading assembler, graph pruning, k-best haplotypes, region trimming | all 1,574 active regions of the DREAM sets identical |
 | `m2-likelihood` | `AlleleLikelihoods`, PairHMM likelihood engine, read realignment | all 409,156 likelihoods bit-identical on DREAM |
 | `m2-genotype` | `SomaticGenotypingEngine`, Mutect2 annotations, phasing, VCF/stats writers | records byte-identical |
-| `mutect2-rs` | the threaded command-line pipeline | end-to-end runs above |
+| `m2-refconf`, `m2-bamout` | reference-confidence model, GVCF block writer, `HaplotypeBAMWriter` | see the feature table |
+| `m2-filter` | `FilterMutectCalls`, somatic clustering model, `LearnReadOrientationModel`, the Java maths they rely on | see the feature table |
+| `mutect2-rs` | the threaded command-line pipeline and argument parser | end-to-end runs above |
 
-`cargo test --release --workspace` runs 76 test functions (most are fixture-driven differential tests whose expected values were produced by the GATK jar). Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
+`cargo test --release --workspace` runs 129 test functions (most are fixture-driven differential tests whose expected values were produced by the GATK jar). Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
 
 Reproducing the benchmarks (needs the GATK 4.6.1.0 jar and the test data; paths via `GATK_JAR` and `M2_DATA`):
 
@@ -125,9 +169,9 @@ python3 benchmarks/make_figures.py
 
 ## Scope and limitations
 
-- **Ported:** the default Mutect2 path for Illumina-style short reads: tumor-only, tumor-normal, multiple tumors/normals, `--germline-resource`, `--panel-of-normals`, intervals.
-- **Not ported:** `FilterMutectCalls` and the other filtering tools (use GATK's), GVCF/reference-confidence mode, mitochondria mode, force-calling (`--alleles`), `--bam-output`, F1R2 collection for the orientation-bias model, flow-based and DRAGEN modes, the linked de Bruijn graph, pileup detection, allele filtering, Mutect3 dataset output, CRAM input.
-- **Validation breadth:** only human b37 chr20/21 data from five sample sets was compared with GATK. Other genomes, contigs, read technologies and non-default GATK arguments are untested end to end.
+- **Ported:** Mutect2 for Illumina-style short reads (tumor-only, tumor-normal, multiple tumors/normals) with the features in the table above, `FilterMutectCalls` and `LearnReadOrientationModel`.
+- **Not ported:** `GetPileupSummaries` and `CalculateContamination` (the filter reads GATK-made tables), `FilterAlignmentArtifacts`, flow-based and DRAGEN modes, the linked de Bruijn graph, pileup detection, Mutect3 dataset output, `--read-filter` and four of the twelve default filters in `--disable-read-filter`, non-default annotations other than `OriginalAlignment`, `--interval-set-rule`/`--interval-merging-rule`, `--create-output-bam-md5`, an index for `.vcf.gz` output, inputs whose BAMs have different sequence dictionaries.
+- **Validation breadth:** only human b37 chr20/21 data from five sample sets was compared with GATK. Other genomes, contigs and read technologies are untested.
 - **Hardware:** bit-identity with GATK's default native PairHMM was established on an AVX-512 machine. The kernel variant that models GATK on AVX2-only CPUs could not be checked against real GATK output; `--pair-hmm-implementation LOGLESS_CACHING` reproduces GATK's Java kernel (to 1 ulp).
 - **Downsampling path:** the DREAM BAMs never trigger the default 50-reads-per-start downsampler; that code path was verified against GATK by forcing a lower threshold at the traversal stage, not through a default end-to-end run known to exercise it.
 - **Resources are loaded fully into memory**, so a whole-genome gnomAD file needs a subset or more RAM.
