@@ -9,7 +9,7 @@ use m2_assembly::{assemble_and_trim_with, AssemblyObserver, AssemblyParams, Asse
 use m2_bamout::records::{region_records, AuxSource, ReadAnnotation, RegionBam};
 use m2_bamout::{build_header, BamoutHeader, BamoutWriter, WriterType};
 use m2_core::haplotype::{Event, Haplotype};
-use m2_core::reference::Reference;
+use m2_active::reference::Reference;
 use m2_core::types::{Loc, Read};
 use m2_genotype::resources::ActiveRegionResources;
 use m2_genotype::{call_mutations_ext, write_stats, CallExtras, GenotypingContext, GenotypingParams, VariantRecord, VcfSites, VcfWriter};
@@ -237,7 +237,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     }
     let locs: Vec<Loc> = crate::expand_intervals(&args.intervals)?.iter().map(|s| probe.header().parse_interval(s)).collect::<Result<_, _>>()?;
     drop(probe);
-    let mut active_params = ActiveParams { threads: args.threads, ..ActiveParams::default() };
+    let mut active_params = ActiveParams { threads: args.threads, ..args.active.clone() };
     if erc {
         // getInitialLogOdds(): DEFAULT_GVCF_LOG_10_ODDS; reference-confidence mode also looks at inactive regions
         active_params.initial_tumor_log10_odds = f64::NEG_INFINITY;
@@ -246,7 +246,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, active_params)?;
     let header = Arc::new(traversal.header().clone());
 
-    let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams { emit_ref_conf: erc, min_af: x.min_af, ..GenotypingParams::default() });
+    let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams { emit_ref_conf: erc, min_af: x.min_af, genotype_germline_sites: args.active.genotype_germline_sites, ..GenotypingParams::default() });
     let mut active_res = ActiveRegionResources::default();
     if let Some(p) = &args.germline {
         let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
@@ -397,6 +397,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     let (n, bam_records) = sink.join().map_err(|_| "output thread panicked")??;
     if failed { return Err("worker pool died".into()); }
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
+    if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
 
     if let Some(p) = &args.timing_json {
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
