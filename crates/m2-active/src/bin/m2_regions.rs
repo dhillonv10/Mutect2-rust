@@ -3,6 +3,7 @@
 //! m2_regions --reference R.fasta -I tumor.bam [-I normal.bam ...] [--normal SAMPLE ...] [-L 20[:a-b] ...]
 //!            --out regions.tsv [--igv out.igv] [--dump-reads reads.txt] [--stats]
 //!            [--max-reads-per-alignment-start N] [--threads N] [--inactive-reads] [--compare-serial]
+//!            [--force-active] [--f1r2-tar-gz out.tar.gz [--f1r2-median-mq N] [--f1r2-min-bq N] [--f1r2-max-depth N]]
 //!
 //! `--threads 1` selects the single-threaded reference traversal (default: all cores). `--inactive-reads` also
 //! attaches / dumps the reads of inactive regions. `--compare-serial` additionally runs the single-threaded
@@ -34,6 +35,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut reference, mut bams, mut normals, mut intervals) = (None, Vec::new(), Vec::new(), Vec::new());
     let (mut out, mut igv, mut dump, mut stats, mut compare) = (None, None, None, false, false);
+    let mut f1r2_out: Option<String> = None;
+    let mut f1r2 = m2_active::F1r2Params::default();
     let mut params = Params::default();
     let mut i = 0;
     while i < args.len() {
@@ -52,12 +55,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--threads" => params.threads = val().parse()?,
             "--inactive-reads" => params.inactive_region_reads = true,
             "--compare-serial" => compare = true,
+            "--force-active" => params.force_active = true,
+            "--f1r2-tar-gz" => f1r2_out = Some(val()),
+            "--f1r2-median-mq" => f1r2.min_median_map_qual = val().parse()?,
+            "--f1r2-min-bq" => f1r2.min_base_quality = val().parse()?,
+            "--f1r2-max-depth" => f1r2.max_depth = val().parse()?,
             _ => usage(),
         }
         i += 1;
     }
     let (Some(reference), Some(out)) = (reference, out) else { usage() };
     if bams.is_empty() { usage(); }
+    if f1r2_out.is_some() { params.f1r2 = Some(f1r2); }
     let t0 = std::time::Instant::now();
     // intervals need the dictionary: open once with no intervals to get the header, then build the real traversal
     let probe = Traversal::new(&bams, &reference, &[], &normals, params.clone())?;
@@ -97,6 +106,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(w) = igv.as_mut() { w.flush()?; }
     if let Some(w) = dump.as_mut() { w.flush()?; }
     let st = trav.stats();
+    if let Some(p) = &f1r2_out {
+        trav.write_f1r2(p)?;
+        // with --compare-serial the single-threaded counts go to <out>.serial.tar.gz (compare the members)
+        if let Some(s) = serial.as_mut() { while s.next().transpose()?.is_some() {} s.write_f1r2(format!("{}.serial.tar.gz", p))?; }
+    }
     if let Some(s) = serial.as_mut() {
         if s.next().is_some() { return Err("--compare-serial: the single-threaded traversal yields more regions".into()); }
         let e = s.stats();

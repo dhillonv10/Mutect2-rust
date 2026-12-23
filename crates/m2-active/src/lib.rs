@@ -10,6 +10,7 @@ pub use m2_core::types::*;
 pub mod activity;
 pub mod bam_input;
 pub mod downsampler;
+pub mod f1r2;
 pub mod filters;
 pub mod fragments;
 pub mod header;
@@ -23,6 +24,7 @@ mod store;
 pub mod transformer;
 pub mod traversal;
 
+pub use f1r2::F1r2Params;
 pub use filters::FilterCounts;
 pub use fragments::clean_overlapping_read_pairs;
 pub use header::{MergedHeader, ReadGroup};

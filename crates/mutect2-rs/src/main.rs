@@ -6,7 +6,7 @@
 
 use m2_active::{Params as ActiveParams, Traversal};
 use m2_assembly::{assemble_and_trim_with, AssemblyParams, AssemblyWorkspace, NoObserver, RegionInput};
-use m2_core::reference::Reference;
+use m2_active::reference::Reference;
 use m2_core::Loc;
 use m2_genotype::resources::ActiveRegionResources;
 use m2_genotype::{call_mutations, write_stats, GenotypingContext, GenotypingParams, VariantRecord, VcfSites, VcfWriter};
@@ -30,6 +30,10 @@ usage: mutect2-rs -R ref.fasta -I tumor.bam [-I normal.bam ...] [-normal SAMPLE 
   -pon, --panel-of-normals FILE   panel of normals VCF\n\
   --threads N                     worker threads (default: all cores)\n\
   --pair-hmm-implementation X     FASTEST_AVAILABLE (default; bit-identical to GATK's native kernel) | LOGLESS_CACHING\n\
+  --f1r2-tar-gz FILE              collect F1R2 counts for LearnReadOrientationModel (FILE must end in .tar.gz);\n\
+                                  with --f1r2-median-mq N (50), --f1r2-min-bq N (20), --f1r2-max-depth N (200)\n\
+  --force-active                  treat every region as active\n\
+  --genotype-germline-sites / --genotype-pon-sites   keep germline-resource / panel-of-normals sites active\n\
   --timing-json FILE              write run statistics (stage timings, region counts) as JSON\n\
   --quiet                         no progress / summary on stderr\n";
 
@@ -45,11 +49,15 @@ struct Args {
     pair_hmm: PairHmmImpl,
     quiet: bool,
     timing_json: Option<String>,
+    f1r2_tar_gz: Option<String>,
+    active: ActiveParams,
 }
 
 fn parse_args() -> Res<Args> {
     let mut a = Args { reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], output: String::new(), germline: None, pon: None,
-        threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm, quiet: false, timing_json: None };
+        threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm, quiet: false, timing_json: None,
+        f1r2_tar_gz: None, active: ActiveParams::default() };
+    let mut f1r2 = m2_active::F1r2Params::default();
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
@@ -71,11 +79,23 @@ fn parse_args() -> Res<Args> {
             }
             "--quiet" => a.quiet = true,
             "--timing-json" => a.timing_json = Some(val()?),
+            "--f1r2-tar-gz" => a.f1r2_tar_gz = Some(val()?),
+            "--f1r2-median-mq" => f1r2.min_median_map_qual = val()?.parse()?,
+            "--f1r2-min-bq" => f1r2.min_base_quality = val()?.parse()?,
+            "--f1r2-max-depth" => f1r2.max_depth = val()?.parse()?,
+            "--force-active" => a.active.force_active = true,
+            "--genotype-germline-sites" => a.active.genotype_germline_sites = true,
+            "--genotype-pon-sites" => a.active.genotype_pon_sites = true,
             "-h" | "--help" => { print!("{USAGE}"); std::process::exit(0) }
             o => return Err(format!("unknown argument {o}\n\n{USAGE}").into()),
         }
     }
     if a.reference.is_empty() || a.bams.is_empty() || a.output.is_empty() { return Err(format!("-R, -I and -O are required\n\n{USAGE}").into()); }
+    if let Some(p) = &a.f1r2_tar_gz {
+        // Mutect2.onTraversalStart
+        if !p.ends_with(".tar.gz") { return Err(format!("--f1r2-tar-gz file must end in .tar.gz: {p}").into()); }
+        a.active.f1r2 = Some(f1r2);
+    }
     Ok(a)
 }
 
@@ -117,10 +137,10 @@ fn run() -> Res<()> {
     }
     let locs: Vec<Loc> = expand_intervals(&args.intervals)?.iter().map(|s| probe.header().parse_interval(s)).collect::<Result<_, _>>()?;
     drop(probe);
-    let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, ActiveParams { threads: args.threads, ..ActiveParams::default() })?;
+    let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, ActiveParams { threads: args.threads, ..args.active.clone() })?;
     let header = traversal.header().clone();
 
-    let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams::default());
+    let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams { genotype_germline_sites: args.active.genotype_germline_sites, ..GenotypingParams::default() });
     let mut active_res = ActiveRegionResources::default();
     if let Some(p) = &args.germline {
         let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
@@ -206,6 +226,7 @@ fn run() -> Res<()> {
     for (_, recs) in &results { n += recs.len(); w.write_records(recs.iter())?; }
     w.finish()?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
+    if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
 
     if let Some(p) = &args.timing_json {
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;

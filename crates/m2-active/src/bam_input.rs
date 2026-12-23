@@ -158,7 +158,65 @@ pub fn coordinate_compare_keys(a: &SortKey, b: &SortKey) -> Ordering {
     } else if a_reverse { Ordering::Greater } else { Ordering::Less }
 }
 
+/// Index files htslib / htsjdk look for next to an alignment file: `x.bam.bai`, `x.bai`, `.csi`, and for CRAM
+/// `x.cram.crai`, `x.crai`.
+fn index_candidates(path: &Path) -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    for ext in ["bai", "csi", "crai"] {
+        let mut s = path.as_os_str().to_os_string();
+        s.push(".");
+        s.push(ext);
+        v.push(std::path::PathBuf::from(s));
+        v.push(path.with_extension(ext));
+    }
+    v
+}
+
+/// Open a coordinate-sorted, indexed BAM or CRAM for interval queries. `reference` (the `-R` FASTA, plain or
+/// bgzip-compressed) is what a CRAM is decoded against. The index may be `x.bam.bai` / `x.bai` / `.csi`
+/// (BAM) or `x.cram.crai` / `x.crai` (CRAM), as accepted by GATK. All failures are reported as readable errors.
+pub fn open_indexed(path: &Path, reference: Option<&Path>) -> Result<bam::IndexedReader> {
+    let is_remote = path.to_str().is_some_and(|s| s.contains("://"));
+    if !is_remote {
+        if !path.is_file() { return Err(Error::msg(format!("input file {} does not exist or is not a file", path.display()))); }
+        if !index_candidates(path).iter().any(|p| p.is_file()) {
+            let sort_order = bam::Reader::from_path(path).ok().and_then(|r| {
+                let text = String::from_utf8_lossy(r.header().as_bytes()).into_owned();
+                text.lines().find(|l| l.starts_with("@HD")).and_then(|l| l.split('\t').find_map(|f| f.strip_prefix("SO:").map(|s| s.to_string())))
+            });
+            let so = match sort_order.as_deref() {
+                Some("coordinate") => String::new(),
+                Some(o) => format!(" Its header declares sort order '{}'.", o),
+                None => " Its header declares no sort order.".to_string(),
+            };
+            return Err(Error::msg(format!("no index found for {} (looked for {} and {}).{} Inputs must be coordinate-sorted and indexed (samtools sort, samtools index)",
+                                          path.display(), index_candidates(path)[0].display(), index_candidates(path)[1].display(), so)));
+        }
+    }
+    let mut reader = bam::IndexedReader::from_path(path).map_err(|e| Error::msg(format!("cannot open {} with its index: {}", path.display(), e)))?;
+    if let Some(r) = reference {
+        // only CRAM decoding uses it; harmless for BAM
+        reader.set_reference(r).map_err(|e| Error::msg(format!("cannot use reference {} for {}: {}", r.display(), path.display(), e)))?;
+    }
+    Ok(reader)
+}
+
+/// The inputs must be coordinate-sorted: within one index query the alignment starts never decrease.
+#[inline]
+pub(crate) fn check_sorted(path: &Path, rec: &bam::Record, last_pos: &mut i64) -> Result<()> {
+    let pos = rec.pos();
+    if pos < *last_pos {
+        return Err(Error::msg(format!("{} is not coordinate-sorted: read {} at position {} follows a read at position {}. Sort and index the file (samtools sort, samtools index)",
+                                      path.display(), String::from_utf8_lossy(rec.qname()), pos + 1, *last_pos + 1)));
+    }
+    *last_pos = pos;
+    Ok(())
+}
+
 struct FileCursor {
+    path: std::path::PathBuf,
+    /// alignment start of the previous record of the current fetch
+    last_pos: i64,
     reader: bam::IndexedReader,
     record: bam::Record,
     /// intervals still to fetch (index into the shared list)
@@ -177,16 +235,19 @@ pub struct MergedBamReader {
 }
 
 impl MergedBamReader {
-    pub fn open<P: AsRef<Path>>(paths: &[P]) -> Result<(MergedBamReader, MergedHeader)> {
+    pub fn open<P: AsRef<Path>>(paths: &[P]) -> Result<(MergedBamReader, MergedHeader)> { Self::open_with_reference(paths, None) }
+
+    /// Open BAM and/or CRAM files; `reference` is needed to decode CRAM.
+    pub fn open_with_reference<P: AsRef<Path>>(paths: &[P], reference: Option<&Path>) -> Result<(MergedBamReader, MergedHeader)> {
         let mut files = Vec::new();
         let mut headers = Vec::new();
         for p in paths {
-            let reader = bam::IndexedReader::from_path(p.as_ref()).map_err(|e| Error::msg(format!("cannot open indexed BAM {}: {}", p.as_ref().display(), e)))?;
+            let reader = open_indexed(p.as_ref(), reference)?;
             let hv = reader.header();
             let names: Vec<String> = hv.target_names().iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect();
             let lengths: Vec<i64> = (0..names.len()).map(|i| hv.target_len(i as u32).unwrap_or(0) as i64).collect();
             headers.push((String::from_utf8_lossy(hv.as_bytes()).into_owned(), SeqDict { names, lengths }));
-            files.push(FileCursor { reader, record: bam::Record::new(), next_interval: 0, prev_end: 0, fetching: false, head: None });
+            files.push(FileCursor { path: p.as_ref().to_path_buf(), last_pos: -1, reader, record: bam::Record::new(), next_interval: 0, prev_end: 0, fetching: false, head: None });
         }
         let header = MergedHeader::from_headers(&headers)?;
         Ok((MergedBamReader { files, intervals: Vec::new(), pq: JavaPriorityQueue::new() }, header))
@@ -220,8 +281,9 @@ impl MergedBamReader {
             if !f.fetching {
                 if f.next_interval >= intervals.len() { return Ok(()); }
                 let iv = intervals[f.next_interval];
-                f.reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("BAM fetch failed: {}", e)))?;
+                f.reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("query of {} failed: {}", f.path.display(), e)))?;
                 f.fetching = true;
+                f.last_pos = -1;
             }
             match f.reader.read(&mut f.record) {
                 None => {
@@ -230,8 +292,9 @@ impl MergedBamReader {
                     f.next_interval += 1;
                     f.fetching = false;
                 }
-                Some(Err(e)) => return Err(Error::msg(format!("BAM read failed: {}", e))),
+                Some(Err(e)) => return Err(Error::msg(format!("reading {} failed: {}", f.path.display(), e))),
                 Some(Ok(())) => {
+                    check_sorted(&f.path, &f.record, &mut f.last_pos)?;
                     // a read overlapping two query intervals is returned once by htsjdk's multi-interval query
                     if f.record.pos() + 1 <= f.prev_end { continue; }
                     f.head = Some(record_to_read(&f.record, i, header)?);
