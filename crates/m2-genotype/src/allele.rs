@@ -15,6 +15,9 @@ impl VAllele {
     /// htsjdk `Allele.SPAN_DEL`
     pub fn span_del() -> Self { VAllele { bases: b"*".to_vec(), is_ref: false } }
     pub fn is_span_del(&self) -> bool { !self.is_ref && self.bases == b"*" }
+    /// htsjdk `Allele.NON_REF_ALLELE` (`<NON_REF>`), the symbolic allele of reference-confidence records
+    pub fn non_ref() -> Self { VAllele { bases: b"<NON_REF>".to_vec(), is_ref: false } }
+    pub fn is_non_ref(&self) -> bool { !self.is_ref && self.bases == b"<NON_REF>" }
     /// htsjdk `Allele.isSymbolic()` (`<...>`, breakends); never produced by the default Mutect2 path.
     pub fn is_symbolic(&self) -> bool { m2_core::haplotype::would_be_symbolic_allele(&self.bases) }
     /// htsjdk `Allele.length()`: 0 for symbolic alleles, otherwise the number of bases (`*` has length 1).

@@ -29,6 +29,9 @@ pub struct GenotypingParams {
     pub genotype_germline_sites: bool,
     /// `--minimum-allele-fraction`, default 0
     pub min_af: f64,
+    /// `--emit-ref-confidence` is GVCF or BP_RESOLUTION (`emitRefConf` of `callMutations`), default false:
+    /// every merged site gets the `<NON_REF>` allele and the emission LOD is `DEFAULT_GVCF_LOG_10_ODDS` (-inf)
+    pub emit_ref_conf: bool,
 }
 
 impl Default for GenotypingParams {
@@ -42,13 +45,18 @@ impl Default for GenotypingParams {
             phred_scaled_global_read_mismapping_rate: 45,
             genotype_germline_sites: false,
             min_af: 0.0,
+            emit_ref_conf: false,
         }
     }
 }
 
 impl GenotypingParams {
     /// `M2ArgumentCollection.getEmissionLogOdds()` (natural log)
-    pub fn get_emission_log_odds(&self) -> f64 { m2_math::mathutils::log10_to_log(self.emission_log10_odds) }
+    pub fn get_emission_log_odds(&self) -> f64 {
+        // [gvcf] emitReferenceConfidence != NONE -> log10ToLog(DEFAULT_GVCF_LOG_10_ODDS)
+        if self.emit_ref_conf { return f64::NEG_INFINITY; }
+        m2_math::mathutils::log10_to_log(self.emission_log10_odds)
+    }
     /// `M2ArgumentCollection.getDefaultAlleleFrequency()`
     pub fn get_default_allele_frequency(&self, has_normal: bool) -> f64 {
         if self.af_of_alleles_not_in_germline_resource >= 0.0 {

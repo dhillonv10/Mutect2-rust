@@ -15,6 +15,7 @@ pub mod vcutils;
 
 pub use allele::VAllele;
 pub use engine::{CalledHaplotypes, RegionInput, call_mutations, call_mutations_with_haplotypes, get_germline_alt_allele_frequencies};
+pub use engine::{CallExtras, call_mutations_ext};
 pub use params::{GenotypingContext, GenotypingParams, GermlineResource, GermlineVariant, PanelOfNormals};
 pub use record::{Genotype, Value, VariantRecord};
 pub use resources::VcfSites;

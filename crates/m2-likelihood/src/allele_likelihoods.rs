@@ -613,3 +613,52 @@ impl<E, A: Allele> AlleleLikelihoods<E, A> {
         self.best_alleles_breaking_ties_with(|a| if a.is_reference() { 1.0 } else { 0.0 })
     }
 }
+
+// ---- reference-confidence (GVCF) support: `addNonReferenceAllele` -------------------------------------------
+impl<E, A: Allele + PartialEq> AlleleLikelihoods<E, A> {
+    /// `addNonReferenceAllele(nonRefAllele)`: appends the symbolic `<NON_REF>` allele (the caller passes its
+    /// representation of `Allele.NON_REF_ALLELE`) unless it is already present (`addMissingAlleles` with
+    /// `-inf`) and fills its likelihoods with `updateNonRefAlleleLikelihoods()`.
+    pub fn add_non_reference_allele(&mut self, non_ref_allele: A) {
+        if self.alleles.contains(&non_ref_allele) {
+            return;
+        }
+        // addMissingAlleles(singleton(nonRef), NEGATIVE_INFINITY): new allele row at the end
+        self.alleles.push(non_ref_allele);
+        for s in 0..self.evidence.len() {
+            let n = self.evidence[s].len();
+            self.values[s].extend(std::iter::repeat_n(f64::NEG_INFINITY, n));
+        }
+        self.update_non_ref_allele_likelihoods(self.alleles.len() - 1);
+    }
+
+    /// `updateNonRefAlleleLikelihoods(alleles)` for the `<NON_REF>` allele at `non_ref_allele_index`: per
+    /// evidence the median (commons-math `Median`) of the likelihoods of the concrete alleles that are worse
+    /// than the best one; if there is none, the best likelihood (or NaN with at most one concrete allele).
+    pub fn update_non_ref_allele_likelihoods(&mut self, non_ref_allele_index: usize) {
+        let allele_count = self.alleles.len();
+        let non_symbolic_allele_count = allele_count - 1;
+        let mut qualified_allele_likelihoods: Vec<f64> = Vec::with_capacity(non_symbolic_allele_count);
+        for s in 0..self.evidence.len() {
+            let evidence_count = self.evidence[s].len();
+            for r in 0..evidence_count {
+                let best_likelihood = self.search_best_allele(s, r, true, None).likelihood;
+                qualified_allele_likelihoods.clear();
+                for i in 0..allele_count {
+                    let allele_likelihood = self.values[s][i * evidence_count + r];
+                    if i != non_ref_allele_index && allele_likelihood < best_likelihood && !allele_likelihood.is_nan() {
+                        qualified_allele_likelihoods.push(allele_likelihood);
+                    }
+                }
+                let non_ref_likelihood = m2_math::mathutils::median_f64(&qualified_allele_likelihoods);
+                self.values[s][non_ref_allele_index * evidence_count + r] = if !non_ref_likelihood.is_nan() {
+                    non_ref_likelihood
+                } else if non_symbolic_allele_count <= 1 {
+                    f64::NAN
+                } else {
+                    best_likelihood
+                };
+            }
+        }
+    }
+}

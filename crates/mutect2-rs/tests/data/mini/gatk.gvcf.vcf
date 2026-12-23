@@ -1,0 +1,192 @@
+##fileformat=VCFv4.2
+##ALT=<ID=NON_REF,Description="Represents any possible alternative allele not already represented at this location by REF and ALT">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed">
+##FORMAT=<ID=AF,Number=A,Type=Float,Description="Allele fractions of alternate alleles in the tumor">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth (reads with MQ=255 or with bad mates are filtered)">
+##FORMAT=<ID=F1R2,Number=R,Type=Integer,Description="Count of reads in F1R2 pair orientation supporting each allele">
+##FORMAT=<ID=F2R1,Number=R,Type=Integer,Description="Count of reads in F2R1 pair orientation supporting each allele">
+##FORMAT=<ID=FAD,Number=R,Type=Integer,Description="Count of fragments supporting each allele.">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Minimum DP observed within the GVCF block">
+##FORMAT=<ID=PGT,Number=1,Type=String,Description="Physical phasing haplotype information, describing how the alternate alleles are phased in relation to one another; will always be heterozygous and is not intended to describe called alleles">
+##FORMAT=<ID=PID,Number=1,Type=String,Description="Physical phasing ID information, where each unique ID within a given sample (but not across samples) connects records within a phasing group">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phasing set (typically the position of the first variant in the set)">
+##FORMAT=<ID=SB,Number=4,Type=Integer,Description="Per-sample component statistics which comprise the Fisher's Exact Test to detect strand bias.">
+##FORMAT=<ID=TLOD,Number=A,Type=Float,Description="Log 10 likelihood ratio score of variant existing versus not existing">
+##GVCFBlock-10--5=minGQ=-10(inclusive),maxGQ=-5(exclusive)
+##GVCFBlock-15--10=minGQ=-15(inclusive),maxGQ=-10(exclusive)
+##GVCFBlock-20--15=minGQ=-20(inclusive),maxGQ=-15(exclusive)
+##GVCFBlock-2147483648--25=minGQ=-2147483648(inclusive),maxGQ=-25(exclusive)
+##GVCFBlock-25--20=minGQ=-25(inclusive),maxGQ=-20(exclusive)
+##GVCFBlock-5-0=minGQ=-5(inclusive),maxGQ=0(exclusive)
+##GVCFBlock0-5=minGQ=0(inclusive),maxGQ=5(exclusive)
+##GVCFBlock10-2147483647=minGQ=10(inclusive),maxGQ=2147483647(exclusive)
+##GVCFBlock5-10=minGQ=5(inclusive),maxGQ=10(exclusive)
+##INFO=<ID=AS_SB_TABLE,Number=1,Type=String,Description="Allele-specific forward/reverse read counts for strand bias tests. Includes the reference and alleles separated by |.">
+##INFO=<ID=AS_UNIQ_ALT_READ_COUNT,Number=A,Type=Integer,Description="Number of reads with unique start and mate end positions for each alt at a variant site">
+##INFO=<ID=CONTQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to contamination">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth; some reads may have been filtered">
+##INFO=<ID=ECNT,Number=1,Type=Integer,Description="Number of potential somatic events in the assembly region">
+##INFO=<ID=ECNTH,Number=A,Type=Integer,Description="Number of somatic events in best supporting haplotype for each alt allele">
+##INFO=<ID=END,Number=1,Type=Integer,Description="Stop position of the interval">
+##INFO=<ID=GERMQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles are not germline variants">
+##INFO=<ID=MBQ,Number=R,Type=Integer,Description="median base quality by allele">
+##INFO=<ID=MFRL,Number=R,Type=Integer,Description="median fragment length by allele">
+##INFO=<ID=MMQ,Number=R,Type=Integer,Description="median mapping quality by allele">
+##INFO=<ID=MPOS,Number=A,Type=Integer,Description="median distance from end of read">
+##INFO=<ID=NALOD,Number=A,Type=Float,Description="Log 10 odds of artifact in normal with same allele fraction as tumor">
+##INFO=<ID=NCount,Number=1,Type=Integer,Description="Count of N bases in the pileup">
+##INFO=<ID=NLOD,Number=A,Type=Float,Description="Normal log 10 likelihood ratio of diploid het or hom alt genotypes">
+##INFO=<ID=OCM,Number=1,Type=Integer,Description="Number of alt reads whose original alignment doesn't match the current contig.">
+##INFO=<ID=PON,Number=0,Type=Flag,Description="site found in panel of normals">
+##INFO=<ID=POPAF,Number=A,Type=Float,Description="negative log 10 population allele frequencies of alt alleles">
+##INFO=<ID=ROQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to read orientation artifact">
+##INFO=<ID=RPA,Number=R,Type=Integer,Description="Number of times tandem repeat unit is repeated, for each allele (including reference)">
+##INFO=<ID=RU,Number=1,Type=String,Description="Tandem repeat unit (bases)">
+##INFO=<ID=SEQQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles are not sequencing errors">
+##INFO=<ID=STR,Number=0,Type=Flag,Description="Variant is a short tandem repeat">
+##INFO=<ID=STRANDQ,Number=1,Type=Integer,Description="Phred-scaled quality of strand bias artifact">
+##INFO=<ID=STRQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles in STRs are not polymerase slippage errors">
+##INFO=<ID=TLOD,Number=A,Type=Float,Description="Log 10 likelihood ratio score of variant existing versus not existing">
+##MutectVersion=2.2
+##contig=<ID=20,length=7000>
+##filtering_status=Warning: unfiltered Mutect 2 calls.  Please run FilterMutectCalls to remove false positives.
+##source=Mutect2
+##tumor_sample=tumor sample
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	tumor sample
+20	1	.	T	<NON_REF>	.	.	END=2950	GT:DP:MIN_DP:TLOD	0/0:0:0:0.00
+20	2951	.	A	<NON_REF>	.	.	END=2962	GT:DP:MIN_DP:TLOD	0/0:1:1:-3.010e-01
+20	2963	.	T	<NON_REF>	.	.	END=2963	GT:DP:MIN_DP:TLOD	0/0:0:0:0.00
+20	2964	.	C	<NON_REF>	.	.	END=2997	GT:DP:MIN_DP:TLOD	0/0:2:1:-4.771e-01
+20	2998	.	T	<NON_REF>	.	.	END=3042	GT:DP:MIN_DP:TLOD	0/0:7:3:-1.000e+00
+20	3043	.	T	<NON_REF>	.	.	END=3101	GT:DP:MIN_DP:TLOD	0/0:14:11:-1.204e+00
+20	3102	.	A	C,<NON_REF>	.	.	AS_SB_TABLE=13,0|1,0|0,0;DP=14;ECNT=8;ECNTH=1;MBQ=30,11,0;MFRL=330,338,0;MMQ=60,60,60;MPOS=41,50;POPAF=7.30,7.30;TLOD=-7.618e-01,-9.025e-01	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2:13,1,0:0.078,0.059:14:9,0,0:4,0,0:13,1,0:13,0,1,0
+20	3103	.	A	<NON_REF>	.	.	END=3103	GT:DP:MIN_DP:TLOD	0/0:14:14:-1.765e+00
+20	3104	.	C	<NON_REF>	.	.	END=3113	GT:DP:MIN_DP:TLOD	0/0:13:12:-1.176e+00
+20	3114	.	G	A,<NON_REF>	.	.	AS_SB_TABLE=5,0|7,1|0,0;DP=14;ECNT=8;ECNTH=3;MBQ=22,31,0;MFRL=361,329,0;MMQ=60,60,60;MPOS=13,50;POPAF=7.30,7.30;TLOD=25.67,-9.068e-01	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2:5,8,0:0.570,0.059:13:2,6,0:3,1,0:5,8,0:5,0,7,1
+20	3115	.	G	<NON_REF>	.	.	END=3128	GT:DP:MIN_DP:TLOD	0/0:14:13:-1.176e+00
+20	3129	.	T	G,<NON_REF>	.	.	AS_SB_TABLE=11,1|1,0|0,0;DP=13;ECNT=8;ECNTH=3;MBQ=29,11,0;MFRL=334,327,0;MMQ=60,60,60;MPOS=10,50;POPAF=7.30,7.30;TLOD=-7.555e-01,-9.079e-01	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2:12,1,0:0.082,0.059:13:6,0,0:1,0,0:12,1,0:11,1,1,0
+20	3130	.	C	<NON_REF>	.	.	END=3143	GT:DP:MIN_DP:TLOD	0/0:13:10:-1.176e+00
+20	3144	.	G	<NON_REF>	.	.	END=3147	GT:DP:MIN_DP:TLOD	0/0:9:9:-1.000e+00
+20	3148	.	T	<NON_REF>	.	.	END=3159	GT:DP:MIN_DP:TLOD	0/0:10:10:-1.079e+00
+20	3160	.	G	<NON_REF>	.	.	END=3160	GT:DP:MIN_DP:TLOD	0/0:9:9:-1.000e+00
+20	3161	.	A	<NON_REF>	.	.	END=3179	GT:DP:MIN_DP:TLOD	0/0:12:10:-1.259e+00
+20	3180	.	G	GAAAACA,<NON_REF>	.	.	AS_SB_TABLE=3,0|8,1|0,0;DP=16;ECNT=8;ECNTH=3;MBQ=31,30,0;MFRL=352,283,0;MMQ=60,60,60;MPOS=31,50;POPAF=7.30,7.30;TLOD=31.69,-9.571e-01	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2:3,9,0:0.675,0.055:12:2,5,0:1,2,0:3,9,0:3,0,8,1
+20	3181	.	A	<NON_REF>	.	.	END=3207	GT:DP:MIN_DP:TLOD	0/0:17:14:-1.279e+00
+20	3208	.	C	<NON_REF>	.	.	END=3208	GT:DP:MIN_DP:TLOD	0/0:18:18:0.558
+20	3209	.	A	<NON_REF>	.	.	END=3209	GT:DP:MIN_DP:TLOD	0/0:18:18:0.456
+20	3210	.	A	<NON_REF>	.	.	END=3235	GT:DP:MIN_DP:TLOD	0/0:19:17:-1.362e+00
+20	3236	.	G	<NON_REF>	.	.	END=3236	GT:DP:MIN_DP:TLOD	0/0:22:22:-1.804e+00
+20	3237	.	C	<NON_REF>	.	.	END=3248	GT:DP:MIN_DP:TLOD	0/0:22:21:-1.362e+00
+20	3249	.	A	<NON_REF>	.	.	END=3249	GT:DP:MIN_DP:TLOD	0/0:22:22:-1.290e-01
+20	3250	.	A	<NON_REF>	.	.	END=3269	GT:DP:MIN_DP:TLOD	0/0:28:22:-1.477e+00
+20	3270	.	G	<NON_REF>	.	.	END=3270	GT:DP:MIN_DP:TLOD	0/0:30:30:-2.665e+00
+20	3271	.	G	<NON_REF>	.	.	END=3271	GT:DP:MIN_DP:TLOD	0/0:30:30:-1.491e+00
+20	3272	.	A	<NON_REF>	.	.	END=3274	GT:DP:MIN_DP:TLOD	0/0:33:31:-1.531e+00
+20	3275	.	A	<NON_REF>	.	.	END=3275	GT:DP:MIN_DP:TLOD	0/0:34:34:-2.720e+00
+20	3276	.	T	<NON_REF>	.	.	END=3277	GT:DP:MIN_DP:TLOD	0/0:34:33:-1.544e+00
+20	3278	.	C	<NON_REF>	.	.	END=3278	GT:DP:MIN_DP:TLOD	0/0:33:33:-9.537e-01
+20	3279	.	A	<NON_REF>	.	.	END=3287	GT:DP:MIN_DP:TLOD	0/0:34:31:-1.556e+00
+20	3288	.	G	<NON_REF>	.	.	END=3288	GT:DP:MIN_DP:TLOD	0/0:30:30:-1.491e+00
+20	3289	.	G	<NON_REF>	.	.	END=3293	GT:DP:MIN_DP:TLOD	0/0:31:31:-1.519e+00
+20	3294	.	A	<NON_REF>	.	.	END=3297	GT:DP:MIN_DP:TLOD	0/0:30:29:-1.491e+00
+20	3298	.	C	<NON_REF>	.	.	END=3298	GT:DP:MIN_DP:TLOD	0/0:29:29:-2.357e+00
+20	3299	.	C	<NON_REF>	.	.	END=3301	GT:DP:MIN_DP:TLOD	0/0:30:30:-1.491e+00
+20	3302	.	C	<NON_REF>	.	.	END=3306	GT:DP:MIN_DP:TLOD	0/0:31:31:-1.505e+00
+20	3307	.	C	<NON_REF>	.	.	END=3307	GT:DP:MIN_DP:TLOD	0/0:31:31:-5.466e-01
+20	3308	.	A	<NON_REF>	.	.	END=3310	GT:DP:MIN_DP:TLOD	0/0:29:29:-1.491e+00
+20	3311	.	C	<NON_REF>	.	.	END=3311	GT:DP:MIN_DP:TLOD	0/0:29:29:-2.550e+00
+20	3312	.	C	<NON_REF>	.	.	END=3320	GT:DP:MIN_DP:TLOD	0/0:28:27:-1.491e+00
+20	3321	.	C	<NON_REF>	.	.	END=3322	GT:DP:MIN_DP:TLOD	0/0:31:31:-1.505e+00
+20	3323	.	A	<NON_REF>	.	.	END=3323	GT:DP:MIN_DP:TLOD	0/0:31:31:-2.433e+00
+20	3324	.	C	<NON_REF>	.	.	END=3368	GT:DP:MIN_DP:TLOD	0/0:37:31:-1.623e+00
+20	3369	.	G	<NON_REF>	.	.	END=3369	GT:DP:MIN_DP:TLOD	0/0:36:36:-2.697e+00
+20	3370	.	A	<NON_REF>	.	.	END=3380	GT:DP:MIN_DP:TLOD	0/0:35:33:-1.580e+00
+20	3381	.	C	<NON_REF>	.	.	END=3381	GT:DP:MIN_DP:TLOD	0/0:35:35:-2.571e+00
+20	3382	.	T	<NON_REF>	.	.	END=3430	GT:DP:MIN_DP:TLOD	0/0:34:31:-1.556e+00
+20	3431	.	C	<NON_REF>	.	.	END=3479	GT:DP:MIN_DP:TLOD	0/0:28:24:-1.477e+00
+20	3480	.	G	<NON_REF>	.	.	END=3480	GT:DP:MIN_DP:TLOD	0/0:28:28:-2.317e+00
+20	3481	.	C	<NON_REF>	.	.	END=3491	GT:DP:MIN_DP:TLOD	0/0:28:27:-1.491e+00
+20	3492	.	C	<NON_REF>	.	.	END=3492	GT:DP:MIN_DP:TLOD	0/0:29:29:-2.550e+00
+20	3493	.	A	<NON_REF>	.	.	END=3496	GT:DP:MIN_DP:TLOD	0/0:29:29:-1.477e+00
+20	3497	.	T	<NON_REF>	.	.	END=3501	GT:DP:MIN_DP:TLOD	0/0:31:31:-1.505e+00
+20	3502	.	C	<NON_REF>	.	.	END=3502	GT:DP:MIN_DP:TLOD	0/0:30:30:-1.491e+00
+20	3503	.	A	<NON_REF>	.	.	END=3524	GT:DP:MIN_DP:TLOD	0/0:32:31:-1.531e+00
+20	3525	.	G	<NON_REF>	.	.	END=3525	GT:DP:MIN_DP:TLOD	0/0:34:34:-2.007e-01
+20	3526	.	T	<NON_REF>	.	.	END=3530	GT:DP:MIN_DP:TLOD	0/0:35:32:-1.556e+00
+20	3531	.	A	<NON_REF>	.	.	END=3531	GT:DP:MIN_DP:TLOD	0/0:35:35:0.085
+20	3532	.	G	<NON_REF>	.	.	END=3536	GT:DP:MIN_DP:TLOD	0/0:35:35:-1.556e+00
+20	3537	.	G	<NON_REF>	.	.	END=3537	GT:DP:MIN_DP:TLOD	0/0:34:34:-2.312e+00
+20	3538	.	G	<NON_REF>	.	.	END=3538	GT:DP:MIN_DP:TLOD	0/0:32:32:-1.519e+00
+20	3539	.	C	<NON_REF>	.	.	END=3539	GT:DP:MIN_DP:TLOD	0/0:30:30:-2.396e+00
+20	3540	.	T	<NON_REF>	.	.	END=3547	GT:DP:MIN_DP:TLOD	0/0:29:27:-1.491e+00
+20	3548	.	C	G,<NON_REF>	.	.	AS_SB_TABLE=8,8|4,9|0,0;DP=29;ECNT=2;ECNTH=1;MBQ=31,29,0;MFRL=311,325,0;MMQ=60,60,60;MPOS=33,50;POPAF=7.30,7.30;TLOD=28.54,-1.149e+00	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2:16,13,0:0.419,0.034:29:9,9,0:7,2,0:16,11,0:8,8,4,9
+20	3549	.	A	<NON_REF>	.	.	END=3560	GT:DP:MIN_DP:TLOD	0/0:30:28:-1.491e+00
+20	3561	.	C	<NON_REF>	.	.	END=3564	GT:DP:MIN_DP:TLOD	0/0:32:31:-1.519e+00
+20	3565	.	C	<NON_REF>	.	.	END=3565	GT:DP:MIN_DP:TLOD	0/0:29:29:-1.477e+00
+20	3566	.	C	<NON_REF>	.	.	END=3566	GT:DP:MIN_DP:TLOD	0/0:31:31:-1.505e+00
+20	3567	.	G	<NON_REF>	.	.	END=3567	GT:DP:MIN_DP:TLOD	0/0:30:30:-1.491e+00
+20	3568	.	G	<NON_REF>	.	.	END=3569	GT:DP:MIN_DP:TLOD	0/0:31:31:-1.505e+00
+20	3570	.	T	<NON_REF>	.	.	END=3570	GT:DP:MIN_DP:TLOD	0/0:32:32:-9.230e-01
+20	3571	.	C	<NON_REF>	.	.	END=3591	GT:DP:MIN_DP:TLOD	0/0:42:33:-1.663e+00
+20	3592	.	A	<NON_REF>	.	.	END=3592	GT:DP:MIN_DP:TLOD	0/0:46:46:-2.671e+00
+20	3593	.	G	<NON_REF>	.	.	END=3618	GT:DP:MIN_DP:TLOD	0/0:48:47:-1.699e+00
+20	3619	.	T	<NON_REF>	.	.	END=3619	GT:DP:MIN_DP:TLOD	0/0:45:45:-2.941e+00
+20	3620	.	C	<NON_REF>	.	.	END=3621	GT:DP:MIN_DP:TLOD	0/0:48:47:-1.690e+00
+20	3622	.	T	<NON_REF>	.	.	END=3622	GT:DP:MIN_DP:TLOD	0/0:49:49:-2.299e+00
+20	3623	.	A	<NON_REF>	.	.	END=3625	GT:DP:MIN_DP:TLOD	0/0:49:48:-1.699e+00
+20	3626	.	G	<NON_REF>	.	.	END=3626	GT:DP:MIN_DP:TLOD	0/0:46:46:-3.039e+00
+20	3627	.	G	<NON_REF>	.	.	END=3628	GT:DP:MIN_DP:TLOD	0/0:46:44:-1.681e+00
+20	3629	.	G	<NON_REF>	.	.	END=3629	GT:DP:MIN_DP:TLOD	0/0:46:46:-5.807e-01
+20	3630	.	T	<NON_REF>	.	.	END=3630	GT:DP:MIN_DP:TLOD	0/0:45:45:-3.290e+00
+20	3631	.	A	<NON_REF>	.	.	END=3655	GT:DP:MIN_DP:TLOD	0/0:48:46:-1.724e+00
+20	3656	.	T	<NON_REF>	.	.	END=3656	GT:DP:MIN_DP:TLOD	0/0:51:51:-2.547e+00
+20	3657	.	G	<NON_REF>	.	.	END=3657	GT:DP:MIN_DP:TLOD	0/0:49:49:-8.656e-01
+20	3658	.	C	<NON_REF>	.	.	END=3665	GT:DP:MIN_DP:TLOD	0/0:50:48:-1.708e+00
+20	3666	.	T	<NON_REF>	.	.	END=3666	GT:DP:MIN_DP:TLOD	0/0:49:49:-2.746e+00
+20	3667	.	G	<NON_REF>	.	.	END=3680	GT:DP:MIN_DP:TLOD	0/0:43:40:-1.699e+00
+20	3681	.	T	<NON_REF>	.	.	END=3681	GT:DP:MIN_DP:TLOD	0/0:37:37:-4.901e-01
+20	3682	.	A	<NON_REF>	.	.	END=3689	GT:DP:MIN_DP:TLOD	0/0:41:39:-1.633e+00
+20	3690	.	G	<NON_REF>	.	.	END=3690	GT:DP:MIN_DP:TLOD	0/0:40:40:-2.112e+00
+20	3691	.	C	<NON_REF>	.	.	END=3691	GT:DP:MIN_DP:TLOD	0/0:40:40:-2.722e+00
+20	3692	.	T	<NON_REF>	.	.	END=3701	GT:DP:MIN_DP:TLOD	0/0:37:36:-1.602e+00
+20	3702	.	G	<NON_REF>	.	.	END=3702	GT:DP:MIN_DP:TLOD	0/0:39:39:-1.136e-01
+20	3703	.	A	<NON_REF>	.	.	END=3708	GT:DP:MIN_DP:TLOD	0/0:38:38:-1.602e+00
+20	3709	.	G	<NON_REF>	.	.	END=3709	GT:DP:MIN_DP:TLOD	0/0:38:38:-1.224e+00
+20	3710	.	T	<NON_REF>	.	.	END=3711	GT:DP:MIN_DP:TLOD	0/0:37:36:-1.580e+00
+20	3712	.	C	<NON_REF>	.	.	END=3712	GT:DP:MIN_DP:TLOD	0/0:37:37:-2.727e+00
+20	3713	.	A	<NON_REF>	.	.	END=3732	GT:DP:MIN_DP:TLOD	0/0:36:34:-1.591e+00
+20	3733	.	G	<NON_REF>	.	.	END=3733	GT:DP:MIN_DP:TLOD	0/0:33:33:-1.742e-01
+20	3734	.	A	<NON_REF>	.	.	END=3788	GT:DP:MIN_DP:TLOD	0/0:34:31:-1.580e+00
+20	3789	.	G	<NON_REF>	.	.	END=3804	GT:DP:MIN_DP:TLOD	0/0:28:25:-1.491e+00
+20	3805	.	A	<NON_REF>	.	.	END=3805	GT:DP:MIN_DP:TLOD	0/0:26:26:-2.119e+00
+20	3806	.	C	<NON_REF>	.	.	END=3864	GT:DP:MIN_DP:TLOD	0/0:26:24:-1.491e+00
+20	3865	.	G	<NON_REF>	.	.	END=3869	GT:DP:MIN_DP:TLOD	0/0:32:31:-1.519e+00
+20	3870	.	A	<NON_REF>	.	.	END=3870	GT:DP:MIN_DP:TLOD	0/0:32:32:-2.731e+00
+20	3871	.	T	<NON_REF>	.	.	END=3872	GT:DP:MIN_DP:TLOD	0/0:32:31:-1.519e+00
+20	3873	.	C	<NON_REF>	.	.	END=3873	GT:DP:MIN_DP:TLOD	0/0:30:30:-1.491e+00
+20	3874	.	A	<NON_REF>	.	.	END=3874	GT:DP:MIN_DP:TLOD	0/0:30:30:-2.396e+00
+20	3875	.	C	<NON_REF>	.	.	END=3880	GT:DP:MIN_DP:TLOD	0/0:30:29:-1.491e+00
+20	3881	.	G	<NON_REF>	.	.	END=3883	GT:DP:MIN_DP:TLOD	0/0:31:31:-1.519e+00
+20	3884	.	A	<NON_REF>	.	.	END=3888	GT:DP:MIN_DP:TLOD	0/0:30:29:-1.491e+00
+20	3889	.	T	<NON_REF>	.	.	END=3952	GT:DP:MIN_DP:TLOD	0/0:36:31:-1.602e+00
+20	3953	.	T	<NON_REF>	.	.	END=3953	GT:DP:MIN_DP:TLOD	0/0:34:34:-2.794e+00
+20	3954	.	A	<NON_REF>	.	.	END=3957	GT:DP:MIN_DP:TLOD	0/0:33:33:-1.544e+00
+20	3958	.	T	<NON_REF>	.	.	END=3958	GT:DP:MIN_DP:TLOD	0/0:34:34:-2.634e+00
+20	3959	.	A	<NON_REF>	.	.	END=3964	GT:DP:MIN_DP:TLOD	0/0:36:33:-1.580e+00
+20	3965	.	A	C,<NON_REF>	.	.	AS_SB_TABLE=6,25|0,2|0,0;DP=35;ECNT=2;ECNTH=1;MBQ=28,16,0;MFRL=329,343,0;MMQ=60,60,60;MPOS=26,50;POPAF=7.30,7.30;TLOD=-2.834e-02,-1.209e+00	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2:31,2,0:0.069,0.030:33:12,1,0:15,0,0:28,2,0:6,25,0,2
+20	3966	.	C	<NON_REF>	.	.	END=3987	GT:DP:MIN_DP:TLOD	0/0:33:31:-1.556e+00
+20	3988	.	C	<NON_REF>	.	.	END=3991	GT:DP:MIN_DP:TLOD	0/0:30:29:-1.491e+00
+20	3992	.	G	<NON_REF>	.	.	END=3992	GT:DP:MIN_DP:TLOD	0/0:29:29:-2.357e+00
+20	3993	.	A	<NON_REF>	.	.	END=4006	GT:DP:MIN_DP:TLOD	0/0:25:24:-1.477e+00
+20	4007	.	G	<NON_REF>	.	.	END=4007	GT:DP:MIN_DP:TLOD	0/0:25:25:-2.074e+00
+20	4008	.	T	<NON_REF>	.	.	END=4016	GT:DP:MIN_DP:TLOD	0/0:24:23:-1.415e+00
+20	4017	.	A	<NON_REF>	.	.	END=4017	GT:DP:MIN_DP:TLOD	0/0:24:24:-2.249e+00
+20	4018	.	A	<NON_REF>	.	.	END=4113	GT:DP:MIN_DP:TLOD	0/0:14:10:-1.415e+00
+20	4114	.	A	<NON_REF>	.	.	END=4125	GT:DP:MIN_DP:TLOD	0/0:8:7:-1.000e+00
+20	4126	.	A	<NON_REF>	.	.	END=4126	GT:DP:MIN_DP:TLOD	0/0:7:7:-1.157e+00
+20	4127	.	C	<NON_REF>	.	.	END=4140	GT:DP:MIN_DP:TLOD	0/0:5:3:-9.031e-01
+20	4141	.	C	<NON_REF>	.	.	END=4148	GT:DP:MIN_DP:TLOD	0/0:2:1:-4.771e-01
+20	4149	.	G	<NON_REF>	.	.	END=7000	GT:DP:MIN_DP:TLOD	0/0:0:0:0.00

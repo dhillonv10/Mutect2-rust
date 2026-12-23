@@ -181,3 +181,14 @@ other than 2 (the argument is not exposed by the GATK command line); sample name
 Genotyping + annotation + formatting of all called regions of a pair takes 0.2-0.4 s single-threaded (e.g. pair 4
 T/N: 746 regions, 525 records, 0.37 s), i.e. negligible next to assembly and PairHMM. Evidence and haplotypes are
 handled as light index handles during the per-site marginalizations (no read cloning per site).
+
+## Reference-confidence and `--bam-output` hooks
+
+* `GenotypingParams::emit_ref_conf` (default false): emission LOD becomes -infinity, `<NON_REF>` is appended to the
+  merged alleles and to the allele likelihoods (`add_non_reference_allele`) exactly where `callMutations` does it.
+  With the flag off the code path is unchanged (the 15 default-argument validation runs stay byte-identical).
+* `call_mutations_ext(.., Option<&mut CallExtras>)` is `call_mutations_with_haplotypes` plus optional side output for
+  the bamout writer: called haplotypes in insertion order and, per read, the supported allele per call (`XA`).
+* `GenotypingParams::min_af` is now reachable from the command line (`--minimum-allele-fraction`); verified against
+  GATK with 0.05 (no ERC) and 0.01 (GVCF).
+* Verification of both features: `crates/m2-refconf/NOTES.md`, `crates/m2-bamout/NOTES.md`.

@@ -19,6 +19,9 @@ use std::time::Instant;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
+// [gvcf/bamout] reference-confidence output (-ERC) and --bam-output live in their own module
+mod ext;
+
 const USAGE: &str = "mutect2-rs - Rust port of GATK Mutect2\n\n\
 usage: mutect2-rs -R ref.fasta -I tumor.bam [-I normal.bam ...] [-normal SAMPLE ...] -O out.vcf [options]\n\n\
   -R, --reference FILE            indexed FASTA (.fai)\n\
@@ -45,12 +48,17 @@ struct Args {
     pair_hmm: PairHmmImpl,
     quiet: bool,
     timing_json: Option<String>,
+    // [gvcf/bamout]
+    ext: ext::ExtArgs,
 }
 
 fn parse_args() -> Res<Args> {
     let mut a = Args { reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], output: String::new(), germline: None, pon: None,
-        threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm, quiet: false, timing_json: None };
-    let mut it = std::env::args().skip(1);
+        threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm, quiet: false, timing_json: None, ext: ext::ExtArgs::default() };
+    // [gvcf/bamout] the options of `ext` are taken out of the argument list first
+    let (ext_args, rest) = ext::extract_args(std::env::args().skip(1).collect())?;
+    a.ext = ext_args;
+    let mut it = rest.into_iter();
     while let Some(k) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
         match k.as_str() {
@@ -71,7 +79,7 @@ fn parse_args() -> Res<Args> {
             }
             "--quiet" => a.quiet = true,
             "--timing-json" => a.timing_json = Some(val()?),
-            "-h" | "--help" => { print!("{USAGE}"); std::process::exit(0) }
+            "-h" | "--help" => { print!("{USAGE}{}", ext::USAGE); std::process::exit(0) }
             o => return Err(format!("unknown argument {o}\n\n{USAGE}").into()),
         }
     }
@@ -108,6 +116,8 @@ fn main() {
 fn run() -> Res<()> {
     let args = parse_args()?;
     let t0 = Instant::now();
+    // [gvcf/bamout] reference-confidence mode and --bam-output run their own (streaming) pipeline
+    if args.ext.enabled() { return ext::run(&args, t0); }
     let log = |m: &str| if !args.quiet { eprintln!("[{:8.2}s] {m}", t0.elapsed().as_secs_f64()) };
 
     // the header is needed to resolve intervals; open once without intervals, then for real
@@ -120,7 +130,8 @@ fn run() -> Res<()> {
     let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, ActiveParams { threads: args.threads, ..ActiveParams::default() })?;
     let header = traversal.header().clone();
 
-    let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams::default());
+    // [gvcf/bamout] --minimum-allele-fraction (default 0, as before)
+    let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams { min_af: args.ext.min_af, ..GenotypingParams::default() });
     let mut active_res = ActiveRegionResources::default();
     if let Some(p) = &args.germline {
         let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);

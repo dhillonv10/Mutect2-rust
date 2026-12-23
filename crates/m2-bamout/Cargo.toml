@@ -1,0 +1,9 @@
+[package]
+name = "m2-bamout"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+m2-core = { path = "../m2-core" }
+m2-active = { path = "../m2-active" }
+rust-htslib = { version = "2.0.0", default-features = false, features = ["libdeflate"] }

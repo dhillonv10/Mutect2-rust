@@ -186,3 +186,11 @@ jobs (timings vary +-15%):
   `m2_math::sw::SmithWatermanAligner::align` on the 8% of reads that are not exact substrings of their best
   haplotype (11,853 alignments = 1.2 s, ~100 us each; the 92% exact matches are free). A faster SW (banded
   shortcut is not result-preserving; a SIMD/anti-diagonal kernel would be) is the next win.
+
+## `<NON_REF>` likelihoods (reference-confidence mode)
+
+`AlleleLikelihoods::add_non_reference_allele` / `update_non_ref_allele_likelihoods` port
+`addNonReferenceAllele` / `updateNonRefAlleleLikelihoods`: a new last allele row holding, per evidence, the median of
+the likelihoods of the other alleles that are strictly worse than the best one (best likelihood if there is none,
+NaN with a single concrete allele). `tests/non_ref_allele_java.rs` compares 400 random matrices (ties, -inf, NaN)
+bit for bit with the Java class (`tests/data/java/NonRefGen.java`). Not used unless `-ERC` is given.

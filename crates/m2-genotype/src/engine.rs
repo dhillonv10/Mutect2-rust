@@ -191,7 +191,24 @@ pub fn get_germline_alt_allele_frequencies(all_alleles: &[VAllele], germline_vcs
 }
 
 /// `callMutations` returning also the called haplotypes (`CalledHaplotypes`).
-pub fn call_mutations_with_haplotypes(mut log_read_likelihoods: AlleleLikelihoods<Read, Haplotype>, region: &RegionInput, ctx: &GenotypingContext) -> CalledHaplotypes {
+pub fn call_mutations_with_haplotypes(log_read_likelihoods: AlleleLikelihoods<Read, Haplotype>, region: &RegionInput, ctx: &GenotypingContext) -> CalledHaplotypes {
+    call_mutations_ext(log_read_likelihoods, region, ctx, None)
+}
+
+/// Side outputs of `callMutations` needed by `--bam-output` (`withBamOut`); see [`call_mutations_ext`].
+#[derive(Clone, Debug, Default)]
+pub struct CallExtras {
+    /// the called haplotypes in the order of their first insertion into Java's `calledHaplotypes` HashSet
+    /// (needed to reproduce the iteration order of that set)
+    pub called_haplotypes_in_order: Vec<usize>,
+    /// `annotateReadLikelihoodsWithSupportedAlleles`: `(Read::id, "contig-less" entry)` in the order Java appends
+    /// to the read's `XA` tag: `(read id, call start, allele index)`
+    pub supported_alleles: Vec<(u64, i64, usize)>,
+}
+
+/// [`call_mutations_with_haplotypes`] with the optional bamout side outputs. With `ctx.params.emit_ref_conf`
+/// the `<NON_REF>` allele is added to every site (`emitRefConf`).
+pub fn call_mutations_ext(mut log_read_likelihoods: AlleleLikelihoods<Read, Haplotype>, region: &RegionInput, ctx: &GenotypingContext, mut extras: Option<&mut CallExtras>) -> CalledHaplotypes {
     assert!(log_read_likelihoods.number_of_samples() > 0, "likelihoods have no samples");
     let params = &ctx.params;
     let n_samples = log_read_likelihoods.number_of_samples();
@@ -243,12 +260,16 @@ pub fn call_mutations_with_haplotypes(mut log_read_likelihoods: AlleleLikelihood
     for &loc in &event_starts {
         let events_at_this_loc = vcutils::get_variants_from_active_haplotypes(loc, &event_maps, false);
         let Some(merged_vc): Option<MergedVc> = vcutils::make_merged_variant_context(&events_at_this_loc) else { continue };
+        // [gvcf] mergedVC = emitRefConf ? ReferenceConfidenceUtils.addNonRefSymbolicAllele(merged) : merged
+        let merged_vc = if params.emit_ref_conf { let mut m = merged_vc; m.alleles.push(VAllele::non_ref()); m } else { merged_vc };
 
         // converting haplotype likelihoods to allele likelihoods
         let allele_mapper = vcutils::create_allele_mapper(&merged_vc, loc, &event_maps, true);
         let mut log_likelihoods: AlleleLikelihoods<Ev, VAllele> = light_fragments.marginalize(allele_mapper.clone());
         let overlap = Loc::new(tid, merged_vc.start, merged_vc.end()).expand_within_contig(params.informative_read_overlap_margin, contig_len);
         log_likelihoods.retain_evidence(|e| overlap.overlaps(&e.loc));
+        // [gvcf] logLikelihoods.addNonReferenceAllele(Allele.NON_REF_ALLELE)
+        if params.emit_ref_conf { log_likelihoods.add_non_reference_allele(VAllele::non_ref()); }
 
         let n_alleles = log_likelihoods.number_of_alleles();
         let all_rows: Vec<usize> = (0..n_alleles).collect();
@@ -335,6 +356,8 @@ pub fn call_mutations_with_haplotypes(mut log_read_likelihoods: AlleleLikelihood
         // AlleleLikelihoods for annotation only
         let mut log_read_allele_likelihoods: AlleleLikelihoods<Ev, VAllele> = light_reads.marginalize(allele_mapper.clone());
         log_read_allele_likelihoods.retain_evidence(|e| overlap.overlaps(&e.loc));
+        // [gvcf] logReadAlleleLikelihoods.addNonReferenceAllele(Allele.NON_REF_ALLELE)
+        if params.emit_ref_conf { log_read_allele_likelihoods.add_non_reference_allele(VAllele::non_ref()); }
         let trimmed_likelihoods_for_annotation = log_read_allele_likelihoods.marginalize(trimmed_to_untrimmed);
 
         let mut call = VariantRecord {
@@ -357,8 +380,26 @@ pub fn call_mutations_with_haplotypes(mut log_read_likelihoods: AlleleLikelihood
             },
         );
 
+        // [bamout] AssemblyBasedCallerUtils.annotateReadLikelihoodsWithSupportedAlleles(trimmedCall, trimmedLikelihoods, Fragment::getReads)
+        if let Some(x) = extras.as_deref_mut() {
+            for s in 0..n_samples {
+                let fevidence = trimmed_likelihoods.sample_evidence(s);
+                for ba in trimmed_likelihoods.best_alleles_breaking_ties_for_sample(s) {
+                    if !ba.is_informative() { continue; }
+                    let Some(a) = ba.allele_index else { continue };
+                    for read in &fragments_by_sample[s][fevidence[ba.evidence_index].idx as usize].reads {
+                        x.supported_alleles.push((read.id, call.start, a));
+                    }
+                }
+            }
+        }
         for &a in &all_alleles_to_emit_idx {
-            called_haplotypes.extend(allele_mapper[a].1.iter().copied());
+            // (<NON_REF> is not in the allele mapper: `alleleMapper.get(allele)` is null and skipped)
+            let Some(entry) = allele_mapper.get(a) else { continue };
+            if let Some(x) = extras.as_deref_mut() {
+                for &h in &entry.1 { if !called_haplotypes.contains(&h) && !x.called_haplotypes_in_order.contains(&h) { x.called_haplotypes_in_order.push(h); } }
+            }
+            called_haplotypes.extend(entry.1.iter().copied());
         }
         return_calls.push(call);
     }

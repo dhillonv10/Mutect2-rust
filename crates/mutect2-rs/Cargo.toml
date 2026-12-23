@@ -14,3 +14,10 @@ m2-active = { path = "../m2-active" }
 m2-assembly = { path = "../m2-assembly" }
 m2-likelihood = { path = "../m2-likelihood" }
 m2-genotype = { path = "../m2-genotype" }
+# [gvcf/bamout] reference-confidence output and --bam-output
+m2-refconf = { path = "../m2-refconf" }
+m2-bamout = { path = "../m2-bamout" }
+
+# [gvcf/bamout] decoding the BAM outputs in tests/erc_bamout_e2e.rs
+[dev-dependencies]
+rust-htslib = { version = "2.0.0", default-features = false, features = ["libdeflate"] }
