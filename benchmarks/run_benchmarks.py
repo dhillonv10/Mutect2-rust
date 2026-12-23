@@ -43,7 +43,7 @@ def cfgs():
 
 def timed(label, cmd, log):
     with open(log, "w") as lf:
-        p = subprocess.run([sys.executable, os.path.join(HERE, "timeit.py"), label] + cmd, stdout=lf, stderr=subprocess.PIPE, text=True)
+        p = subprocess.run([sys.executable, os.path.join(HERE, "timecmd.py"), label] + cmd, stdout=lf, stderr=subprocess.PIPE, text=True)
     t = {}
     for line in p.stderr.splitlines():
         if line.startswith("TIMING"):

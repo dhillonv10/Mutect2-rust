@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""timeit.py <label> <cmd...>: run, print wall/user/sys seconds and peak RSS (MB) to stderr as one TSV line"""
+"""timecmd.py <label> <cmd...>: run, print wall/user/sys seconds and peak RSS (MB) to stderr as one TSV line"""
 import sys, time, subprocess, resource
 label=sys.argv[1]; t=time.time(); rc=subprocess.call(sys.argv[2:]); w=time.time()-t
 r=resource.getrusage(resource.RUSAGE_CHILDREN)

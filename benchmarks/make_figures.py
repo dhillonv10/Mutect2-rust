@@ -90,7 +90,7 @@ def main():
         ax.axhline(s["gatk_wall"], color=BLUE, lw=2); ax.text(ths[-1], s["gatk_wall"] * 1.04, f"GATK  {fmt_s(s['gatk_wall'])}", color=INK, ha="right", va="bottom", fontsize=8.5)
         ax.plot(ths, w, color=ORANGE, lw=2, marker="D", ms=7, mec="white", mew=1.5)
         for t, v in zip(ths, w): ax.text(t, v * 1.12, fmt_s(v), ha="center", va="bottom", fontsize=8.5, color=INK)
-        ax.text(ths[0], w[0] * 0.80, "mutect2-rs", color=INK, fontsize=8.5, va="top")
+        ax.text(ths[-1], w[-1] * 0.82, "mutect2-rs", color=INK, fontsize=8.5, va="top", ha="right")
         ax.set_yscale("log"); ax.set_xticks(ths); ax.set_xlabel("mutect2-rs worker threads"); ax.set_title(s["name"].replace("\n", ", "), fontsize=9, color=INK, loc="left"); ax.yaxis.grid(True, color=GRID); ax.set_axisbelow(True); ax.tick_params(length=0)
         ax.set_ylim(min(w) / 2.2, s["gatk_wall"] * 2.2)
     axs[0][0].set_ylabel("wall-clock time, s (log scale)")
