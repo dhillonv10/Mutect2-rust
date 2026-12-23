@@ -142,16 +142,15 @@ inactive regions and for the comparison with the Java dumps).
 * `skip_empty_loci` (traversal.rs) is a pure performance shortcut with no Java counterpart: runs of loci with an
   empty pileup are appended to the activity profile in one step when provably nothing else can happen. Verified
   to leave all outputs unchanged (all comparisons below were re-run with it).
-* `isActive`: forced alleles (`--alleles`), pileup detection, f1r2 collection (`--f1r2-tar-gz`),
-  `--mutect3-training-mode`, GVCF/ERC mode (initial LOD = -inf) are not ported. Germline resource and PoN are
-  supported only through the `LocusResources` hook (no VCF reader here); that branch is untested against GATK.
+* `isActive`: pileup detection, `--mutect3-training-mode`, GVCF/ERC mode (initial LOD = -inf) are not ported.
+  Forced alleles and F1R2 collection are ported (section "Input formats, F1R2, forced-active loci" below).
+  Germline resource and PoN are supported only through the `LocusResources` hook (no VCF reader here).
 * `ActivityProfile` HIGH_QUALITY_SOFT_CLIPS state type is not ported (Mutect2 never produces it).
 * LIBS-level downsampling (`LevelingDownsampler`) is not ported (AssemblyRegionIterator passes `DownsamplingMethod.NONE`).
 * Sequence dictionaries of all BAMs must be identical (htsjdk can merge differing dictionaries).
 * Interval merging: `-L` intervals are sorted and overlapping/abutting ones merged (GATK default
   `--interval-merging-rule ALL`); `--interval-padding`, `-XL`, interval files are the caller's business.
-* BAM only (CRAM would need the reference wired into htslib); reference must be an uncompressed FASTA with `.fai`;
-  one whole contig (bytes) is held in memory per shard.
+* One whole contig (bytes) of the reference is held in memory per shard (plus htslib's own copy per CRAM reader).
 * Multi-interval BAM queries are done as sequential htslib fetches with "start <= previous interval end" de-duplication
   instead of htsjdk's single multi-interval query; identical for mapped reads (verified on multi-interval runs).
 * Malformed reads that make GATK throw (cigar starting/ending with a deletion in LIBS, read group missing from the
@@ -189,9 +188,130 @@ End-to-end against real GATK 4.6.1.0 (chr20 unless noted):
   downsampling; pair 2 with `-L 20:1-20000000 -L 21`, i.e. two contigs).
   The Java source of the dump tool is kept in the scratch directory only (not part of the crate).
 
-Unverified: germline-resource / PoN hook; BAMs with `=`/`X`/`N`/`P` cigar operators, BI/BD/OA/XM tags, reads
-without RG, unmapped-but-placed mates filtered by anything other than MAPQ; whole-genome runs over many contigs
+Unverified: BAMs with `=`/`X`/`N`/`P` cigar operators, BI/BD/OA/XM tags, unmapped-but-placed mates filtered by anything other than MAPQ; whole-genome runs over many contigs
 (only 20 + 21 tested); strides > 1 and `--max-suspicious-reads-per-alignment-start > 0`.
+
+## Input formats, F1R2, forced-active loci (phase 2)
+
+API additions (everything else is unchanged; all defaults reproduce the earlier behaviour):
+
+```rust
+pub struct Params { .., pub f1r2: Option<F1r2Params> }          // None = no collection
+pub struct F1r2Params { pub min_median_map_qual: i32 /*50*/, pub min_base_quality: u8 /*20*/, pub max_depth: usize /*200*/ }
+impl Traversal {
+    pub fn write_f1r2(&mut self, path: P) -> Result<()>;        // after the iterator is exhausted; Err if f1r2 is None
+}
+pub trait LocusResources {                                       // two new methods with defaults (false / None)
+    fn is_forced_active(&mut self, tid: i32, pos: i64) -> bool;          // a counting --alleles record overlaps pos
+    fn next_forced_active(&mut self, tid: i32, from: i64) -> Option<i64>; // smallest such pos >= from
+}
+pub struct ForcedSites;   // forced.rs: Clone, impl LocusResources; ::new(n_contigs, spans), ::from_vcf(path, dict, force_call_filtered)
+// reference.rs: m2_active::reference::Reference (plain or bgzip FASTA) -- dict(), contig(tid) -> Arc<Vec<u8>>, load_contig(name)
+```
+
+### CRAM, bgzip FASTA, index names (bam_input.rs, reference.rs, parallel.rs)
+
+* `-I` may be BAM or CRAM in any mix. Index candidates: `x.bam.bai`, `x.bai`, `x.bam.csi`, `x.csi`; `x.cram.crai`,
+  `x.crai`. The index is looked up before opening, so a missing index is an error naming the candidates and the
+  header's sort order instead of an htslib failure. rust-htslib is built with `libdeflate`, `bzip2` and `lzma`
+  (CRAM 3.0 bzip2/lzma blocks and the CRAM 3.1 codecs all decode; fixture `normal.v31.cram` uses them).
+* Reference: plain FASTA + `.fai`, or bgzip FASTA + `.fai` + `.gzi` (via htslib faidx). `.dict` is not needed.
+  The reference path is given to htslib for CRAM decoding (`set_reference`), once per reader.
+* htslib answers a CRAM region query by decoding every slice that overlaps it (10k reads by default), so the BAM
+  strategy of one fetch per interval / per 200 kb segment decoded the same slices again and again (parallel HCC
+  CRAM run: 21 s, no faster than serial). `FileLayout` therefore reads the slice start positions from the `.crai`;
+  queries are planned as `FetchUnit`s (intervals that fall into the same slices are coalesced into one query whose
+  records are filtered by overlap with the intervals), and the parallel reader cuts CRAM segments at slice
+  boundaries (>= 4 slices each) instead of at fixed 200 kb. HCC chr20+21 CRAM 3.1: 4 threads ~9.5 s on an idle
+  machine vs ~22 s serial (BAM: 4.3 s / 17 s); CRAM decoding itself costs ~1.6x the CPU of BAM.
+* GATK 4.6.1.0 (htsjdk 4.1.3) refuses CRAM 3.1 ("CRAM version 3.1 is not supported"), which is what samtools >= 1.22
+  writes by default; all GATK-on-CRAM comparisons use CRAM 3.0 copies (`--output-fmt-option version=3.0`).
+
+Verification (VCF records + `.stats` + F1R2 members, 1 and 4 threads): `mutect2-rs` on CRAM 3.0 == GATK on the same
+CRAM == GATK on BAM for DREAM pair 1 (77 records) and pair 4 (525), and for an HCC1143 T/N 20:30-35 Mb subset
+(26 records, 2303 alt-table lines; the full HCC BAM cannot be given to GATK as CRAM with the two-contig reference
+because GATK then rejects the dictionary, hence the subset re-headered to 20 + 21). CRAM 3.1 of DREAM 1-4 T/N ==
+GATK-on-BAM output; CRAM tumor + BAM normal mixed (pair 4) identical; HCC chr20+21 CRAM 3.1 regions TSV identical
+to the BAM one (383141 regions) incl. `--compare-serial`. `.fa.gz` and `x.bai` / `x.crai` naming are covered by
+the fixture tests only (tiny contig), not by a large run.
+
+### F1R2 collection (f1r2.rs; `F1R2CountsCollector`, `AltSiteRecord`, `DepthOneHistograms`, `F1R2CountsCollector.writeHistograms`)
+
+Called from `is_active` exactly where `Mutect2Engine.isActive` calls `f1R2CountsCollector.process` (after the
+callable count, tumor pileup only, also at loci that then turn out inactive; not at forced loci, which return
+earlier). Points that matter for exactness:
+
+* base-quality test is `qual > min_bq` on the qualities as they are at that moment, i.e. after the overlap
+  cleaning done by `callRegion` on earlier regions (a deletion counts with quality 16); the median MAPQ is
+  commons-math `Median` (interpolated for even counts); pileups with indel count > depth/100 are skipped;
+  ref context is the 3-mer, skipped at contig ends and with N.
+* with several tumor samples GATK loops over a `HashMap<String, ..>`; every outcome except "alt record written"
+  returns from the whole method, so the iteration order is observable. It is reproduced from `String.hashCode`
+  (`java_hash_order`). Verified with 2 and 4 tumor samples.
+* `.ref_histogram` columns: Java `HashMap` order of the 64 contexts (deterministic, unit-tested against GATK's
+  header). `.alt_table`: `#<METADATA>SAMPLE=..` + header + records in locus order.
+* Because the counts depend on when the overlap cleaning of earlier regions happened, the parallel mode replays
+  every chunk with the serial engine when F1R2 is on (`finish` forces "exact"; collection is switched off during
+  the parallel analysis). Counts are merged per chunk in order; serial and parallel archives are byte-identical.
+  Cost: the traversal itself is then not faster than serial (HCC chr20+21: ~20 s CPU instead of ~14 s, wall time
+  about that of `--threads 1` plus 30%); reading/decoding still runs on the other threads.
+
+Known, deliberate differences from GATK's archive (contents are otherwise byte-identical):
+
+* `.alt_histogram` column order: GATK iterates a `HashMap` keyed by enum identity hashes, so its column order
+  changes from run to run (confirmed by running GATK twice). Ours is fixed (alt A,C,G,T x F1R2,F2R1 per context
+  order). Compare after sorting columns; `LearnReadOrientationModel` reads by label.
+* tar member order is directory-listing order in GATK; ours is `alt_histogram`, `alt_table`, `ref_histogram` per
+  sample, names `./<url-encoded sample>.<ext>` as GATK. gzip is a single plain member (flate2), tar is GNU format
+  written by hand (mode/uid/mtime fields differ from commons-compress, irrelevant to readers).
+* `--f1r2-max-depth 0` is rejected (GATK would write empty histograms and fail later).
+
+Verification against GATK 4.6.1.0 (every member of both archives compared; `.alt_table` and `.ref_histogram`
+byte-identical, `.alt_histogram` identical after column sort; 1 and 4 threads): DREAM 1-4 tumor/normal and
+tumor-only (151 / 235 / 626 / 1264 alt-table lines T/N), NA12878 exome chr21 (2238 lines, 3591 VCF records),
+HCC1143 20:30-35 Mb T/N (2313 lines; subset BAM 2303), `--f1r2-median-mq 30 --f1r2-min-bq 10 --f1r2-max-depth 50`
+(pair 4) and `60 / 30 / 20` (tumor-only 3), two tumors + normals, four tumors (2484 lines). The VCF stays identical
+in all of them. GATK `LearnReadOrientationModel -I ours.tar.gz` runs cleanly and its `*.orientation_priors` are
+byte-identical to those learned from GATK's archive for: pair 4, pair 4 with non-default options, HCC 5 Mb,
+NA12878 exome chr21, four tumors (4 tables).
+
+### Forced-active loci (`--alleles`), hook only
+
+`Mutect2Engine.isActive` starts with: any given-allele record overlapping the locus that is unfiltered (or
+`--force-call-filtered-alleles`) -> `ActivityProfileState(1.0)`, before the empty-pileup test, the callable count
+and F1R2. The traversal asks `LocusResources::is_forced_active` at that point. `next_forced_active` exists because
+forced loci are active without reads: `skip_empty_loci` stops in front of the next one, the parallel analysis
+enumerates them per chunk (probability 1.0, not evaluated), and the chunker treats them like reads when it looks
+for a read-free gap of 2 M to cut at. An implementation must be consistent between the two methods and cloneable
+(`try_clone`) for the parallel mode. Overlap means htsjdk's `start..=end` of the record (POS .. POS+len(REF)-1).
+`ForcedSites` implements exactly this from a VCF; `m2_regions --alleles x.vcf [--force-call-filtered-alleles]`
+uses it. What the engine does with the alleles in a forced region (assembly, genotyping) is not in this crate;
+note `callRegion` still returns nothing for an active region without reads.
+
+Verification: regions (`--assembly-region-out`) and `callable` equal GATK's with `--alleles` for DREAM pair 1 T/N
+whole chr20 with 492 sites (deletions, filtered records, sites in read-free stretches; 210694 regions, 541 active,
+callable 83231) and pair 4 tumor-only `20:1-30000000 --force-call-filtered-alleles` (100970 regions, 771 active,
+callable 261739); `--compare-serial` identical for both pairs with default, `M2_ACTIVE_MIN_CHUNK_READS=1`,
+`M2_ACTIVE_STREAM_CHUNK_READS=3000` and `M2_ACTIVE_FORCE_EXACT=1`. Only the regions were compared, not calls.
+
+### Input checks (all are `Err`, none panics)
+
+missing BAM/CRAM or index (candidates + header sort order listed); reference missing / no `.fai` / bgzip without
+`.gzi`; reference vs reads dictionary: a shared contig with different length ("incompatible contigs") or no shared
+contig; a traversed contig absent from the reference (when its shard is opened); records out of coordinate order
+(checked per file while reading, serial and parallel: "not coordinate-sorted"); `-normal` sample not in the
+headers (GATK's wording, lists the samples); no `@RG` with `SM` at all (GATK: `IllegalArgumentException: samples
+cannot be empty`). Reads without an RG tag in a file that has read groups are dropped by `WellformedReadFilter`
+as in GATK (fixture: 67 of 200, regions and callable equal GATK's). GATK itself does not detect the unsorted
+fixture (it processes it); we refuse it.
+
+### Tests
+
+`tests/input_features.rs` on `tests/data/mini` (656 kB: 12 kb reference window, DREAM-4-derived T/N BAMs, CRAM 3.0
+and 3.1, `.fa.gz`, alternative index names, broken inputs, `alleles.vcf`, GATK outputs in `expected/`, generator
+`make_fixtures.py`): regions/callable vs GATK serial and parallel; CRAM x reference x threads vs BAM incl. interval
+lists; F1R2 members vs GATK (default, non-default, CRAM); forced sites vs GATK (plain, filtered, intervals);
+`--force-active`; one test per input error.
 
 ## Parallel mode (`Params.threads != 1`)
 
