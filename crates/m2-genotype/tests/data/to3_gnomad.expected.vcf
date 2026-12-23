@@ -1,0 +1,55 @@
+##fileformat=VCFv4.2
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed">
+##FORMAT=<ID=AF,Number=A,Type=Float,Description="Allele fractions of alternate alleles in the tumor">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth (reads with MQ=255 or with bad mates are filtered)">
+##FORMAT=<ID=F1R2,Number=R,Type=Integer,Description="Count of reads in F1R2 pair orientation supporting each allele">
+##FORMAT=<ID=F2R1,Number=R,Type=Integer,Description="Count of reads in F2R1 pair orientation supporting each allele">
+##FORMAT=<ID=FAD,Number=R,Type=Integer,Description="Count of fragments supporting each allele.">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=PGT,Number=1,Type=String,Description="Physical phasing haplotype information, describing how the alternate alleles are phased in relation to one another; will always be heterozygous and is not intended to describe called alleles">
+##FORMAT=<ID=PID,Number=1,Type=String,Description="Physical phasing ID information, where each unique ID within a given sample (but not across samples) connects records within a phasing group">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phasing set (typically the position of the first variant in the set)">
+##FORMAT=<ID=SB,Number=4,Type=Integer,Description="Per-sample component statistics which comprise the Fisher's Exact Test to detect strand bias.">
+##INFO=<ID=AS_SB_TABLE,Number=1,Type=String,Description="Allele-specific forward/reverse read counts for strand bias tests. Includes the reference and alleles separated by |.">
+##INFO=<ID=AS_UNIQ_ALT_READ_COUNT,Number=A,Type=Integer,Description="Number of reads with unique start and mate end positions for each alt at a variant site">
+##INFO=<ID=CONTQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to contamination">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth; some reads may have been filtered">
+##INFO=<ID=ECNT,Number=1,Type=Integer,Description="Number of potential somatic events in the assembly region">
+##INFO=<ID=ECNTH,Number=A,Type=Integer,Description="Number of somatic events in best supporting haplotype for each alt allele">
+##INFO=<ID=GERMQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles are not germline variants">
+##INFO=<ID=MBQ,Number=R,Type=Integer,Description="median base quality by allele">
+##INFO=<ID=MFRL,Number=R,Type=Integer,Description="median fragment length by allele">
+##INFO=<ID=MMQ,Number=R,Type=Integer,Description="median mapping quality by allele">
+##INFO=<ID=MPOS,Number=A,Type=Integer,Description="median distance from end of read">
+##INFO=<ID=NALOD,Number=A,Type=Float,Description="Log 10 odds of artifact in normal with same allele fraction as tumor">
+##INFO=<ID=NCount,Number=1,Type=Integer,Description="Count of N bases in the pileup">
+##INFO=<ID=NLOD,Number=A,Type=Float,Description="Normal log 10 likelihood ratio of diploid het or hom alt genotypes">
+##INFO=<ID=OCM,Number=1,Type=Integer,Description="Number of alt reads whose original alignment doesn't match the current contig.">
+##INFO=<ID=PON,Number=0,Type=Flag,Description="site found in panel of normals">
+##INFO=<ID=POPAF,Number=A,Type=Float,Description="negative log 10 population allele frequencies of alt alleles">
+##INFO=<ID=ROQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to read orientation artifact">
+##INFO=<ID=RPA,Number=R,Type=Integer,Description="Number of times tandem repeat unit is repeated, for each allele (including reference)">
+##INFO=<ID=RU,Number=1,Type=String,Description="Tandem repeat unit (bases)">
+##INFO=<ID=SEQQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles are not sequencing errors">
+##INFO=<ID=STR,Number=0,Type=Flag,Description="Variant is a short tandem repeat">
+##INFO=<ID=STRANDQ,Number=1,Type=Integer,Description="Phred-scaled quality of strand bias artifact">
+##INFO=<ID=STRQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles in STRs are not polymerase slippage errors">
+##INFO=<ID=TLOD,Number=A,Type=Float,Description="Log 10 likelihood ratio score of variant existing versus not existing">
+##MutectVersion=2.2
+##contig=<ID=20,length=63025520,assembly=GRCh37>
+##contig=<ID=21,length=48129895,assembly=GRCh37>
+##filtering_status=Warning: unfiltered Mutect 2 calls.  Please run FilterMutectCalls to remove false positives.
+##source=Mutect2
+##tumor_sample=IS3.snv.indel.sv
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	IS3.snv.indel.sv
+20	10131167	.	G	T	.	.	AS_SB_TABLE=9,2|9,2;DP=22;ECNT=2;ECNTH=2;MBQ=30,30;MFRL=340,343;MMQ=60,60;MPOS=21;POPAF=0.967;TLOD=30.07	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:11,11:0.505:22:3,5:6,5:10,10:9,2,9,2
+20	10131196	.	T	C	.	.	AS_SB_TABLE=0,0|16,3;DP=19;ECNT=2;ECNTH=1;MBQ=0,31;MFRL=0,347;MMQ=60,60;MPOS=29;POPAF=0.123;TLOD=63.32	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:0,19:0.950:19:0,10:0,7:0,18:0,0,16,3
+20	10520732	.	C	CTCCT	.	.	AS_SB_TABLE=4,0|3,0;DP=16;ECNT=3;ECNTH=1;MBQ=30,31;MFRL=349,336;MMQ=60,60;MPOS=28;POPAF=1.38;RPA=3,4;RU=TCCT;STR;TLOD=3.91	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:4,3:0.358:7:3,1:1,2:4,3:0|1:10520732_C_CTCCT:10520732:4,0,3,0
+20	10520743	.	CT	C	.	.	AS_SB_TABLE=4,0|4,0;DP=15;ECNT=3;ECNTH=2;MBQ=31,30;MFRL=334,349;MMQ=60,60;MPOS=44;POPAF=0.886;RPA=3,2;RU=T;STR;TLOD=11.09	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	1|0:4,4:0.541:8:2,3:2,1:4,4:1|0:10520732_C_CTCCT:10520732:4,0,4,0
+20	10520749	.	TTCCTTCC	T	.	.	AS_SB_TABLE=4,0|4,0;DP=14;ECNT=3;ECNTH=2;MBQ=30,32;MFRL=334,349;MMQ=60,60;MPOS=39;POPAF=0.903;TLOD=11.46	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	1|0:4,4:0.554:8:2,3:2,1:4,4:1|0:10520732_C_CTCCT:10520732:4,0,4,0
+20	10775440	.	C	A	.	.	AS_SB_TABLE=9,0|11,1;DP=21;ECNT=2;ECNTH=2;MBQ=30,29;MFRL=328,350;MMQ=60,60;MPOS=29;POPAF=1.68;TLOD=28.10	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:9,12:0.542:21:7,4:2,5:9,11:9,0,11,1
+20	10775493	.	T	C	.	.	AS_SB_TABLE=11,1|14,0;DP=26;ECNT=2;ECNTH=2;MBQ=29,32;MFRL=346,348;MMQ=60,60;MPOS=33;POPAF=0.421;TLOD=42.21	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:12,14:0.556:26:4,8:7,6:11,14:11,1,14,0
+20	10776496	.	G	A	.	.	AS_SB_TABLE=0,8|0,4;DP=13;ECNT=1;ECNTH=1;MBQ=30,31;MFRL=356,352;MMQ=60,60;MPOS=25;POPAF=0.583;TLOD=10.58	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:8,4:0.356:12:3,3:5,1:8,4:0,8,0,4
+20	10956492	.	G	A	.	.	AS_SB_TABLE=0,0|25,29;DP=54;ECNT=1;ECNTH=1;MBQ=0,30;MFRL=0,347;MMQ=60,60;MPOS=23;POPAF=0.228;TLOD=178.09	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:0,54:0.981:54:0,34:0,17:0,52:0,0,25,29

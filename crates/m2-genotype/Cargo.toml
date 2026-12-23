@@ -1,0 +1,11 @@
+[package]
+name = "m2-genotype"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+m2-core = { path = "../m2-core" }
+m2-math = { path = "../m2-math" }
+m2-likelihood = { path = "../m2-likelihood" }
+m2-active = { path = "../m2-active" }
+rust-htslib = { version = "2.0.0", default-features = false }

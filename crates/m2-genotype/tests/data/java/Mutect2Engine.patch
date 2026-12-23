@@ -1,0 +1,17 @@
+--- /home/user/ref/gatk-src/src/main/java/org/broadinstitute/hellbender/tools/walkers/mutect/Mutect2Engine.java	2024-10-24 01:00:48.000000000 +0000
++++ javasrc/Mutect2Engine.java	2026-12-23 05:37:21.248630022 +0000
+@@ -300,11 +300,14 @@
+ 
+         final Map<String,List<GATKRead>> reads = splitReadsBySample( regionForGenotyping.getReads() );
+ 
++        final StringBuilder m2dump = M2Dump.before(assemblyResult, samplesList, reads, header, regionForGenotyping.getSpan(), referenceContext.getWindow());
+         final AlleleLikelihoods<GATKRead, Haplotype> readLikelihoods = likelihoodCalculationEngine.computeReadLikelihoods(assemblyResult,samplesList,reads, true);
++        final java.util.List<java.util.List<GATKRead>> m2survivors = M2Dump.survivors(readLikelihoods);
+         readLikelihoods.switchToNaturalLog();
+         final SWParameters readToHaplotypeSWParameters = MTAC.getReadToHaplotypeSWParameters();
+         final Map<GATKRead,GATKRead> readRealignments = AssemblyBasedCallerUtils.realignReadsToTheirBestHaplotype(readLikelihoods, assemblyResult.getReferenceHaplotype(), assemblyResult.getPaddedReferenceLoc(), aligner, readToHaplotypeSWParameters);
+         readLikelihoods.changeEvidence(readRealignments);
++        M2Dump.after(m2dump, reads, samplesList, m2survivors, readLikelihoods);
+         List<Haplotype> haplotypes = readLikelihoods.alleles();
+ 
+         final AlleleLikelihoods<GATKRead, Haplotype> uncollapsedReadLikelihoods;

@@ -1,0 +1,32 @@
+//! Last stage of the Mutect2 port: from read-haplotype likelihoods to annotated VCF records
+//! (`SomaticGenotypingEngine.callMutations`, the default Mutect2 annotations, VCF and `.stats` writers).
+//! See NOTES.md.
+
+pub mod allele;
+pub mod annotations;
+pub mod engine;
+pub mod javafmt;
+pub mod params;
+pub mod phasing;
+pub mod record;
+pub mod resources;
+pub mod vcf;
+pub mod vcutils;
+
+pub use allele::VAllele;
+pub use engine::{CalledHaplotypes, RegionInput, call_mutations, call_mutations_with_haplotypes, get_germline_alt_allele_frequencies};
+pub use params::{GenotypingContext, GenotypingParams, GermlineResource, GermlineVariant, PanelOfNormals};
+pub use record::{Genotype, Value, VariantRecord};
+pub use resources::VcfSites;
+pub use vcf::{VcfWriter, write_stats};
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn context_is_shareable_between_threads() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<super::GenotypingContext>();
+        assert_send_sync::<super::VariantRecord>();
+        assert_send_sync::<super::VcfSites>();
+    }
+}
