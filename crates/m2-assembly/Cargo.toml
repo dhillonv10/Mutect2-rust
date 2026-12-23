@@ -1,0 +1,18 @@
+[package]
+name = "m2-assembly"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+m2-core = { path = "../m2-core" }
+m2-math = { path = "../m2-math" }
+# only needed by the debugging binary `m2_assemble` (BAM traversal); the library itself does not use it
+m2-active = { path = "../m2-active", optional = true }
+
+[features]
+default = ["traversal"]
+traversal = ["dep:m2-active"]
+
+[[bin]]
+name = "m2_assemble"
+path = "src/bin/m2_assemble.rs"
