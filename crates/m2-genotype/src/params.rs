@@ -29,6 +29,10 @@ pub struct GenotypingParams {
     pub genotype_germline_sites: bool,
     /// `--minimum-allele-fraction`, default 0
     pub min_af: f64,
+    /// `--independent-mates`, default false: reads are not grouped into fragments by name
+    pub independent_mates: bool,
+    /// `--annotation OriginalAlignment` (INFO `OCM`), default false; `--mitochondria-mode` turns it on
+    pub original_alignment_annotation: bool,
 }
 
 impl Default for GenotypingParams {
@@ -42,6 +46,8 @@ impl Default for GenotypingParams {
             phred_scaled_global_read_mismapping_rate: 45,
             genotype_germline_sites: false,
             min_af: 0.0,
+            independent_mates: false,
+            original_alignment_annotation: false,
         }
     }
 }

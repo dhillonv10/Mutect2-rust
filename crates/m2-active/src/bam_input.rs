@@ -88,10 +88,19 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
     fill_light_read(rec, read);
     // one pass over the aux fields: RG, BI, BD (base indel quals) and OA, XM (NonChimericOriginalAlignmentReadFilter)
     let (mut rg, mut bi, mut bd, mut oa, mut xm) = (None, None, None, None, None);
+    let mut xm_other: Option<String> = None;
     for item in rec.aux_iter() {
         let Ok((tag, value)) = item else { break };
         if let Aux::String(s) = value {
             match tag { b"RG" => rg = Some(s), b"BI" => bi = Some(s), b"BD" => bd = Some(s), b"OA" => oa = Some(s), b"XM" => xm = Some(s), _ => {} }
+        }
+        else if tag == b"XM" {
+            // `getAttributeAsString("XM")` of a non-string tag (e.g. the integer XM of some aligners) is its toString()
+            xm_other = match value {
+                Aux::I8(v) => Some(v.to_string()), Aux::U8(v) => Some(v.to_string()), Aux::I16(v) => Some(v.to_string()), Aux::U16(v) => Some(v.to_string()),
+                Aux::I32(v) => Some(v.to_string()), Aux::U32(v) => Some(v.to_string()), Aux::Char(c) => Some((c as char).to_string()),
+                _ => None,
+            };
         }
     }
     let (read_group, sample) = match rg {
@@ -105,10 +114,18 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
         // GATK: SamplePartitioner / splitReadsBySample throw for a read whose sample is not in the header
         return Err(Error::msg(format!("read {} has read group {:?} that is not in the header or has no SM", String::from_utf8_lossy(rec.qname()), rg.unwrap())));
     }
+    if let Some(oa) = oa {
+        if original_alignment::tracking() && read.tid >= 0 {
+            // AddOriginalAlignmentTags.getOAContig(read) != current contig
+            let oa_contig = oa.split(',').next().unwrap_or("");
+            original_alignment::record(&read.name, read.flags, oa_contig != header.seq_dict.name(read.tid));
+        }
+    }
     let indel_quals = |v: Option<&str>| v.map(|s| s.bytes().map(|b| b.saturating_sub(33)).collect::<Vec<u8>>());
     // NonChimericOriginalAlignmentReadFilter
     let non_chimeric = match (oa, xm) {
         (Some(oa), Some(xm)) => oa.split(',').next().unwrap_or("") == xm,
+        (Some(oa), None) => match &xm_other { Some(xm) => oa.split(',').next().unwrap_or("") == xm, None => true },
         _ => true,
     };
     const OPS: [CigarOp; 9] = [CigarOp::M, CigarOp::I, CigarOp::D, CigarOp::N, CigarOp::S, CigarOp::H, CigarOp::P, CigarOp::Eq, CigarOp::X];
@@ -249,5 +266,34 @@ impl MergedBamReader {
         self.advance(i, header)?;
         if self.files[i].head.is_some() { self.offer(i); }
         Ok(out)
+    }
+}
+
+/// Side table for the `OriginalAlignment` annotation (INFO `OCM`): which reads carry an `OA` tag, and whether its
+/// contig differs from the contig the read is aligned to now. [`m2_core::Read`] has no tag storage, so the reads
+/// are remembered by name and flags. Nothing is recorded unless [`original_alignment::enable_tracking`] was called.
+pub mod original_alignment {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{OnceLock, RwLock};
+
+    static TRACKING: AtomicBool = AtomicBool::new(false);
+    static TABLE: OnceLock<RwLock<HashMap<(String, u16), bool>>> = OnceLock::new();
+    /// flags that identify a record among the records of one read name
+    const MASK: u16 = 0x40 | 0x80 | 0x100 | 0x800 | 0x10;
+
+    fn table() -> &'static RwLock<HashMap<(String, u16), bool>> { TABLE.get_or_init(Default::default) }
+    /// Start remembering `OA` tags of the reads loaded from now on.
+    pub fn enable_tracking() { TRACKING.store(true, Ordering::Relaxed); }
+    #[inline] pub fn tracking() -> bool { TRACKING.load(Ordering::Relaxed) }
+    pub(crate) fn record(name: &str, flags: u16, contig_mismatch: bool) {
+        let key = (name.to_string(), flags & MASK);
+        if table().read().unwrap().get(&key) == Some(&contig_mismatch) { return; }
+        table().write().unwrap().insert(key, contig_mismatch);
+    }
+    /// `read.hasAttribute("OA") && !getOAContig(read).equals(currentContig)`
+    pub fn has_oa_with_other_contig(name: &str, flags: u16) -> bool {
+        if !tracking() { return false; }
+        table().read().unwrap().get(&(name.to_string(), flags & MASK)).copied().unwrap_or(false)
     }
 }

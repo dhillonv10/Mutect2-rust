@@ -286,7 +286,7 @@ impl Shard {
     /// probability to the activity profile, i.e. (a) no read pileup before the next non-empty locus,
     /// (b) the profile cannot pop a region at any of the skipped loci, (c) no pending region becomes ready,
     /// (d) all skipped loci and the following one lie in the same traversal interval. Returns true if it skipped.
-    fn skip_empty_loci(&mut self, padding: i64) -> bool {
+    fn skip_empty_loci(&mut self, padding: i64, forced_limit: Option<i64>) -> bool {
         let Some(cur) = self.current_interval else { return false };
         // the interval containing `cur` must continue beyond it (then iv_pos == cur + 1)
         if self.iv_idx >= self.intervals.len() || self.iv_pos != cur + 1 { return false; }
@@ -302,6 +302,8 @@ impl Shard {
         if let Some(front) = self.pending_regions.front() {
             m = m.min((front.loc.end + padding).min(self.contig_len) - cur + 1);
         }
+        // force-calling (`--alleles`): a forced locus is active even with an empty pileup, never skip one
+        if let Some(f) = forced_limit { m = m.min(f - cur); }
         if m <= 0 { return false; }
         self.profile.add_zeros(cur, m);
         self.current_interval = Some(cur + m);
@@ -315,13 +317,14 @@ impl Shard {
         let (min_size, max_size, padding) = (env.params.min_assembly_region_size, env.params.max_assembly_region_size, env.params.assembly_region_padding);
         let mut next_region: Option<ProfileRegion> = None;
         while self.locus_has_next() && next_region.is_none() {
-            if self.skip_empty_loci(padding) { continue; }
+            let forced_limit = match self.current_interval { Some(c) => env.evaluator.next_forced_locus(self.tid, c), None => None };
+            if self.skip_empty_loci(padding, forced_limit) { continue; }
             let pileup = self.locus_next(env)?;
             if !self.profile.is_empty() {
                 let force_conversion = pileup.pos != self.profile.end() + 1;
                 self.profile.pop_ready_assembly_regions(min_size, max_size, force_conversion, &mut self.pending_regions);
             }
-            let prob = if pileup.elements.is_empty() { 0.0 } else {
+            let prob = if pileup.elements.is_empty() { if env.evaluator.is_forced_active(self.tid, pileup.pos) { 1.0 } else { 0.0 } } else {
                 let ref_base = self.contig_seq.get((pileup.pos - 1) as usize).copied().unwrap_or(b'N');
                 env.evaluator.is_active(&pileup, &self.store, ref_base)
             };

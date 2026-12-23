@@ -209,11 +209,16 @@ pub fn read_coordinate_compare(first: &Read, second: &Read) -> Ordering {
 /// The "hard clipped pileup reads" Java also collects are only consumed by pileup detection (off by default) and
 /// are not produced.
 pub fn finalize_region(reads: &[Read], padded_span: Loc, min_tail_quality: u8) -> Vec<Read> {
+    finalize_region_with(reads, padded_span, min_tail_quality, false)
+}
+
+/// [`finalize_region`] with `dontUseSoftClippedBases` (`--dont-use-soft-clipped-bases`)
+pub fn finalize_region_with(reads: &[Read], padded_span: Loc, min_tail_quality: u8, dont_use_soft_clipped_bases: bool) -> Vec<Read> {
     let mut reads_to_use: Vec<Read> = Vec::with_capacity(reads.len());
     for original_read in reads {
         // TODO unclipping soft clips may introduce bases that aren't in the extended region if the unclipped bases
         // TODO include a deletion w.r.t. the reference.  We must remove kmers that occur before the reference haplotype start
-        let read_temp = if !has_well_defined_fragment_size(original_read) { hard_clip_soft_clipped_bases(original_read) } else { revert_soft_clipped_bases(original_read) };
+        let read_temp = if dont_use_soft_clipped_bases || !has_well_defined_fragment_size(original_read) { hard_clip_soft_clipped_bases(original_read) } else { revert_soft_clipped_bases(original_read) };
         let read = hard_clip_low_qual_ends(&read_temp, min_tail_quality);
         // HardClipAndPossiblyAddToCollection
         if get_start(&read) <= get_end(&read) && !is_unmapped(&read) {

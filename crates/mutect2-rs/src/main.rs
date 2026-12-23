@@ -5,99 +5,25 @@
 //! ordered VCF output + `.stats`.
 
 use m2_active::{Params as ActiveParams, Traversal};
-use m2_assembly::{assemble_and_trim_with, AssemblyParams, AssemblyWorkspace, NoObserver, RegionInput};
+use m2_assembly::{assemble_and_trim_given, AssemblyParams, AssemblyWorkspace, NoObserver, RegionInput};
 use m2_core::reference::Reference;
 use m2_core::Loc;
 use m2_genotype::resources::ActiveRegionResources;
-use m2_genotype::{call_mutations, write_stats, GenotypingContext, GenotypingParams, VariantRecord, VcfSites, VcfWriter};
-use m2_likelihood::{compute_read_likelihoods_with, LikelihoodParams, LikelihoodScratch, PairHmmImpl};
-use std::io::{BufRead, BufWriter};
+use m2_genotype::{call_mutations_given, write_stats, GenotypingContext, VariantRecord, VcfSites, VcfWriter};
+use m2_likelihood::{compute_read_likelihoods_with, LikelihoodParams, LikelihoodScratch};
+use std::io::{BufWriter, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+mod cli;
+mod intervals;
+
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
-const USAGE: &str = "mutect2-rs - Rust port of GATK Mutect2\n\n\
-usage: mutect2-rs -R ref.fasta -I tumor.bam [-I normal.bam ...] [-normal SAMPLE ...] -O out.vcf [options]\n\n\
-  -R, --reference FILE            indexed FASTA (.fai)\n\
-  -I, --input FILE                coordinate-sorted, indexed BAM (repeatable)\n\
-  -normal, --normal-sample NAME   SM name of a matched normal (repeatable)\n\
-  -L, --intervals STR|FILE        contig, contig:start-end, or a .list/.intervals/.interval_list/.bed file (repeatable)\n\
-  -O, --output FILE               output VCF (a FILE.stats is written next to it)\n\
-  --germline-resource FILE        population VCF with AF (plain or gz)\n\
-  -pon, --panel-of-normals FILE   panel of normals VCF\n\
-  --threads N                     worker threads (default: all cores)\n\
-  --pair-hmm-implementation X     FASTEST_AVAILABLE (default; bit-identical to GATK's native kernel) | LOGLESS_CACHING\n\
-  --timing-json FILE              write run statistics (stage timings, region counts) as JSON\n\
-  --quiet                         no progress / summary on stderr\n";
-
-struct Args {
-    reference: String,
-    bams: Vec<String>,
-    normals: Vec<String>,
-    intervals: Vec<String>,
-    output: String,
-    germline: Option<String>,
-    pon: Option<String>,
-    threads: usize,
-    pair_hmm: PairHmmImpl,
-    quiet: bool,
-    timing_json: Option<String>,
-}
-
-fn parse_args() -> Res<Args> {
-    let mut a = Args { reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], output: String::new(), germline: None, pon: None,
-        threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm, quiet: false, timing_json: None };
-    let mut it = std::env::args().skip(1);
-    while let Some(k) = it.next() {
-        let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
-        match k.as_str() {
-            "-R" | "--reference" => a.reference = val()?,
-            "-I" | "--input" => a.bams.push(val()?),
-            "-normal" | "--normal" | "--normal-sample" => a.normals.push(val()?),
-            "-L" | "--intervals" => a.intervals.push(val()?),
-            "-O" | "--output" => a.output = val()?,
-            "--germline-resource" => a.germline = Some(val()?),
-            "-pon" | "--panel-of-normals" => a.pon = Some(val()?),
-            "--threads" => a.threads = val()?.parse::<usize>()?.max(1),
-            "--pair-hmm-implementation" => {
-                a.pair_hmm = match val()?.as_str() {
-                    "LOGLESS_CACHING" | "EXACT" => PairHmmImpl::JavaExact,
-                    "FASTEST_AVAILABLE" | "AVX_LOGLESS_CACHING" | "AVX_LOGLESS_CACHING_OMP" => LikelihoodParams::default().pair_hmm,
-                    o => return Err(format!("unsupported pair HMM implementation {o}").into()),
-                }
-            }
-            "--quiet" => a.quiet = true,
-            "--timing-json" => a.timing_json = Some(val()?),
-            "-h" | "--help" => { print!("{USAGE}"); std::process::exit(0) }
-            o => return Err(format!("unknown argument {o}\n\n{USAGE}").into()),
-        }
-    }
-    if a.reference.is_empty() || a.bams.is_empty() || a.output.is_empty() { return Err(format!("-R, -I and -O are required\n\n{USAGE}").into()); }
-    Ok(a)
-}
-
-/// Expand `-L` arguments: literal intervals or interval files.
-fn expand_intervals(specs: &[String]) -> Res<Vec<String>> {
-    let mut out = Vec::new();
-    for s in specs {
-        let is_file = [".list", ".intervals", ".interval_list", ".bed"].iter().any(|e| s.ends_with(e)) && std::path::Path::new(s).is_file();
-        if !is_file { out.push(s.clone()); continue; }
-        let bed = s.ends_with(".bed");
-        for line in std::io::BufReader::new(std::fs::File::open(s)?).lines() {
-            let line = line?;
-            let t = line.trim();
-            if t.is_empty() || t.starts_with('@') || t.starts_with('#') || t.starts_with("track") || t.starts_with("browser") { continue; }
-            let f: Vec<&str> = t.split('\t').collect();
-            if bed { if f.len() < 3 { return Err(format!("bad BED line: {t}").into()); } out.push(format!("{}:{}-{}", f[0], f[1].parse::<i64>()? + 1, f[2])); }
-            else if f.len() >= 3 && f[1].parse::<i64>().is_ok() { out.push(format!("{}:{}-{}", f[0], f[1], f[2])); }
-            else { out.push(t.to_string()); }
-        }
-    }
-    Ok(out)
-}
+/// `--alleles`: the force-calling records.
+struct Given { sites: Arc<VcfSites>, force_call_filtered: bool }
 
 struct Job { seq: u64, region: m2_active::AssemblyRegion, contig: Arc<Vec<u8>>, contig_len: i64 }
 
@@ -106,7 +32,7 @@ fn main() {
 }
 
 fn run() -> Res<()> {
-    let args = parse_args()?;
+    let args = cli::parse_args()?;
     let t0 = Instant::now();
     let log = |m: &str| if !args.quiet { eprintln!("[{:8.2}s] {m}", t0.elapsed().as_secs_f64()) };
 
@@ -115,12 +41,15 @@ fn run() -> Res<()> {
     for n in &args.normals {
         if !probe.header().samples.contains(n) { return Err(format!("normal sample '{n}' is not in the BAM headers (samples: {:?})", probe.header().samples).into()); }
     }
-    let locs: Vec<Loc> = expand_intervals(&args.intervals)?.iter().map(|s| probe.header().parse_interval(s)).collect::<Result<_, _>>()?;
+    let locs: Vec<Loc> = intervals::resolve(&args.intervals, &args.exclude_intervals, args.interval_padding, args.interval_exclusion_padding, probe.header())?;
     drop(probe);
-    let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, ActiveParams { threads: args.threads, ..ActiveParams::default() })?;
+    if args.original_alignment_annotation { m2_active::bam_input::original_alignment::enable_tracking(); }
+    let active_params = ActiveParams { threads: args.threads, ..args.active.clone() };
+    active_params.validate()?;
+    let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, active_params)?;
     let header = traversal.header().clone();
 
-    let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams::default());
+    let mut ctx = GenotypingContext::from_header(&header, &args.normals, m2_genotype::GenotypingParams { original_alignment_annotation: args.original_alignment_annotation, ..args.genotyping.clone() });
     let mut active_res = ActiveRegionResources::default();
     if let Some(p) = &args.germline {
         let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
@@ -134,11 +63,20 @@ fn run() -> Res<()> {
         active_res.panel_of_normals = Some(g.clone());
         ctx = ctx.with_panel_of_normals(g);
     }
-    if args.germline.is_some() || args.pon.is_some() { traversal.set_locus_resources(Some(Box::new(active_res))); }
+    // --alleles (force-calling)
+    let mut given: Option<Arc<Given>> = None;
+    if let Some(p) = &args.alleles {
+        let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
+        log(&format!("force-calling alleles: {} records", g.len()));
+        active_res.given_alleles = Some(g.clone());
+        active_res.force_call_filtered = args.force_call_filtered;
+        given = Some(Arc::new(Given { sites: g, force_call_filtered: args.force_call_filtered }));
+    }
+    if args.germline.is_some() || args.pon.is_some() || args.alleles.is_some() { traversal.set_locus_resources(Some(Box::new(active_res))); }
     let ctx = Arc::new(ctx);
     let n_samples = header.samples.len();
-    let assembly_params = Arc::new(AssemblyParams::default());
-    let lik_params = Arc::new(LikelihoodParams { pair_hmm: args.pair_hmm, ..LikelihoodParams::default() });
+    let assembly_params = Arc::new(args.assembly.clone());
+    let lik_params = Arc::new(args.likelihood.clone());
 
     // worker pool
     let (job_tx, job_rx) = sync_channel::<Job>(args.threads * 8);
@@ -148,6 +86,7 @@ fn run() -> Res<()> {
     let mut workers = Vec::new();
     for _ in 0..args.threads {
         let (job_rx, res_tx, ctx, ap, lp, stage_ns) = (job_rx.clone(), res_tx.clone(), ctx.clone(), assembly_params.clone(), lik_params.clone(), stage_ns.clone());
+        let given = given.clone();
         workers.push(std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
             let mut ws = AssemblyWorkspace::new();
             let mut scratch = LikelihoodScratch::new();
@@ -156,7 +95,7 @@ fn run() -> Res<()> {
                 let Ok(job) = job else { break };
                 let seq = job.seq;
                 let loc = job.region.loc;
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call_region(job, n_samples, &ctx, &ap, &lp, &mut ws, &mut scratch, &stage_ns)));
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call_region(job, n_samples, &ctx, &ap, &lp, &mut ws, &mut scratch, &stage_ns, given.as_deref())));
                 let r = r.map_err(|e| {
                     let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
                     format!("internal error in region {}:{}-{}: {msg}", ctx.seq_dict.name(loc.tid), loc.start, loc.end)
@@ -172,8 +111,15 @@ fn run() -> Res<()> {
     let mut cur: Option<(i32, Arc<Vec<u8>>)> = None;
     let mut seq = 0u64;
     let mut last_log = Instant::now();
+    let mut region_out = match &args.assembly_region_out {
+        Some(p) => { let mut w = BufWriter::new(std::fs::File::create(p)?); m2_active::write_igv_header(&mut w)?; Some(w) }
+        None => None,
+    };
     for region in &mut traversal {
         let region = region?;
+        if let Some(w) = region_out.as_mut() { m2_active::write_igv_region(w, header.seq_dict.name(region.loc.tid), &region.loc, region.is_active)?; }
+        // `!originalAssemblyRegion.isActive() || originalAssemblyRegion.size() == 0` (size() is the number of reads:
+        // a region that is only active because of --alleles and has no reads makes no calls)
         if !region.is_active || region.reads.is_empty() { continue; }
         let tid = region.loc.tid;
         if cur.as_ref().map(|c| c.0) != Some(tid) {
@@ -191,6 +137,7 @@ fn run() -> Res<()> {
         seq += 1;
     }
     drop(job_tx);
+    if let Some(mut w) = region_out { w.flush()?; }
     let stats = traversal.stats();
     let t_trav = t0.elapsed().as_secs_f64();
 
@@ -201,7 +148,11 @@ fn run() -> Res<()> {
     results.sort_by_key(|r| r.0);
 
     let cmdline = format!("##Mutect2RsCommandLine=<ID=mutect2-rs,Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'"));
-    let mut w = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, None, &[cmdline])?;
+    let mut extra_header_lines = vec![cmdline];
+    if args.original_alignment_annotation {
+        extra_header_lines.push("##INFO=<ID=OCM,Number=1,Type=Integer,Description=\"Number of alt reads whose original alignment doesn't match the current contig.\">".to_string());
+    }
+    let mut w = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, None, &extra_header_lines)?;
     let mut n = 0usize;
     for (_, recs) in &results { n += recs.len(); w.write_records(recs.iter())?; }
     w.finish()?;
@@ -223,19 +174,26 @@ fn run() -> Res<()> {
 
 #[allow(clippy::too_many_arguments)]
 fn call_region(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &AssemblyParams, lp: &LikelihoodParams, ws: &mut AssemblyWorkspace,
-               scratch: &mut LikelihoodScratch, stage_ns: &[AtomicU64; 3]) -> Vec<VariantRecord> {
+               scratch: &mut LikelihoodScratch, stage_ns: &[AtomicU64; 3], given: Option<&Given>) -> Vec<VariantRecord> {
     let Job { region, contig, contig_len, .. } = job;
     let t = Instant::now();
     let original_padded = region.padded_loc;
+    // givenAlleles: the events of the --alleles records overlapping the padded span of the region
+    let given_alleles = match given {
+        Some(g) => m2_genotype::given_alleles::given_alleles_for_region(&g.sites, g.force_call_filtered, region.padded_loc),
+        None => Vec::new(),
+    };
     let input = RegionInput { loc: region.loc, padded_loc: region.padded_loc, reads: region.reads, sample_count: n_samples };
-    let asm = assemble_and_trim_with(input, &contig, contig_len, ap, ws, &mut NoObserver);
+    let asm = assemble_and_trim_given(input, &contig, contig_len, ap, ws, &mut NoObserver, &given_alleles);
     stage_ns[0].fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
     let Ok(asm) = asm else { return Vec::new() };
     let t = Instant::now();
     let lik = compute_read_likelihoods_with(scratch, &asm.haplotypes, asm.ref_haplotype, asm.padded_reference_loc, asm.reads, n_samples, lp);
     stage_ns[1].fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
     let t = Instant::now();
-    let calls = call_mutations(lik, asm.padded_reference_loc, &asm.full_reference_with_padding, asm.genotyping_span, original_padded, &contig, ctx);
+    let region_input = m2_genotype::RegionInput { padded_reference_loc: asm.padded_reference_loc, full_reference_with_padding: &asm.full_reference_with_padding,
+        genotyping_span: asm.genotyping_span, reference_context_window: original_padded, contig_reference: &contig };
+    let calls = call_mutations_given(lik, &region_input, ctx, &given_alleles).calls;
     stage_ns[2].fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
     calls
 }

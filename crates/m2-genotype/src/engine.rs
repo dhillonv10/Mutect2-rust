@@ -191,7 +191,13 @@ pub fn get_germline_alt_allele_frequencies(all_alleles: &[VAllele], germline_vcs
 }
 
 /// `callMutations` returning also the called haplotypes (`CalledHaplotypes`).
-pub fn call_mutations_with_haplotypes(mut log_read_likelihoods: AlleleLikelihoods<Read, Haplotype>, region: &RegionInput, ctx: &GenotypingContext) -> CalledHaplotypes {
+pub fn call_mutations_with_haplotypes(log_read_likelihoods: AlleleLikelihoods<Read, Haplotype>, region: &RegionInput, ctx: &GenotypingContext) -> CalledHaplotypes {
+    call_mutations_given(log_read_likelihoods, region, ctx, &[])
+}
+
+/// `callMutations` with force-calling alleles (`givenAlleles`, see [`crate::given_alleles`]): alternate alleles
+/// consistent with a given allele are emitted and genotyped whatever their tumor / normal log odds.
+pub fn call_mutations_given(mut log_read_likelihoods: AlleleLikelihoods<Read, Haplotype>, region: &RegionInput, ctx: &GenotypingContext, given_alleles: &[Event]) -> CalledHaplotypes {
     assert!(log_read_likelihoods.number_of_samples() > 0, "likelihoods have no samples");
     let params = &ctx.params;
     let n_samples = log_read_likelihoods.number_of_samples();
@@ -221,8 +227,9 @@ pub fn call_mutations_with_haplotypes(mut log_read_likelihoods: AlleleLikelihood
     if params.phred_scaled_global_read_mismapping_rate > 0 {
         log_read_likelihoods.normalize_likelihoods(mathutils::qual_to_log_error_prob(params.phred_scaled_global_read_mismapping_rate as f64), true);
     }
-    // groupEvidence(GATKRead::getName, Fragment::createAndAvoidFailure)  (--independent-mates is not supported)
-    let log_fragment_likelihoods: AlleleLikelihoods<Fragment, Haplotype> = log_read_likelihoods.group_reads_into_fragments();
+    // groupEvidence(MTAC.independentMates ? read -> read : GATKRead::getName, Fragment::createAndAvoidFailure)
+    let log_fragment_likelihoods: AlleleLikelihoods<Fragment, Haplotype> =
+        if params.independent_mates { log_read_likelihoods.group_reads_independently() } else { log_read_likelihoods.group_reads_into_fragments() };
 
     let light_reads = lighten(&log_read_likelihoods, read_loc);
     let light_fragments = lighten(&log_fragment_likelihoods, |f: &Fragment| f.interval);
@@ -267,11 +274,20 @@ pub fn call_mutations_with_haplotypes(mut log_read_likelihoods: AlleleLikelihood
             .map(|a| log_likelihoods.alleles().iter().position(|x| x == a).expect("merged allele missing from the allele mapper"))
             .collect();
 
-        let tumor_alt_alleles: Vec<usize> = merged_alt_indices.iter().copied().filter(|&a| tumor_log_odds[a].unwrap() > emission_log_odds).collect();
+        // forcedAlleles = AssemblyBasedCallerUtils.allelesConsistentWithGivenAlleles(givenAlleles, mergedVC)
+        let forced: Vec<bool> = if given_alleles.is_empty() { Vec::new() } else {
+            let alts: Vec<&VAllele> = merged_alt_indices.iter().map(|&a| log_likelihoods.get_allele(a)).collect();
+            let consistent = crate::given_alleles::alleles_consistent_with_given_alleles(given_alleles, &merged_vc.alleles[0].bases, &alts);
+            let mut by_index = vec![false; n_alleles];
+            for (&a, c) in merged_alt_indices.iter().zip(consistent) { by_index[a] = c; }
+            by_index
+        };
+        let is_forced = |a: usize| forced.get(a).copied().unwrap_or(false);
+        let tumor_alt_alleles: Vec<usize> = merged_alt_indices.iter().copied().filter(|&a| is_forced(a) || tumor_log_odds[a].unwrap() > emission_log_odds).collect();
         let alleles_to_genotype: Vec<usize> = tumor_alt_alleles
             .iter()
             .copied()
-            .filter(|&a| !has_normal || params.genotype_germline_sites || normal_log_odds[a].unwrap() > normal_log_odds_threshold)
+            .filter(|&a| is_forced(a) || !has_normal || params.genotype_germline_sites || normal_log_odds[a].unwrap() > normal_log_odds_threshold)
             .collect();
 
         // record somatic alleles for later use in the Event Count annotation
@@ -356,6 +372,13 @@ pub fn call_mutations_with_haplotypes(mut log_read_likelihoods: AlleleLikelihood
                 reference_context_window: region.reference_context_window,
             },
         );
+
+        if params.original_alignment_annotation {
+            // OriginalAlignment (--annotation OriginalAlignment, on by default in --mitochondria-mode)
+            let lods: Vec<f64> = tumor_alt_alleles.iter().map(|&a| log_to_log10(tumor_log_odds[a].unwrap())).collect();
+            let ocm = crate::annotations::original_alignment(&lods, &trimmed_likelihoods_for_annotation, &reads_by_sample);
+            call.info.insert("OCM".to_string(), Value::Int(ocm));
+        }
 
         for &a in &all_alleles_to_emit_idx {
             called_haplotypes.extend(allele_mapper[a].1.iter().copied());

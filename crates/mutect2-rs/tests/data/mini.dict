@@ -1,0 +1,3 @@
+@HD	VN:1.6
+@SQ	SN:20	LN:10000	M5:14329dd3bdc38bf7431d0e014d490cd8	UR:file:///home/user/wt/forcecall/crates/mutect2-rs/tests/data/mini.fasta
+@SQ	SN:21	LN:7000	M5:ff55df4945eef260f7ad03e75a7bfa86	UR:file:///home/user/wt/forcecall/crates/mutect2-rs/tests/data/mini.fasta

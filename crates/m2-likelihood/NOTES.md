@@ -186,3 +186,10 @@ jobs (timings vary +-15%):
   `m2_math::sw::SmithWatermanAligner::align` on the 8% of reads that are not exact substrings of their best
   haplotype (11,853 alignments = 1.2 s, ~100 us each; the 92% exact matches are free). A faster SW (banded
   shortcut is not result-preserving; a SIMD/anti-diagonal kernel would be) is the next win.
+
+## `--independent-mates` (feat/forcecall)
+
+`AlleleLikelihoods::group_reads_independently` is `groupEvidence(read -> read, Fragment::createAndAvoidFailure)`.
+The Java result is ordered by `HashMap<GATKRead, ..>` iteration (`SAMRecord.hashCode()` over every field and tag),
+which is not reproducible from `m2_core::Read`; the fragments are created in read order instead. See the
+m2-genotype notes for the verification status.

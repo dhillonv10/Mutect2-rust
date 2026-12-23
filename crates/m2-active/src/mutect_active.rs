@@ -51,6 +51,12 @@ pub trait LocusResources: Send {
     /// traversal needs one per worker; the default (`None`) makes a traversal with resources single-threaded.
     /// Lookups must not depend on the order in which loci are queried.
     fn try_clone(&self) -> Option<Box<dyn LocusResources>> { None }
+    /// Force-calling (`--alleles`): does an (unfiltered, unless `--force-call-filtered-alleles`) record of the alleles
+    /// VCF overlap the locus? `Mutect2Engine.isActive` then returns probability 1.0 before looking at the pileup
+    /// (also for an empty pileup, and without counting the site as callable). Default: no forced loci.
+    fn is_forced_active(&mut self, _tid: i32, _pos: i64) -> bool { false }
+    /// The smallest forced locus `>= pos` on the contig, if any (bounds the empty-locus shortcut of the traversal).
+    fn next_forced_locus(&mut self, _tid: i32, _pos: i64) -> Option<i64> { None }
 }
 
 /// `Mutect2Engine.PileupQualBuffer`
@@ -225,6 +231,11 @@ impl MutectActivityEvaluator {
     pub fn set_resources(&mut self, r: Option<Box<dyn LocusResources>>) { self.resources = r; }
     pub fn has_resources(&self) -> bool { self.resources.is_some() }
     pub(crate) fn clone_resources(&self) -> Option<Box<dyn LocusResources>> { self.resources.as_ref().and_then(|r| r.try_clone()) }
+    /// `forceCallingAllelesPresent && features.getValues(MTAC.alleles, ref).stream().anyMatch(...)`
+    #[inline]
+    pub(crate) fn is_forced_active(&mut self, tid: i32, pos: i64) -> bool { self.resources.as_mut().is_some_and(|r| r.is_forced_active(tid, pos)) }
+    #[inline]
+    pub(crate) fn next_forced_locus(&mut self, tid: i32, pos: i64) -> Option<i64> { self.resources.as_mut().and_then(|r| r.next_forced_locus(tid, pos)) }
 
     /// `PileupQualBuffer.accumulateQuals` restricted to the elements of the tumor (`want_normal == false`) or normal
     /// samples (i.e. of `pileup.makeFilteredPileup(...)`). `buf.size` receives the filtered pileup size.
@@ -268,6 +279,7 @@ impl MutectActivityEvaluator {
     /// `Mutect2Engine.isActive`: returns the activity probability (0.0 or 1.0) of the locus.
     /// `ref_base` is the (normalised) reference base at the locus.
     pub(crate) fn is_active_pileup<P: Pileup>(&mut self, ctx: &P, tid: i32, pos: i64, ref_base: u8) -> f64 {
+        if self.is_forced_active(tid, pos) { return 1.0; }
         let pileup_size = ctx.len();
         if pileup_size == 0 { return 0.0; }
         if pileup_size >= self.min_callable_depth { self.callable_sites += 1; }
