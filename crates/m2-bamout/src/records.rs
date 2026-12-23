@@ -195,11 +195,18 @@ pub struct AuxSource {
 }
 
 impl AuxSource {
-    pub fn open(bam_paths: &[String], header: &MergedHeader) -> Result<Self, String> {
+    pub fn open(bam_paths: &[String], header: &MergedHeader) -> Result<Self, String> { Self::open_with_reference(bam_paths, header, None) }
+
+    /// `reference`: the FASTA, needed to decode CRAM inputs. MD/NM tags that samtools dropped when it wrote the
+    /// CRAM are not regenerated (`CRAM_OPT_DECODE_MD` off): htsjdk does not regenerate them either, so GATK's
+    /// bamout of a CRAM input carries only the tags stored in the file.
+    pub fn open_with_reference(bam_paths: &[String], header: &MergedHeader, reference: Option<&str>) -> Result<Self, String> {
         let mut readers = Vec::new();
         let mut tids = Vec::new();
         for p in bam_paths {
-            let r = bam::IndexedReader::from_path(p).map_err(|e| format!("{p}: {e}"))?;
+            let r = m2_active::bam_input::open_indexed(std::path::Path::new(p), reference.map(std::path::Path::new)).map_err(|e| e.to_string())?;
+            // SAFETY: the htsFile is owned by `r` and alive; the option takes one int argument.
+            unsafe { rust_htslib::htslib::hts_set_opt(r.htsfile(), rust_htslib::htslib::hts_fmt_option_CRAM_OPT_DECODE_MD, 0 as std::os::raw::c_int); }
             tids.push(header.seq_dict.names.iter().map(|n| r.header().tid(n.as_bytes())).collect());
             readers.push(r);
         }

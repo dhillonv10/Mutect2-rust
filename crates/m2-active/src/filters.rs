@@ -129,7 +129,8 @@ pub fn is_wellformed(r: &Read, extra: &RecordExtra, header: &MergedHeader) -> bo
 /// The filters that only look at flags, MAPQ and the position (`FILTER_NAMES[0..=6]`), in order.
 /// A read that fails one of them can be rejected without decoding its cigar, bases, qualities and tags.
 pub fn first_failing_cheap_filter(r: &Read, p: &Params) -> Option<usize> {
-    if (r.mapq as i32) < p.min_mapping_quality { return Some(0); }
+    if p.disabled_read_filters != 0 { return first_failing_cheap_filter_masked(r, p); }
+    if (r.mapq as i32) < p.min_mapping_quality || (r.mapq as i32) > p.max_mapping_quality { return Some(0); }
     if r.mapq == 255 { return Some(1); }
     if r.mapq == 0 { return Some(2); }
     if is_unmapped(r) { return Some(3); }
@@ -139,13 +140,27 @@ pub fn first_failing_cheap_filter(r: &Read, p: &Params) -> Option<usize> {
     None
 }
 
+/// [`first_failing_cheap_filter`] with some filters switched off (`--disable-read-filter`).
+fn first_failing_cheap_filter_masked(r: &Read, p: &Params) -> Option<usize> {
+    let on = |i: usize| p.disabled_read_filters & (1 << i) == 0;
+    if on(0) && ((r.mapq as i32) < p.min_mapping_quality || (r.mapq as i32) > p.max_mapping_quality) { return Some(0); }
+    if on(1) && r.mapq == 255 { return Some(1); }
+    if on(2) && r.mapq == 0 { return Some(2); }
+    if on(3) && is_unmapped(r) { return Some(3); }
+    if on(4) && r.is_secondary() { return Some(4); }
+    if on(5) && r.is_duplicate() { return Some(5); }
+    if on(6) && r.fails_vendor_qc() { return Some(6); }
+    None
+}
+
 /// `FILTER_NAMES[7..]` for a read that passed [`first_failing_cheap_filter`].
 pub fn first_failing_expensive_filter(r: &Read, extra: &RecordExtra, header: &MergedHeader, p: &Params) -> Option<usize> {
-    if !extra.non_chimeric_original_alignment { return Some(7); }
-    if !r.cigar.iter().any(|e| e.op.consumes_ref() && e.len > 0) { return Some(8); }
-    if (r.bases.len() as i64) < p.min_read_length as i64 { return Some(9); }
-    if !cigar_is_good(&r.cigar) { return Some(10); }
-    if !is_wellformed(r, extra, header) { return Some(11); }
+    let on = |i: usize| p.disabled_read_filters & (1 << i) == 0;
+    if on(7) && !extra.non_chimeric_original_alignment { return Some(7); }
+    if on(8) && !r.cigar.iter().any(|e| e.op.consumes_ref() && e.len > 0) { return Some(8); }
+    if on(9) && ((r.bases.len() as i64) < p.min_read_length as i64 || r.bases.len() > p.max_read_length) { return Some(9); }
+    if on(10) && !cigar_is_good(&r.cigar) { return Some(10); }
+    if on(11) && !is_wellformed(r, extra, header) { return Some(11); }
     None
 }
 

@@ -413,3 +413,23 @@ Hot spots fixed: per-locus work on empty loci (bulk skip, 63M iterations -> ~0.5
 Remaining profile (callgrind, pair 4): ~20% BGZF inflate/crc, ~15% record conversion + allocation,
 ~25% locus iterator stepping, ~15% `isActive` pileup scan, ~6% activity profile, rest region read cloning and
 overlap cleaning.
+
+## Force-calling, read-filter and OA additions (feat/forcecall)
+
+* **Force-active loci (`--alleles`).** After the merge with the input-format work there is one hook only, the one
+  described under "Forced-active loci" above (`LocusResources::is_forced_active` / `next_forced_active`); the
+  serial-only `next_forced_locus` variant written on this branch was dropped. `m2_genotype::resources::
+  ActiveRegionResources` implements both methods from the `--alleles` records and is cloneable, so **the traversal
+  stays parallel with `--alleles`**. All force-calling comparisons with GATK were repeated on the merged binary
+  (calls, not only regions) and are identical.
+* **Read filters.** `Params::disabled_read_filters` (bit `i` = `filters::FILTER_NAMES[i]` off, for
+  `--disable-read-filter`), `max_mapping_quality` (`--maximum-mapping-quality`) and `max_read_length`
+  (`--max-read-length`). With the default `0` mask the original fast path is taken.
+* **`XM` tags that are not strings.** `NonChimericOriginalAlignmentReadFilter` compares the `OA` contig with
+  `getAttributeAsString("XM")`, which is the decimal string of an integer `XM` (bwa/bowtie write an integer
+  mismatch count under that name). Such reads are filtered when they also carry `OA`; this was found with a
+  synthetic OA-tagged BAM and fixed (`fill_read`).
+* **`bam_input::original_alignment`**: a process-wide side table (read name + pair/strand flags -> "has an `OA`
+  tag naming another contig") for the `OriginalAlignment` annotation, because `m2_core::Read` (frozen) has no
+  tag storage. Nothing is recorded unless `enable_tracking()` was called (`--annotation OriginalAlignment` /
+  `--mitochondria-mode`).

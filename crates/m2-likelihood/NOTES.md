@@ -194,3 +194,10 @@ jobs (timings vary +-15%):
 the likelihoods of the other alleles that are strictly worse than the best one (best likelihood if there is none,
 NaN with a single concrete allele). `tests/non_ref_allele_java.rs` compares 400 random matrices (ties, -inf, NaN)
 bit for bit with the Java class (`tests/data/java/NonRefGen.java`). Not used unless `-ERC` is given.
+
+## `--independent-mates` (feat/forcecall)
+
+`AlleleLikelihoods::group_reads_independently` is `groupEvidence(read -> read, Fragment::createAndAvoidFailure)`.
+The Java result is ordered by `HashMap<GATKRead, ..>` iteration (`SAMRecord.hashCode()` over every field and tag),
+which is not reproducible from `m2_core::Read`; the fragments are created in read order instead. See the
+m2-genotype notes for the verification status.

@@ -32,6 +32,10 @@ pub struct GenotypingParams {
     /// `--emit-ref-confidence` is GVCF or BP_RESOLUTION (`emitRefConf` of `callMutations`), default false:
     /// every merged site gets the `<NON_REF>` allele and the emission LOD is `DEFAULT_GVCF_LOG_10_ODDS` (-inf)
     pub emit_ref_conf: bool,
+    /// `--independent-mates`, default false: reads are not grouped into fragments by name
+    pub independent_mates: bool,
+    /// `--annotation OriginalAlignment` (INFO `OCM`), default false; `--mitochondria-mode` turns it on
+    pub original_alignment_annotation: bool,
 }
 
 impl Default for GenotypingParams {
@@ -46,6 +50,8 @@ impl Default for GenotypingParams {
             genotype_germline_sites: false,
             min_af: 0.0,
             emit_ref_conf: false,
+            independent_mates: false,
+            original_alignment_annotation: false,
         }
     }
 }

@@ -348,6 +348,21 @@ impl<A: Allele + Clone> AlleleLikelihoods<Read, A> {
     }
 }
 
+impl<A: Allele + Clone> AlleleLikelihoods<Read, A> {
+    /// `logReadLikelihoods.groupEvidence(read -> read, Fragment::createAndAvoidFailure)` (`--independent-mates`):
+    /// every read is its own fragment.
+    ///
+    /// NOTE: Java iterates a `HashMap<GATKRead, ..>` here, i.e. in the order of `SAMRecord.hashCode()` (which covers
+    /// every field and tag of the record and is not reproducible from a [`Read`]). The fragments are created in read
+    /// order instead; this only changes the order of floating point summations downstream.
+    pub fn group_reads_independently(&self) -> AlleleLikelihoods<Fragment, A> {
+        self.group_evidence_impl(
+            |ev: &[Read]| ((0..ev.len()).collect(), (0..ev.len()).collect()),
+            Fragment::create_and_avoid_failure,
+        )
+    }
+}
+
 fn find_reference_allele<A: Allele>(alleles: &[A]) -> Option<usize> {
     alleles.iter().position(|a| a.is_reference())
 }

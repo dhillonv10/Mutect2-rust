@@ -62,11 +62,9 @@ end-to-end fixture `crates/mutect2-rs/tests/erc_bamout_e2e.rs` (7 kb mini refere
 
 ## Not ported / not verified
 
-* Mitochondria-style defaults together with ERC (`--mitochondria-mode -ERC GVCF`, the documented use of the somatic
-  GVCF) could not be run: the mitochondria switches are not part of this branch. Nothing in this crate depends on
-  them, but the combination has to be checked once both are merged.
-* `ext.rs` is a separate pipeline: options added to the default pipeline elsewhere (force-calling, CRAM, F1R2, ...)
-  are not automatically honoured together with `-ERC` / `--bam-output`.
+* (Resolved at merge time.) `ext.rs` now takes its whole setup from `main.rs::prepare`, so mitochondria mode,
+  force-calling, CRAM, F1R2, intervals and every caller flag apply to `-ERC` / `--bam-output` runs too; the
+  combinations compared with GATK are listed in `crates/mutect2-rs/NOTES.md`.
 * Only single-contig runs (chromosome 20) were compared; `-ERC` with `--panel-of-normals` and with downsampling
   kicking in were not run against GATK.
 * `--gvcf-lod-band` precision other than one decimal relies on the port of `GVCFBlockCombiner.parsePartitions`

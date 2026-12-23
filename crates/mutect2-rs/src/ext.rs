@@ -3,16 +3,15 @@
 //! streams every region's results, in traversal order, to a sink thread that writes the VCF / GVCF and the
 //! bamout - both outputs are independent of the number of worker threads.
 
-use crate::{Args, Job, Res};
-use m2_active::{Params as ActiveParams, Traversal};
-use m2_assembly::{assemble_and_trim_with, AssemblyObserver, AssemblyParams, AssemblyWorkspace, NoObserver, RegionInput};
+use crate::cli::Args;
+use crate::{Given, Job, Pipeline, Res};
+use m2_assembly::{assemble_and_trim_given, AssemblyObserver, AssemblyParams, AssemblyWorkspace, NoObserver, RegionInput};
 use m2_bamout::records::{region_records, AuxSource, ReadAnnotation, RegionBam};
 use m2_bamout::{build_header, BamoutHeader, BamoutWriter, WriterType};
 use m2_core::haplotype::{Event, Haplotype};
 use m2_active::reference::Reference;
 use m2_core::types::{Loc, Read};
-use m2_genotype::resources::ActiveRegionResources;
-use m2_genotype::{call_mutations_ext, write_stats, CallExtras, GenotypingContext, GenotypingParams, VariantRecord, VcfSites, VcfWriter};
+use m2_genotype::{call_mutations_full, write_stats, CallExtras, GenotypingContext, VariantRecord, VcfWriter};
 use m2_likelihood::{compute_read_likelihoods_with, haplotype_alignment_tiebreaking_priority, LikelihoodParams, LikelihoodScratch};
 use m2_refconf::{erc_header_lines, finalize_region_for_ref_model, reference_model_for_no_variation, region_with_calls, GvcfBlockCombiner, RefConfItem, ReferenceConfidenceMode,
                  SomaticReferenceConfidenceModel, DEFAULT_GVCF_LOD_BANDS};
@@ -23,20 +22,10 @@ use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-pub const USAGE: &str = "  -ERC, --emit-ref-confidence X   NONE (default) | GVCF | BP_RESOLUTION (single sample only)\n\
-  -LODB, --gvcf-lod-band X        exclusive upper bounds of the GVCF TLOD bands (repeatable; default -2.5 ... 1.0 step 0.5)\n\
-  -min-AF, --minimum-allele-fraction X  lower bound of the allele fractions considered for the variant LOD (default 0)\n\
-  -bamout, --bam-output FILE      write the realigned reads and the assembled haplotypes to a BAM\n\
-  --bam-writer-type X             CALLED_HAPLOTYPES (default) | ALL_POSSIBLE_HAPLOTYPES | NO_HAPLOTYPES | CALLED_HAPLOTYPES_NO_READS\n\
-  -OBI, --create-output-bam-index BOOL  write FILE's .bai index (default true)\n\
-  --bamout-java-version N         Java runtime GATK is compared with (default 21; 17 changes the order of the haplotype\n\
-                                  records of regions with exactly 12, 24, 48, ... called haplotypes)\n";
-
 /// The options handled by this module.
 pub struct ExtArgs {
     pub erc: ReferenceConfidenceMode,
     pub lod_bands: Vec<f64>,
-    pub min_af: f64,
     pub bam_output: Option<String>,
     pub bam_writer_type: WriterType,
     pub create_bam_index: bool,
@@ -46,46 +35,13 @@ pub struct ExtArgs {
 
 impl Default for ExtArgs {
     fn default() -> Self {
-        ExtArgs { erc: ReferenceConfidenceMode::None, lod_bands: DEFAULT_GVCF_LOD_BANDS.to_vec(), min_af: 0.0, bam_output: None, bam_writer_type: WriterType::CalledHaplotypes, create_bam_index: true, bamout_java_version: 21 }
+        ExtArgs { erc: ReferenceConfidenceMode::None, lod_bands: DEFAULT_GVCF_LOD_BANDS.to_vec(), bam_output: None, bam_writer_type: WriterType::CalledHaplotypes, create_bam_index: true, bamout_java_version: 21 }
     }
 }
 
 impl ExtArgs {
     /// Is the pipeline of this module needed?
     pub fn enabled(&self) -> bool { self.erc != ReferenceConfidenceMode::None || self.bam_output.is_some() }
-}
-
-/// Takes the options of this module out of the argument list; everything else is returned for `parse_args`.
-pub fn extract_args(argv: Vec<String>) -> Res<(ExtArgs, Vec<String>)> {
-    let mut a = ExtArgs::default();
-    let mut rest = Vec::with_capacity(argv.len());
-    let mut bands: Vec<f64> = Vec::new();
-    let mut it = argv.into_iter();
-    while let Some(k) = it.next() {
-        let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
-        match k.as_str() {
-            "-ERC" | "--emit-ref-confidence" => {
-                let v = val()?;
-                a.erc = ReferenceConfidenceMode::parse(&v).ok_or_else(|| format!("unknown reference confidence mode {v} (NONE, BP_RESOLUTION, GVCF)"))?;
-            }
-            "-LODB" | "--gvcf-lod-band" => bands.push(val()?.parse::<f64>()?),
-            "-min-AF" | "--min-AF" | "--minimum-allele-fraction" => {
-                a.min_af = val()?.parse::<f64>()?;
-                if !(0.0..1.0).contains(&a.min_af) { return Err("minAF must be < 1 and >= 0".into()); }
-            }
-            "-bamout" | "--bam-output" => a.bam_output = Some(val()?),
-            "--bam-writer-type" => {
-                let v = val()?;
-                a.bam_writer_type = WriterType::parse(&v).ok_or_else(|| format!("unknown bam writer type {v}"))?;
-            }
-            "-OBI" | "--create-output-bam-index" => a.create_bam_index = val()?.parse::<bool>()?,
-            "--bamout-java-version" => a.bamout_java_version = val()?.parse::<u32>()?,
-            _ => rest.push(k),
-        }
-    }
-    // a list argument given on the command line replaces the default list
-    if !bands.is_empty() { a.lod_bands = bands; }
-    Ok((a, rest))
 }
 
 /// What a worker hands to the sink for one region.
@@ -124,7 +80,7 @@ struct Worker {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &AssemblyParams, lp: &LikelihoodParams, w: &mut Worker, stage_ns: &[AtomicU64; 3]) -> Result<RegionOut, String> {
+fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &AssemblyParams, lp: &LikelihoodParams, w: &mut Worker, stage_ns: &[AtomicU64; 3], given: Option<&Given>) -> Result<RegionOut, String> {
     let Job { region, contig, contig_len, .. } = job;
     let erc = ctx.params.emit_ref_conf;
     let mut out = RegionOut { tid: region.loc.tid, padded_start: region.padded_loc.start, contig: contig.clone(), calls: Vec::new(), items: Vec::new(), bam: None };
@@ -140,9 +96,11 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
         return Ok(out);
     }
     let (original_loc, original_padded) = (region.loc, region.padded_loc);
-    let input = RegionInput { loc: region.loc, padded_loc: region.padded_loc, reads: region.reads, sample_count: n_samples };
     let mut finalized = FinalizedReads::default();
-    let asm = if erc { assemble_and_trim_with(input, &contig, contig_len, ap, &mut w.ws, &mut finalized) } else { assemble_and_trim_with(input, &contig, contig_len, ap, &mut w.ws, &mut NoObserver) };
+    // givenAlleles (--alleles)
+    let given_alleles = Given::for_region(given, region.padded_loc);
+    let input = RegionInput { loc: region.loc, padded_loc: region.padded_loc, reads: region.reads, sample_count: n_samples };
+    let asm = if erc { assemble_and_trim_given(input, &contig, contig_len, ap, &mut w.ws, &mut finalized, &given_alleles) } else { assemble_and_trim_given(input, &contig, contig_len, ap, &mut w.ws, &mut NoObserver, &given_alleles) };
     stage_ns[0].fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
     let asm = match asm {
         Ok(asm) => asm,
@@ -190,7 +148,7 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
         contig_reference: &contig,
     };
     let mut extras = CallExtras::default();
-    let called = call_mutations_ext(lik, &region_input, ctx, w.bam.is_some().then_some(&mut extras));
+    let called = call_mutations_full(lik, &region_input, ctx, w.bam.is_some().then_some(&mut extras), &given_alleles);
 
     if let (Some(bam), Some((reads, mut annos))) = (w.bam.as_mut(), bam_reads) {
         if !extras.supported_alleles.is_empty() {
@@ -227,44 +185,9 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     let erc = x.erc != ReferenceConfidenceMode::None;
     let log = |m: &str| if !args.quiet { eprintln!("[{:8.2}s] {m}", t0.elapsed().as_secs_f64()) };
 
-    let probe = Traversal::new(&args.bams, &args.reference, &[], &args.normals, ActiveParams::default())?;
-    for n in &args.normals {
-        if !probe.header().samples.contains(n) { return Err(format!("normal sample '{n}' is not in the BAM headers (samples: {:?})", probe.header().samples).into()); }
-    }
-    if erc && probe.header().samples.len() != 1 {
-        // ReferenceConfidenceModel.calculateRefConfidence: Utils.validateArg(readLikelihoods.numberOfSamples() == 1, ...)
-        return Err(format!("readLikelihoods must contain exactly one sample but it contained {} (--emit-ref-confidence supports a single sample)", probe.header().samples.len()).into());
-    }
-    let locs: Vec<Loc> = crate::expand_intervals(&args.intervals)?.iter().map(|s| probe.header().parse_interval(s)).collect::<Result<_, _>>()?;
-    drop(probe);
-    let mut active_params = ActiveParams { threads: args.threads, ..args.active.clone() };
-    if erc {
-        // getInitialLogOdds(): DEFAULT_GVCF_LOG_10_ODDS; reference-confidence mode also looks at inactive regions
-        active_params.initial_tumor_log10_odds = f64::NEG_INFINITY;
-        active_params.inactive_region_reads = true;
-    }
-    let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, active_params)?;
-    let header = Arc::new(traversal.header().clone());
-
-    let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams { emit_ref_conf: erc, min_af: x.min_af, genotype_germline_sites: args.active.genotype_germline_sites, ..GenotypingParams::default() });
-    let mut active_res = ActiveRegionResources::default();
-    if let Some(p) = &args.germline {
-        let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
-        log(&format!("germline resource: {} records", g.len()));
-        active_res.germline_resource = Some(g.clone());
-        ctx = ctx.with_germline_resource(g);
-    }
-    if let Some(p) = &args.pon {
-        let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
-        log(&format!("panel of normals: {} records", g.len()));
-        active_res.panel_of_normals = Some(g.clone());
-        ctx = ctx.with_panel_of_normals(g);
-    }
-    if args.germline.is_some() || args.pon.is_some() { traversal.set_locus_resources(Some(Box::new(active_res))); }
-    let ctx = Arc::new(ctx);
+    let Pipeline { mut traversal, header, ctx, given, assembly_params, lik_params, extra_header_lines } = crate::prepare(args, erc, &log)?;
     let n_samples = header.samples.len();
-    let assembly_params = Arc::new(AssemblyParams::default());
-    let lik_params = Arc::new(LikelihoodParams { pair_hmm: args.pair_hmm, ..LikelihoodParams::default() });
+    let min_af = args.genotyping.min_af;
 
     // ---- bamout ----
     let bam_header: Option<Arc<BamoutHeader>> = match &x.bam_output {
@@ -280,9 +203,8 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     };
 
     // ---- VCF header ----
-    let cmdline = format!("##Mutect2RsCommandLine=<ID=mutect2-rs,Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'"));
     let mut extra_header = erc_header_lines(x.erc, &x.lod_bands)?;
-    extra_header.push(cmdline);
+    extra_header.extend(extra_header_lines);
     let vcf = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, None, &extra_header)?;
     let mut combiner = if erc { Some(GvcfBlockCombiner::new(x.erc, &x.lod_bands, header.seq_dict.names.clone())?) } else { None };
 
@@ -294,13 +216,14 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     let mut workers = Vec::new();
     for _ in 0..args.threads {
         let (job_rx, res_tx, ctx, ap, lp, stage_ns) = (job_rx.clone(), res_tx.clone(), ctx.clone(), assembly_params.clone(), lik_params.clone(), stage_ns.clone());
-        let (header, bam_header, bams, writer_type, min_af) = (header.clone(), bam_header.clone(), args.bams.clone(), x.bam_writer_type, x.min_af);
+        let (header, bam_header, bams, writer_type, given) = (header.clone(), bam_header.clone(), args.bams.clone(), x.bam_writer_type, given.clone());
+        let reference = args.reference.clone();
         let assembly_region_padding = traversal.params().assembly_region_padding as i64;
         let jdk19_or_later = x.bamout_java_version >= 19;
         workers.push(std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
             let bam = match bam_header {
                 None => None,
-                Some(bam_header) => match AuxSource::open(&bams, &header) {
+                Some(bam_header) => match AuxSource::open_with_reference(&bams, &header, Some(&reference)) {
                     Ok(source) => Some(BamCtx { writer_type, jdk19_or_later, header: header.clone(), bam_header, source }),
                     Err(e) => { let _ = res_tx.send((u64::MAX, Err(e))); return; }
                 },
@@ -311,7 +234,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
                 let Ok(job) = job else { break };
                 let seq = job.seq;
                 let loc = job.region.loc;
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call_region_ext(job, n_samples, &ctx, &ap, &lp, &mut w, &stage_ns)));
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call_region_ext(job, n_samples, &ctx, &ap, &lp, &mut w, &stage_ns, given.as_deref())));
                 let r = match r {
                     Ok(r) => r,
                     Err(e) => {
@@ -364,10 +287,15 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     let mut cur: Option<(i32, Arc<Vec<u8>>)> = None;
     let mut seq = 0u64;
     let mut last_log = Instant::now();
-    let empty_tlod = m2_math::mathutils::log_to_log10(SomaticReferenceConfidenceModel::new(x.min_af).log_likelihood_ratio(0, &[]));
+    let empty_tlod = m2_math::mathutils::log_to_log10(SomaticReferenceConfidenceModel::new(min_af).log_likelihood_ratio(0, &[]));
     let mut failed = false;
+    let mut region_out = match &args.assembly_region_out {
+        Some(p) => { let mut w = BufWriter::new(std::fs::File::create(p)?); m2_active::write_igv_header(&mut w)?; Some(w) }
+        None => None,
+    };
     for region in &mut traversal {
         let region = region?;
+        if let Some(w) = region_out.as_mut() { m2_active::write_igv_region(w, hdr.seq_dict.name(region.loc.tid), &region.loc, region.is_active)?; }
         if !erc && (!region.is_active || region.reads.is_empty()) { continue; }
         let tid = region.loc.tid;
         if cur.as_ref().map(|c| c.0) != Some(tid) {

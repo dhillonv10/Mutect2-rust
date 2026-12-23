@@ -1,0 +1,570 @@
+//! Command line of `mutect2-rs`: the GATK 4.6.1.0 `Mutect2` arguments that are ported, with GATK's names,
+//! short names and defaults. Every other GATK argument is rejected with a clear message (never ignored
+//! silently), except a short list of arguments that cannot influence the output (logging, indices, ...).
+//!
+//! Parsing rules follow Barclay where it matters: `--name value` or `--name=value`; boolean flags take an
+//! optional `true`/`false`; a list argument given on the command line REPLACES its default (`--kmer-size 15`
+//! means `[15]`, not `[10, 25, 15]`); `--mitochondria-mode` only overrides arguments that were not given
+//! explicitly (`ModeArgumentUtils.setArgValues`).
+
+use m2_active::Params as ActiveParams;
+use m2_assembly::AssemblyParams;
+use m2_genotype::GenotypingParams;
+use m2_likelihood::{LikelihoodParams, PairHmmImpl};
+use std::collections::HashSet;
+
+type Res<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// Everything the command line configures.
+pub struct Args {
+    pub reference: String,
+    pub bams: Vec<String>,
+    pub normals: Vec<String>,
+    pub intervals: Vec<String>,
+    pub exclude_intervals: Vec<String>,
+    pub interval_padding: i64,
+    pub interval_exclusion_padding: i64,
+    pub output: String,
+    pub germline: Option<String>,
+    pub pon: Option<String>,
+    /// `--alleles`
+    pub alleles: Option<String>,
+    /// `--force-call-filtered-alleles`
+    pub force_call_filtered: bool,
+    pub threads: usize,
+    pub pair_hmm: PairHmmImpl,
+    pub quiet: bool,
+    pub timing_json: Option<String>,
+    /// `--assembly-region-out`
+    pub assembly_region_out: Option<String>,
+    /// `--mitochondria-mode`
+    pub mitochondria: bool,
+    /// `--annotation OriginalAlignment` (added automatically by `--mitochondria-mode`)
+    pub original_alignment_annotation: bool,
+    pub active: ActiveParams,
+    pub assembly: AssemblyParams,
+    pub likelihood: LikelihoodParams,
+    pub genotyping: GenotypingParams,
+    /// `-ERC`, `--gvcf-lod-band`, `--bam-output` and friends (the pipeline of `ext`)
+    pub ext: crate::ext::ExtArgs,
+    /// `--f1r2-tar-gz`
+    pub f1r2_tar_gz: Option<String>,
+    f1r2: m2_active::F1r2Params,
+    gvcf_lod_bands: Vec<f64>,
+    /// long names of the arguments given explicitly
+    pub set: HashSet<&'static str>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// takes a value
+    Val,
+    /// boolean: optional `true` / `false`
+    Flag,
+}
+use Kind::*;
+
+struct ArgDef {
+    long: &'static str,
+    /// alternative spellings (GATK short names, legacy names of this tool), with their dashes
+    aliases: &'static [&'static str],
+    kind: Kind,
+    /// value placeholder for the help text
+    meta: &'static str,
+    doc: &'static str,
+}
+
+const fn a(long: &'static str, aliases: &'static [&'static str], kind: Kind, meta: &'static str, doc: &'static str) -> ArgDef { ArgDef { long, aliases, kind, meta, doc } }
+
+/// `(section title, arguments)` in help order.
+const SECTIONS: &[(&str, &[ArgDef])] = &[
+    ("Required", &[
+        a("reference", &["-R"], Val, "FILE", "indexed FASTA (.fai)"),
+        a("input", &["-I"], Val, "FILE", "coordinate-sorted, indexed BAM (repeatable)"),
+        a("output", &["-O"], Val, "FILE", "output VCF (FILE.stats is written next to it)"),
+    ]),
+    ("Samples, intervals and resources", &[
+        a("normal-sample", &["-normal", "--normal"], Val, "NAME", "SM name of a matched normal (repeatable)"),
+        a("intervals", &["-L"], Val, "STR|FILE", "contig, contig:start-end, or a .list/.intervals/.interval_list/.bed file (repeatable)"),
+        a("exclude-intervals", &["-XL"], Val, "STR|FILE", "intervals to exclude (repeatable)"),
+        a("interval-padding", &["-ip"], Val, "INT", "bases added to each side of every -L interval [0]"),
+        a("interval-exclusion-padding", &["-ixp"], Val, "INT", "bases added to each side of every -XL interval [0]"),
+        a("germline-resource", &[], Val, "FILE", "population VCF with AF (plain or gz)"),
+        a("panel-of-normals", &["-pon"], Val, "FILE", "panel of normals VCF"),
+        a("alleles", &[], Val, "FILE", "force-call the alleles of this VCF (plain or gz) in addition to discovered ones"),
+        a("force-call-filtered-alleles", &["-genotype-filtered-alleles", "--genotype-filtered-alleles"], Flag, "", "also force-call filtered records of --alleles"),
+        a("genotype-germline-sites", &[], Flag, "", "call apparent germline sites"),
+        a("genotype-pon-sites", &[], Flag, "", "call sites in the panel of normals"),
+    ]),
+    ("Modes", &[
+        a("mitochondria-mode", &[], Flag, "", "sets --af-of-alleles-not-in-resource 0.004, --tumor-lod-to-emit 0, --initial-tumor-lod 0, --recover-all-dangling-branches, --pruning-lod-threshold -9.21 and --annotation OriginalAlignment unless given explicitly"),
+        a("independent-mates", &[], Flag, "", "let the two reads of a pair support different haplotypes"),
+        a("annotation", &["-A"], Val, "NAME", "extra annotation; only OriginalAlignment (and the default Mutect2 annotations) are available"),
+        a("annotation-group", &["-G"], Val, "NAME", "only StandardMutectAnnotation (the default) is available"),
+    ]),
+    ("Reference confidence, bamout and F1R2 outputs", &[
+        a("emit-ref-confidence", &["-ERC"], Val, "X", "NONE (default) | GVCF | BP_RESOLUTION (single sample only)"),
+        a("gvcf-lod-band", &["-LODB"], Val, "FLOAT", "exclusive upper bounds of the GVCF TLOD bands (repeatable) [-2.5 ... 1.0 step 0.5]"),
+        a("bam-output", &["-bamout"], Val, "FILE", "write the realigned reads and the assembled haplotypes to a BAM"),
+        a("bam-writer-type", &[], Val, "X", "CALLED_HAPLOTYPES (default) | ALL_POSSIBLE_HAPLOTYPES | NO_HAPLOTYPES | CALLED_HAPLOTYPES_NO_READS"),
+        a("create-output-bam-index", &["-OBI"], Flag, "", "write the .bai index of --bam-output [true]"),
+        a("bamout-java-version", &[], Val, "N", "Java runtime GATK is compared with; 17 changes the order of the haplotype records of regions with exactly 12, 24, 48, ... called haplotypes [21]"),
+        a("f1r2-tar-gz", &[], Val, "FILE", "collect F1R2 counts for LearnReadOrientationModel (FILE must end in .tar.gz)"),
+        a("f1r2-median-mq", &[], Val, "INT", "skip sites with median mapping quality below this value [50]"),
+        a("f1r2-min-bq", &[], Val, "INT", "exclude bases below this quality from the F1R2 pileup [20]"),
+        a("f1r2-max-depth", &[], Val, "INT", "sites with depth higher than this value are grouped [200]"),
+    ]),
+    ("Somatic genotyping", &[
+        a("tumor-lod-to-emit", &["-emit-lod"], Val, "FLOAT", "log10 odds threshold to emit a variant [3.0]"),
+        a("normal-lod", &[], Val, "FLOAT", "log10 odds threshold for calling a normal variant non-germline [2.2]"),
+        a("af-of-alleles-not-in-resource", &["-default-af"], Val, "FLOAT", "population AF of alleles absent from the germline resource [1e-6 with a normal, 5e-8 tumor-only]"),
+        a("minimum-allele-fraction", &["-min-AF", "--min-AF"], Val, "FLOAT", "lower bound of allele fractions considered in the variant LOD [0]"),
+        a("max-mnp-distance", &["-mnp-dist"], Val, "INT", "merge substitutions at most this far apart into MNPs [1]"),
+        a("allele-informative-reads-overlap-margin", &[], Val, "INT", "reads must overlap a variant by this many bases to be informative [2]"),
+        a("phred-scaled-global-read-mismapping-rate", &[], Val, "INT", "global mismapping rate of reads [45]"),
+    ]),
+    ("Active regions and reads", &[
+        a("initial-tumor-lod", &["-init-lod"], Val, "FLOAT", "log10 odds threshold to consider a pileup active [2.0]"),
+        a("max-population-af", &["-max-af"], Val, "FLOAT", "maximum population AF in tumor-only mode [0.01]"),
+        a("active-probability-threshold", &[], Val, "FLOAT", "minimum probability for a locus to be active [0.002]"),
+        a("max-prob-propagation-distance", &[], Val, "INT", "upper limit on how far active probabilities flow [50]"),
+        a("min-assembly-region-size", &[], Val, "INT", "[50]"),
+        a("max-assembly-region-size", &[], Val, "INT", "[300]"),
+        a("assembly-region-padding", &[], Val, "INT", "[100]"),
+        a("force-active", &[], Flag, "", "mark every region active"),
+        a("assembly-region-out", &[], Val, "FILE", "write the assembly regions in IGV format"),
+        a("max-reads-per-alignment-start", &[], Val, "INT", "downsampling threshold per alignment start, 0 disables [50]"),
+        a("downsampling-stride", &["-stride"], Val, "INT", "downsample a pool of reads starting within this many bases [1]"),
+        a("max-suspicious-reads-per-alignment-start", &[], Val, "INT", "maximum suspicious reads per downsampling stride, 0 disables [0]"),
+        a("callable-depth", &[], Val, "INT", "minimum depth to be callable in the stats file [10]"),
+        a("base-qual-correction-factor", &[], Val, "INT", "[5]"),
+        a("pcr-snv-qual", &[], Val, "INT", "phred-scaled PCR SNV qual for overlapping fragments [40]"),
+        a("pcr-indel-qual", &[], Val, "INT", "phred-scaled PCR indel qual for overlapping fragments [40]"),
+        a("ignore-itr-artifacts", &[], Flag, "", "turn off the inverted-tandem-repeat clipping read transformer"),
+        a("minimum-mapping-quality", &[], Val, "INT", "MappingQualityReadFilter minimum [20]"),
+        a("maximum-mapping-quality", &[], Val, "INT", "MappingQualityReadFilter maximum [none]"),
+        a("min-read-length", &[], Val, "INT", "ReadLengthReadFilter minimum [30]"),
+        a("max-read-length", &[], Val, "INT", "ReadLengthReadFilter maximum [2147483647]"),
+        a("disable-read-filter", &["-DF"], Val, "NAME", "disable one of the default read filters (repeatable; see below)"),
+    ]),
+    ("Assembly", &[
+        a("kmer-size", &[], Val, "INT", "kmer size of the read threading assembler (repeatable) [10, 25]"),
+        a("dont-increase-kmer-sizes-for-cycles", &[], Flag, "", ""),
+        a("allow-non-unique-kmers-in-ref", &[], Flag, "", ""),
+        a("max-num-haplotypes-in-population", &[], Val, "INT", "[128]"),
+        a("min-dangling-branch-length", &[], Val, "INT", "[4]"),
+        a("recover-all-dangling-branches", &[], Flag, "", ""),
+        a("disable-adaptive-pruning", &[], Flag, "", "prune by multiplicity (--min-pruning) instead of the adaptive algorithm"),
+        a("min-pruning", &[], Val, "INT", "minimum support to not prune a path, only with --disable-adaptive-pruning [2]"),
+        a("num-pruning-samples", &[], Val, "INT", "samples that must pass the --min-pruning threshold [1]"),
+        a("adaptive-pruning-initial-error-rate", &[], Val, "FLOAT", "[0.001]"),
+        a("pruning-lod-threshold", &[], Val, "FLOAT", "ln likelihood ratio threshold of adaptive pruning [2.302585092994046]"),
+        a("pruning-seeding-lod-threshold", &[], Val, "FLOAT", "ln likelihood ratio threshold for seeding [9.210340371976184]"),
+        a("max-unpruned-variants", &[], Val, "INT", "[100]"),
+        a("min-base-quality-score", &["-mbq"], Val, "INT", "minimum base quality to be considered [10]"),
+        a("dont-use-soft-clipped-bases", &[], Flag, "", "do not analyze soft clipped bases"),
+        a("smith-waterman-dangling-end-match-value", &[], Val, "INT", "[25]"),
+        a("smith-waterman-dangling-end-mismatch-penalty", &[], Val, "INT", "[-50]"),
+        a("smith-waterman-dangling-end-gap-open-penalty", &[], Val, "INT", "[-110]"),
+        a("smith-waterman-dangling-end-gap-extend-penalty", &[], Val, "INT", "[-6]"),
+        a("smith-waterman-haplotype-to-reference-match-value", &[], Val, "INT", "[200]"),
+        a("smith-waterman-haplotype-to-reference-mismatch-penalty", &[], Val, "INT", "[-150]"),
+        a("smith-waterman-haplotype-to-reference-gap-open-penalty", &[], Val, "INT", "[-260]"),
+        a("smith-waterman-haplotype-to-reference-gap-extend-penalty", &[], Val, "INT", "[-11]"),
+    ]),
+    ("Read likelihoods", &[
+        a("pair-hmm-implementation", &["-pairHMM"], Val, "X", "FASTEST_AVAILABLE (default; bit-identical to GATK's native kernel) | LOGLESS_CACHING"),
+        a("pair-hmm-gap-continuation-penalty", &[], Val, "INT", "[10]"),
+        a("pcr-indel-model", &[], Val, "X", "NONE | HOSTILE | AGGRESSIVE | CONSERVATIVE [CONSERVATIVE]"),
+        a("base-quality-score-threshold", &[], Val, "INT", "base qualities below this are reduced to the minimum (6) [18]"),
+        a("disable-cap-base-qualities-to-map-quality", &[], Flag, "", ""),
+        a("disable-symmetric-hmm-normalizing", &[], Flag, "", ""),
+        a("expected-mismatch-rate-for-read-disqualification", &[], Val, "FLOAT", "[0.02]"),
+        a("smith-waterman-read-to-haplotype-match-value", &[], Val, "INT", "[10]"),
+        a("smith-waterman-read-to-haplotype-mismatch-penalty", &[], Val, "INT", "[-15]"),
+        a("smith-waterman-read-to-haplotype-gap-open-penalty", &[], Val, "INT", "[-30]"),
+        a("smith-waterman-read-to-haplotype-gap-extend-penalty", &[], Val, "INT", "[-5]"),
+    ]),
+    ("mutect2-rs", &[
+        a("threads", &[], Val, "N", "worker threads [all cores]"),
+        a("timing-json", &[], Val, "FILE", "write run statistics (stage timings, region counts) as JSON"),
+        a("quiet", &["--QUIET"], Flag, "", "no progress / summary on stderr"),
+        a("help", &["-h"], Flag, "", "print this help"),
+    ]),
+];
+
+/// GATK arguments that cannot change the output of this tool; accepted and ignored. `(long, takes a value)`.
+const NO_EFFECT: &[(&str, bool)] = &[
+    ("verbosity", true), ("seconds-between-progress-updates", true), ("tmp-dir", true), ("native-pair-hmm-threads", true),
+    ("use-jdk-deflater", false), ("use-jdk-inflater", false), ("read-validation-stringency", true),
+    ("add-output-vcf-command-line", false), ("add-output-sam-program-record", false), ("disable-bam-index-caching", false),
+    ("cloud-index-prefetch-buffer", true), ("cloud-prefetch-buffer", true), ("gcs-max-retries", true),
+    ("gcs-project-for-requester-pays", true), ("create-output-variant-index", false), ("create-output-variant-md5", false),
+    ("smith-waterman", true), ("max-variants-per-shard", true), ("showHidden", false), ("read-index", true),
+];
+const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater"), ("-jdk-inflater", "use-jdk-inflater"), ("-VS", "read-validation-stringency"),
+    ("-DBIC", "disable-bam-index-caching"), ("-CIPB", "cloud-index-prefetch-buffer"), ("-CPB", "cloud-prefetch-buffer"), ("-gcs-retries", "gcs-max-retries"),
+    ("-OVI", "create-output-variant-index"), ("-OVM", "create-output-variant-md5")];
+
+/// The remaining arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden false`: recognised, not ported.
+const GATK_UNSUPPORTED: &[&str] = &[
+    "annotations-to-exclude", "-AX", "arguments_file", "create-output-bam-md5", "-OBM",
+    "disable-sequence-dictionary-validation", "dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
+    "enable-dynamic-read-disqualification-for-genotyping", 
+    "flow-order-for-annotations", "founder-id", "gatk-config-file", "graph-output", "-graph", "interval-merging-rule", "-imr",
+    "interval-set-rule", "-isr", "inverted-read-filter", "-XRF", "lenient", "-LE", "mutect3-alt-downsample", "mutect3-dataset",
+    "mutect3-non-artifact-ratio", "mutect3-ref-downsample", "mutect3-training-mode", "mutect3-training-truth",
+    "native-pair-hmm-use-double-precision", "pedigree", "-ped", "read-filter", "-RF", "sequence-dictionary", "sites-only-vcf-output",
+    "tumor-sample", "-tumor", "use-pdhmm", "version", "debug-assembly", "-debug",
+    "disable-tool-default-annotations", "disable-tool-default-read-filters", "enable-all-annotations",
+    "flow-assembly-collapse-partial-mode", "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
+    "flow-filter-alleles-qual-threshold", "flow-filter-alleles-sor-threshold", "flow-filter-lone-alleles", "flow-lump-probs",
+    "flow-matrix-mods", "flow-mode", "flow-probability-scaling-factor", "flow-quantization-bins",
+    "flow-remove-non-single-base-pair-indels", "flow-remove-one-zero-probs", "flow-report-insertion-or-deletion",
+    "flow-retain-max-n-probs-base-format", "flow-symmetric-indel-probs", "flow-use-t0-tag", 
+    "keep-boundary-flows", "likelihood-calculation-engine", "linked-de-bruijn-graph", "mutect3-dataset-mode", "pair-hmm-results-file",
+    "pileup-detection", "reference-model-deletion-quality", "soft-clip-low-quality-ends", "use-pdhmm-overlap-optimization",
+    "dirichlet-keep-prior-in-count", "dirichlet-prior-pseudo-count", "pseudo-count-weight-decay-rate",
+    "assembly-complexity-reference-mode", "denovo-depth-threshold", "denovo-parent-gq-threshold",
+    "allow-old-rms-mapping-quality-annotation-data", "ambig-filter-bases", "ambig-filter-frac", "max-clipped-bases",
+    "read-filter-max-hmer", "max-fragment-length", "min-fragment-length", "keep-intervals", "read-filter-expression", "library",
+    "mate-too-distant-length", "dont-require-soft-clips-both-ends", "filter-too-short", "platform-filter-name", "black-listed-lanes",
+    "read-group-black-list", "keep-read-group", "read-name", "keep-reverse-strand-only", "read-filter-tag", "read-filter-tag-comp",
+    "read-filter-tag-op", "sample", "max-soft-clipped-leading-trailing-ratio", "max-soft-clipped-ratio",
+];
+
+/// Default read filters that `--disable-read-filter` can switch off, with their index in
+/// `m2_active::filters::FILTER_NAMES`. The remaining four (MappedReadFilter,
+/// NonZeroReferenceLengthAlignmentReadFilter, GoodCigarReadFilter, WellformedReadFilter) protect the engine
+/// from reads it cannot process and stay on.
+pub const DISABLEABLE_READ_FILTERS: &[(&str, usize)] = &[
+    ("MappingQualityReadFilter", 0), ("MappingQualityAvailableReadFilter", 1), ("MappingQualityNotZeroReadFilter", 2),
+    ("NotSecondaryAlignmentReadFilter", 4), ("NotDuplicateReadFilter", 5), ("PassesVendorQualityCheckReadFilter", 6),
+    ("NonChimericOriginalAlignmentReadFilter", 7), ("ReadLengthReadFilter", 9),
+];
+
+/// Annotations of the default group `StandardMutectAnnotation`.
+const DEFAULT_ANNOTATIONS: &[&str] = &["Coverage", "DepthPerAlleleBySample", "DepthPerSampleHC", "TandemRepeat", "BaseQuality", "FragmentLength",
+    "MappingQuality", "ReadPosition", "StrandBiasBySample", "FragmentDepthPerAlleleBySample", "OrientationBiasReadCounts", "AS_StrandBiasMutectAnnotation"];
+
+pub fn usage() -> String {
+    let mut s = String::from("mutect2-rs - Rust port of GATK Mutect2 (4.6.1.0)\n\n\
+usage: mutect2-rs [Mutect2] -R ref.fasta -I tumor.bam [-I normal.bam ...] [-normal SAMPLE ...] -O out.vcf [options]\n\
+       mutect2-rs FilterMutectCalls --help | mutect2-rs LearnReadOrientationModel --help\n\n\
+Arguments have GATK's names, short names, meaning and defaults ([default] in brackets). Boolean flags take an\n\
+optional true/false. A GATK Mutect2 argument that is not listed here is rejected, never ignored.\n");
+    for (title, defs) in SECTIONS {
+        s.push_str(&format!("\n{title}:\n"));
+        for d in defs.iter() {
+            let mut names = String::new();
+            for al in d.aliases.iter().filter(|x| !x.starts_with("--")) { names.push_str(al); names.push_str(", "); }
+            names.push_str("--"); names.push_str(d.long);
+            if d.kind == Val { names.push(' '); names.push_str(d.meta); }
+            if d.doc.is_empty() { s.push_str(&format!("  {names}\n")); }
+            else if names.len() <= 44 { s.push_str(&format!("  {names:<44} {}\n", d.doc)); }
+            else { s.push_str(&format!("  {names}\n  {:<44} {}\n", "", d.doc)); }
+        }
+    }
+    s.push_str("\nRead filters that --disable-read-filter accepts:\n  ");
+    s.push_str(&DISABLEABLE_READ_FILTERS.iter().map(|x| x.0).collect::<Vec<_>>().join(", "));
+    s.push_str("\n\nAccepted for compatibility with GATK command lines, without effect on the output:\n  ");
+    s.push_str(&NO_EFFECT.iter().map(|x| format!("--{}", x.0)).collect::<Vec<_>>().join(", "));
+    s.push_str("\n\nInputs: BAM or CRAM reads, plain or bgzip-compressed FASTA.\n\
+Not ported (rejected with an error): --read-filter, --annotations-to-exclude and annotations other than those\n\
+  above, the linked de Bruijn graph, pileup detection, flow-based and DRAGEN options, Mutect3 dataset output.\n");
+    s
+}
+
+fn find(name: &str) -> Option<&'static ArgDef> {
+    let long = name.strip_prefix("--");
+    SECTIONS.iter().flat_map(|s| s.1.iter()).find(|d| long == Some(d.long) || d.aliases.contains(&name))
+}
+
+fn parse_bool(v: &str) -> Option<bool> {
+    match v.to_ascii_lowercase().as_str() { "true" | "t" => Some(true), "false" | "f" => Some(false), _ => None }
+}
+
+impl Args {
+    fn defaults() -> Args {
+        Args {
+            reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], exclude_intervals: vec![], interval_padding: 0,
+            interval_exclusion_padding: 0, output: String::new(), germline: None, pon: None, alleles: None, force_call_filtered: false,
+            threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm,
+            quiet: false, timing_json: None, assembly_region_out: None, mitochondria: false, original_alignment_annotation: false,
+            active: ActiveParams::default(), assembly: AssemblyParams::default(), likelihood: LikelihoodParams::default(),
+            genotyping: GenotypingParams::default(), ext: crate::ext::ExtArgs::default(), f1r2_tar_gz: None, f1r2: m2_active::F1r2Params::default(),
+            gvcf_lod_bands: Vec::new(), set: HashSet::new(),
+        }
+    }
+
+    /// Stores one argument. `v` is the value (`"true"`/`"false"` for flags).
+    fn apply(&mut self, long: &'static str, v: &str) -> Res<()> {
+        fn num<T: std::str::FromStr>(long: &str, v: &str) -> Res<T> { v.parse::<T>().map_err(|_| format!("bad value '{v}' for --{long}").into()) }
+        let flag = || -> Res<bool> { parse_bool(v).ok_or_else(|| format!("bad boolean '{v}' for --{long}").into()) };
+        let first = self.set.insert(long);
+        match long {
+            "reference" => self.reference = v.to_string(),
+            "input" => self.bams.push(v.to_string()),
+            "output" => self.output = v.to_string(),
+            "normal-sample" => self.normals.push(v.to_string()),
+            "intervals" => self.intervals.push(v.to_string()),
+            "exclude-intervals" => self.exclude_intervals.push(v.to_string()),
+            "interval-padding" => self.interval_padding = num(long, v)?,
+            "interval-exclusion-padding" => self.interval_exclusion_padding = num(long, v)?,
+            "germline-resource" => self.germline = Some(v.to_string()),
+            "panel-of-normals" => self.pon = Some(v.to_string()),
+            "alleles" => self.alleles = Some(v.to_string()),
+            "force-call-filtered-alleles" => self.force_call_filtered = flag()?,
+            "genotype-germline-sites" => { let b = flag()?; self.active.genotype_germline_sites = b; self.genotyping.genotype_germline_sites = b; }
+            "genotype-pon-sites" => self.active.genotype_pon_sites = flag()?,
+            "mitochondria-mode" => self.mitochondria = flag()?,
+            "independent-mates" => self.genotyping.independent_mates = flag()?,
+            "annotation" => {
+                if v == "OriginalAlignment" { self.original_alignment_annotation = true; }
+                else if !DEFAULT_ANNOTATIONS.contains(&v) { return Err(format!("annotation '{v}' is not supported by mutect2-rs (available: OriginalAlignment and the default Mutect2 annotations)").into()); }
+            }
+            "annotation-group" => if v != "StandardMutectAnnotation" { return Err(format!("annotation group '{v}' is not supported by mutect2-rs (only StandardMutectAnnotation)").into()); },
+            "emit-ref-confidence" => self.ext.erc = m2_refconf::ReferenceConfidenceMode::parse(v).ok_or_else(|| format!("unknown reference confidence mode {v} (NONE, BP_RESOLUTION, GVCF)"))?,
+            "gvcf-lod-band" => self.gvcf_lod_bands.push(num(long, v)?),
+            "bam-output" => self.ext.bam_output = Some(v.to_string()),
+            "bam-writer-type" => self.ext.bam_writer_type = m2_bamout::WriterType::parse(v).ok_or_else(|| format!("unknown bam writer type {v}"))?,
+            "create-output-bam-index" => self.ext.create_bam_index = flag()?,
+            "bamout-java-version" => self.ext.bamout_java_version = num(long, v)?,
+            "f1r2-tar-gz" => self.f1r2_tar_gz = Some(v.to_string()),
+            "f1r2-median-mq" => self.f1r2.min_median_map_qual = num(long, v)?,
+            "f1r2-min-bq" => self.f1r2.min_base_quality = num(long, v)?,
+            "f1r2-max-depth" => self.f1r2.max_depth = num(long, v)?,
+            "tumor-lod-to-emit" => self.genotyping.emission_log10_odds = num(long, v)?,
+            "normal-lod" => self.genotyping.normal_log10_odds = num(long, v)?,
+            "af-of-alleles-not-in-resource" => self.genotyping.af_of_alleles_not_in_germline_resource = num(long, v)?,
+            "minimum-allele-fraction" => {
+                self.genotyping.min_af = num(long, v)?;
+                if !(0.0..1.0).contains(&self.genotyping.min_af) { return Err("minAF must be < 1 and >= 0".into()); }
+            }
+            "max-mnp-distance" => { let d: i32 = num(long, v)?; if d < 0 { return Err("--max-mnp-distance may not be negative".into()); } self.genotyping.max_mnp_distance = d; self.assembly.max_mnp_distance = d; }
+            "allele-informative-reads-overlap-margin" => self.genotyping.informative_read_overlap_margin = num(long, v)?,
+            "phred-scaled-global-read-mismapping-rate" => { let q: i32 = num(long, v)?; self.genotyping.phred_scaled_global_read_mismapping_rate = q; self.likelihood.phred_scaled_global_read_mismapping_rate = q; }
+            "initial-tumor-lod" => self.active.initial_tumor_log10_odds = num(long, v)?,
+            "max-population-af" => self.active.max_population_allele_frequency = num(long, v)?,
+            "active-probability-threshold" => self.active.active_prob_threshold = num(long, v)?,
+            "max-prob-propagation-distance" => self.active.max_prob_propagation_distance = num(long, v)?,
+            "min-assembly-region-size" => self.active.min_assembly_region_size = num(long, v)?,
+            "max-assembly-region-size" => self.active.max_assembly_region_size = num(long, v)?,
+            "assembly-region-padding" => self.active.assembly_region_padding = num(long, v)?,
+            "force-active" => self.active.force_active = flag()?,
+            "assembly-region-out" => self.assembly_region_out = Some(v.to_string()),
+            "max-reads-per-alignment-start" => self.active.max_reads_per_alignment_start = num(long, v)?,
+            "downsampling-stride" => self.active.downsampling_stride = num(long, v)?,
+            "max-suspicious-reads-per-alignment-start" => self.active.max_suspicious_reads_per_alignment_start = num(long, v)?,
+            "callable-depth" => self.active.callable_depth = num(long, v)?,
+            "base-qual-correction-factor" => self.active.multiple_substitution_base_qual_correction = num(long, v)?,
+            "pcr-snv-qual" => { let q: i32 = num(long, v)?; self.active.pcr_snv_qual = q; self.assembly.pcr_snv_qual = q; }
+            "pcr-indel-qual" => { let q: i32 = num(long, v)?; self.active.pcr_indel_qual = q; self.assembly.pcr_indel_qual = q; }
+            "ignore-itr-artifacts" => self.active.dont_clip_itr_artifacts = flag()?,
+            "minimum-mapping-quality" => self.active.min_mapping_quality = num(long, v)?,
+            "maximum-mapping-quality" => self.active.max_mapping_quality = num(long, v)?,
+            "min-read-length" => self.active.min_read_length = num(long, v)?,
+            "max-read-length" => self.active.max_read_length = num(long, v)?,
+            "disable-read-filter" => match DISABLEABLE_READ_FILTERS.iter().find(|x| x.0 == v) {
+                Some(&(_, i)) => self.active.disabled_read_filters |= 1 << i,
+                None => return Err(format!("read filter '{v}' cannot be disabled in mutect2-rs (can be disabled: {})", DISABLEABLE_READ_FILTERS.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")).into()),
+            },
+            "kmer-size" => { if first { self.assembly.kmer_sizes.clear(); } self.assembly.kmer_sizes.push(num(long, v)?); }
+            "dont-increase-kmer-sizes-for-cycles" => self.assembly.dont_increase_kmer_sizes_for_cycles = flag()?,
+            "allow-non-unique-kmers-in-ref" => self.assembly.allow_non_unique_kmers_in_ref = flag()?,
+            "max-num-haplotypes-in-population" => self.assembly.max_num_haplotypes_in_population = num(long, v)?,
+            "min-dangling-branch-length" => self.assembly.min_dangling_branch_length = num(long, v)?,
+            "recover-all-dangling-branches" => self.assembly.recover_all_dangling_branches = flag()?,
+            "disable-adaptive-pruning" => self.assembly.disable_adaptive_pruning = flag()?,
+            "min-pruning" => { let n: i32 = num(long, v)?; if n < 0 { return Err("--min-pruning must be >= 0".into()); } self.assembly.min_prune_factor = n; }
+            "num-pruning-samples" => { let n: usize = num(long, v)?; if n == 0 { return Err("--num-pruning-samples must be > 0".into()); } self.assembly.num_pruning_samples = n; }
+            "adaptive-pruning-initial-error-rate" => self.assembly.initial_error_rate_for_pruning = num(long, v)?,
+            "pruning-lod-threshold" => self.assembly.pruning_log_odds_threshold = num(long, v)?,
+            "pruning-seeding-lod-threshold" => self.assembly.pruning_seeding_log_odds_threshold = num(long, v)?,
+            "max-unpruned-variants" => self.assembly.max_unpruned_variants = num(long, v)?,
+            "min-base-quality-score" => {
+                // a Java byte: `(byte)(minBaseQualityScore - 1)` is the tail-clipping quality
+                let q: i8 = num(long, v)?;
+                if q < 1 { return Err("--min-base-quality-score below 1 is not supported by mutect2-rs".into()); }
+                self.assembly.min_base_quality_score = q as u8; self.assembly.min_base_quality_to_use_in_assembly = q as u8;
+            }
+            "dont-use-soft-clipped-bases" => self.assembly.dont_use_soft_clipped_bases = flag()?,
+            "smith-waterman-dangling-end-match-value" => self.assembly.dangling_end_sw_parameters.match_value = num(long, v)?,
+            "smith-waterman-dangling-end-mismatch-penalty" => self.assembly.dangling_end_sw_parameters.mismatch_penalty = num(long, v)?,
+            "smith-waterman-dangling-end-gap-open-penalty" => self.assembly.dangling_end_sw_parameters.gap_open_penalty = num(long, v)?,
+            "smith-waterman-dangling-end-gap-extend-penalty" => self.assembly.dangling_end_sw_parameters.gap_extend_penalty = num(long, v)?,
+            "smith-waterman-haplotype-to-reference-match-value" => self.assembly.haplotype_to_reference_sw_parameters.match_value = num(long, v)?,
+            "smith-waterman-haplotype-to-reference-mismatch-penalty" => self.assembly.haplotype_to_reference_sw_parameters.mismatch_penalty = num(long, v)?,
+            "smith-waterman-haplotype-to-reference-gap-open-penalty" => self.assembly.haplotype_to_reference_sw_parameters.gap_open_penalty = num(long, v)?,
+            "smith-waterman-haplotype-to-reference-gap-extend-penalty" => self.assembly.haplotype_to_reference_sw_parameters.gap_extend_penalty = num(long, v)?,
+            "pair-hmm-implementation" => {
+                self.pair_hmm = match v {
+                    "LOGLESS_CACHING" | "EXACT" => PairHmmImpl::JavaExact,
+                    "FASTEST_AVAILABLE" | "AVX_LOGLESS_CACHING" | "AVX_LOGLESS_CACHING_OMP" => LikelihoodParams::default().pair_hmm,
+                    o => return Err(format!("unsupported pair HMM implementation {o}").into()),
+                }
+            }
+            "pair-hmm-gap-continuation-penalty" => self.likelihood.constant_gcp = num(long, v)?,
+            "pcr-indel-model" => {
+                use m2_likelihood::engine::PcrErrorModel as M;
+                self.likelihood.pcr_error_model = match v { "NONE" => M::None, "HOSTILE" => M::Hostile, "AGGRESSIVE" => M::Aggressive, "CONSERVATIVE" => M::Conservative,
+                    o => return Err(format!("bad value '{o}' for --pcr-indel-model (NONE, HOSTILE, AGGRESSIVE, CONSERVATIVE)").into()) };
+            }
+            "base-quality-score-threshold" => self.likelihood.base_quality_score_threshold = num(long, v)?,
+            "disable-cap-base-qualities-to-map-quality" => self.likelihood.disable_cap_read_qualities_to_map_q = flag()?,
+            "disable-symmetric-hmm-normalizing" => self.likelihood.symmetrically_normalize_alleles_to_reference = !flag()?,
+            "expected-mismatch-rate-for-read-disqualification" => self.likelihood.expected_error_rate_per_base = num(long, v)?,
+            "smith-waterman-read-to-haplotype-match-value" => self.likelihood.read_to_haplotype_sw_parameters.match_value = num(long, v)?,
+            "smith-waterman-read-to-haplotype-mismatch-penalty" => self.likelihood.read_to_haplotype_sw_parameters.mismatch_penalty = num(long, v)?,
+            "smith-waterman-read-to-haplotype-gap-open-penalty" => self.likelihood.read_to_haplotype_sw_parameters.gap_open_penalty = num(long, v)?,
+            "smith-waterman-read-to-haplotype-gap-extend-penalty" => self.likelihood.read_to_haplotype_sw_parameters.gap_extend_penalty = num(long, v)?,
+            "threads" => self.threads = num::<usize>(long, v)?.max(1),
+            "timing-json" => self.timing_json = Some(v.to_string()),
+            "quiet" => self.quiet = flag()?,
+            "help" => { print!("{}", usage()); std::process::exit(0) }
+            o => return Err(format!("internal error: argument --{o} has no handler").into()),
+        }
+        Ok(())
+    }
+
+    /// `Mutect2.customCommandLineValidation` -> `ModeArgumentUtils.setArgValues(parser, MTAC.getMitochondriaModeNameValuePairs(), ..)`:
+    /// each value is applied only if its argument was not given on the command line.
+    fn apply_mitochondria_mode(&mut self) -> Res<()> {
+        // DEFAULT_AF_FOR_MITO_CALLING, DEFAULT_MITO_EMISSION_LOD, DEFAULT_MITO_INITIAL_LOG_10_ODDS, recover all dangling
+        // branches, DEFAULT_MITO_PRUNING_LOG_ODDS_THRESHOLD = MathUtils.log10ToLog(-4) (a natural-log value, like the argument)
+        if !self.set.contains("af-of-alleles-not-in-resource") { self.genotyping.af_of_alleles_not_in_germline_resource = 4e-3; }
+        if !self.set.contains("tumor-lod-to-emit") { self.genotyping.emission_log10_odds = 0.0; }
+        if !self.set.contains("initial-tumor-lod") { self.active.initial_tumor_log10_odds = 0.0; }
+        if !self.set.contains("recover-all-dangling-branches") { self.assembly.recover_all_dangling_branches = true; }
+        if !self.set.contains("pruning-lod-threshold") { self.assembly.pruning_log_odds_threshold = m2_math::mathutils::log10_to_log(-4.0); }
+        if !self.set.contains("annotation") { self.original_alignment_annotation = true; }
+        Ok(())
+    }
+}
+
+/// Parses `argv` (without the program name).
+pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
+    let mut args = Args::defaults();
+    let mut it = argv.into_iter().peekable();
+    while let Some(tok) = it.next() {
+        let (name, inline) = match tok.split_once('=') { Some((n, v)) if n.starts_with('-') => (n.to_string(), Some(v.to_string())), _ => (tok.clone(), None) };
+        let bare = name.trim_start_matches('-');
+        if let Some(def) = find(&name) {
+            let value = match def.kind {
+                Val => match inline { Some(v) => v, None => it.next().ok_or_else(|| format!("missing value for {name}"))? },
+                Flag => match inline {
+                    Some(v) => v,
+                    None => match it.peek().and_then(|n| parse_bool(n)) { Some(b) => { it.next(); b.to_string() } None => "true".to_string() },
+                },
+            };
+            args.apply(def.long, &value)?;
+            continue;
+        }
+        let no_effect = NO_EFFECT.iter().find(|x| name.strip_prefix("--") == Some(x.0)).or_else(|| NO_EFFECT_ALIASES.iter().find(|x| x.0 == name).and_then(|al| NO_EFFECT.iter().find(|x| x.0 == al.1)));
+        if let Some(&(_, takes_value)) = no_effect {
+            if inline.is_none() { if takes_value { it.next(); } else if it.peek().and_then(|n| parse_bool(n)).is_some() { it.next(); } }
+            continue;
+        }
+        if GATK_UNSUPPORTED.iter().any(|x| *x == name || (name.starts_with("--") && *x == bare)) {
+            return Err(format!("the GATK Mutect2 argument {name} is not supported by mutect2-rs (run with --help for the supported arguments)").into());
+        }
+        return Err(format!("unknown argument {name} (run with --help for the supported arguments)").into());
+    }
+    if args.mitochondria { args.apply_mitochondria_mode()?; }
+    if args.reference.is_empty() || args.bams.is_empty() || args.output.is_empty() { return Err("-R, -I and -O are required (run with --help)".into()); }
+    // a list argument given on the command line replaces the default list
+    if !args.gvcf_lod_bands.is_empty() { args.ext.lod_bands = std::mem::take(&mut args.gvcf_lod_bands); }
+    if let Some(p) = &args.f1r2_tar_gz {
+        // Mutect2.onTraversalStart
+        if !p.ends_with(".tar.gz") { return Err(format!("--f1r2-tar-gz file must end in .tar.gz: {p}").into()); }
+        args.active.f1r2 = Some(args.f1r2.clone());
+    }
+    if args.assembly.kmer_sizes.is_empty() { return Err("--kmer-size needs at least one value".into()); }
+    if args.assembly.kmer_sizes.iter().any(|&k| k == 0) { return Err("--kmer-size must be positive".into()); }
+    if args.interval_padding < 0 || args.interval_exclusion_padding < 0 { return Err("interval padding must be >= 0".into()); }
+    if args.active.max_reads_per_alignment_start < 0 { return Err("--max-reads-per-alignment-start must be >= 0".into()); }
+    args.likelihood.pair_hmm = args.pair_hmm;
+    Ok(args)
+}
+
+/// The command line of the process; a leading `Mutect2` (as in `gatk Mutect2 ...`) is optional.
+pub fn parse_args() -> Res<Args> {
+    let skip = if std::env::args().nth(1).as_deref() == Some("Mutect2") { 2 } else { 1 };
+    parse_from(std::env::args().skip(skip))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn p(s: &str) -> Res<Args> { parse_from(s.split_whitespace().map(String::from)) }
+    const BASE: &str = "-R r.fa -I t.bam -O o.vcf";
+
+    #[test]
+    fn defaults_are_the_mutect2_defaults() {
+        let a = p(BASE).unwrap();
+        assert_eq!(a.genotyping.emission_log10_odds, 3.0);
+        assert_eq!(a.active.initial_tumor_log10_odds, 2.0);
+        assert_eq!(a.assembly.kmer_sizes, vec![10, 25]);
+        assert!(!a.assembly.recover_all_dangling_branches && !a.assembly.disable_adaptive_pruning);
+        assert_eq!(a.active.disabled_read_filters, 0);
+    }
+
+    #[test]
+    fn names_short_names_and_values() {
+        let a = p(&format!("{BASE} -emit-lod 1.5 --normal-lod=1 -mnp-dist 3 --kmer-size 15 --kmer-size 20 -normal N --genotype-germline-sites false \
+            --independent-mates -DF NotDuplicateReadFilter -XL 20:1-5 -ip 7 --verbosity ERROR --alleles a.vcf -genotype-filtered-alleles true")).unwrap();
+        assert_eq!(a.genotyping.emission_log10_odds, 1.5);
+        assert_eq!(a.genotyping.normal_log10_odds, 1.0);
+        assert_eq!((a.genotyping.max_mnp_distance, a.assembly.max_mnp_distance), (3, 3));
+        assert_eq!(a.assembly.kmer_sizes, vec![15, 20]);
+        assert_eq!(a.normals, vec!["N".to_string()]);
+        assert!(!a.genotyping.genotype_germline_sites && a.genotyping.independent_mates && a.force_call_filtered);
+        assert_eq!(a.active.disabled_read_filters, 1 << 5);
+        assert_eq!((a.exclude_intervals.len(), a.interval_padding), (1, 7));
+        assert_eq!(a.alleles.as_deref(), Some("a.vcf"));
+    }
+
+    #[test]
+    fn mitochondria_mode_overrides_only_unset_arguments() {
+        let a = p(&format!("{BASE} --mitochondria-mode")).unwrap();
+        assert_eq!(a.genotyping.af_of_alleles_not_in_germline_resource, 4e-3);
+        assert_eq!((a.genotyping.emission_log10_odds, a.active.initial_tumor_log10_odds), (0.0, 0.0));
+        assert!(a.assembly.recover_all_dangling_branches && a.original_alignment_annotation);
+        assert_eq!(a.assembly.pruning_log_odds_threshold, -4.0 * std::f64::consts::LN_10);
+        let a = p(&format!("{BASE} --mitochondria-mode --tumor-lod-to-emit 2 --pruning-lod-threshold 1.0")).unwrap();
+        assert_eq!((a.genotyping.emission_log10_odds, a.active.initial_tumor_log10_odds), (2.0, 0.0));
+        assert_eq!(a.assembly.pruning_log_odds_threshold, 1.0);
+    }
+
+    #[test]
+    fn unsupported_and_unknown_arguments_are_errors() {
+        for bad in ["--emit-ref-confidence FOO", "--f1r2-tar-gz x.tgz", "-RF ProperlyPairedReadFilter", "--pileup-detection", "--minimum-allele-fraction 1", "--linked-de-bruijn-graph", "--no-such-flag",
+                    "-A Coverage2", "-G StandardAnnotation", "-DF WellformedReadFilter", "--pcr-indel-model FOO", "--min-base-quality-score 0"] {
+            let e = p(&format!("{BASE} {bad}"));
+            assert!(e.is_err(), "{bad} must be rejected");
+        }
+        assert!(p(&format!("{BASE} --pileup-detection")).err().unwrap().to_string().contains("not supported"));
+        assert!(p(&format!("{BASE} --no-such-flag")).err().unwrap().to_string().contains("unknown argument"));
+        let a = p("-R r.fa.gz -I t.cram -O o.g.vcf -ERC GVCF -LODB -1 -LODB 0.5 -bamout b.bam -OBI false --bam-writer-type NO_HAPLOTYPES --f1r2-tar-gz f.tar.gz --f1r2-min-bq 10").unwrap();
+        assert!(a.ext.enabled() && a.ext.erc == m2_refconf::ReferenceConfidenceMode::Gvcf && a.ext.lod_bands == vec![-1.0, 0.5] && !a.ext.create_bam_index);
+        assert_eq!(a.active.f1r2.as_ref().map(|f| f.min_base_quality), Some(10));
+    }
+
+    #[test]
+    fn every_argument_has_a_handler_and_a_unique_name() {
+        let mut seen = HashSet::new();
+        for d in SECTIONS.iter().flat_map(|s| s.1.iter()) {
+            assert!(seen.insert(d.long.to_string()), "duplicate {}", d.long);
+            for al in d.aliases { assert!(seen.insert(al.to_string()), "duplicate {al}"); }
+            assert!(!GATK_UNSUPPORTED.contains(&d.long), "{} is both supported and unsupported", d.long);
+            if d.long == "help" { continue; }
+            let v = match d.kind { Flag => "true", Val => match d.long {
+                "pair-hmm-implementation" => "LOGLESS_CACHING", "pcr-indel-model" => "NONE", "annotation" => "OriginalAlignment",
+                "annotation-group" => "StandardMutectAnnotation", "disable-read-filter" => "NotDuplicateReadFilter",
+                "emit-ref-confidence" => "GVCF", "bam-writer-type" => "NO_HAPLOTYPES", "create-output-bam-index" => "true", "minimum-allele-fraction" => "0.1", _ => "1" } };
+            let mut a = Args::defaults();
+            a.apply(d.long, v).unwrap_or_else(|e| panic!("--{}: {e}", d.long));
+        }
+        assert!(usage().contains("--tumor-lod-to-emit"));
+    }
+}

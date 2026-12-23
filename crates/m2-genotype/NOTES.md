@@ -192,3 +192,23 @@ handled as light index handles during the per-site marginalizations (no read clo
 * `GenotypingParams::min_af` is now reachable from the command line (`--minimum-allele-fraction`); verified against
   GATK with 0.05 (no ERC) and 0.01 (GVCF).
 * Verification of both features: `crates/m2-refconf/NOTES.md`, `crates/m2-bamout/NOTES.md`.
+
+## Force-calling, `--independent-mates`, `OriginalAlignment` (feat/forcecall)
+
+* `resources::VcfSites` keeps FILTER (`Site::filtered`) and offers `records_overlapping` / `next_covered_locus`;
+  `ActiveRegionResources { given_alleles, force_call_filtered }` implements the force-active hook of `m2-active`.
+* `given_alleles::given_alleles_for_region` = `featureContext.getValues(MTAC.alleles)` for the padded span of the
+  region, minus filtered records unless `--force-call-filtered-alleles`, through
+  `GATKVariantContextUtils.splitVariantContextToEvents` (one minimal-representation `Event` per alt allele).
+  Symbolic / spanning-deletion alleles are dropped (GATK skips them in `addGivenAlleles`); a record whose REF
+  does not start an event GATK can build is ignored. Monomorphic records only force activity.
+* `call_mutations_given(.., given_alleles)`: `forcedAlleles = allelesConsistentWithGivenAlleles(givenAlleles,
+  mergedVC)` bypass the emission LOD and the normal LOD tests; `potentialSomaticEventsInRegion` (ECNT) is
+  unchanged by forcing.
+* `GenotypingParams::independent_mates`: every read is its own fragment
+  (`AlleleLikelihoods::group_reads_independently`). Java iterates a `HashMap<GATKRead, ..>` here, whose order
+  comes from `SAMRecord.hashCode()` and cannot be reproduced; reads are taken in read order. All GATK comparisons
+  run so far are nevertheless byte-identical (the order only affects floating point summation order).
+* `GenotypingParams::original_alignment_annotation`: INFO `OCM` (`annotations::original_alignment`), the number
+  of informative reads of all samples supporting the alt allele with the highest TLOD whose `OA` tag names
+  another contig.

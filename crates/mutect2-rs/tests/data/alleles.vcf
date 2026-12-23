@@ -1,0 +1,24 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=lowq,Description="test">
+##FILTER=<ID=other,Description="test">
+##contig=<ID=20,length=10000>
+##contig=<ID=21,length=7000>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+20	2890	.	T	A	.	.	.
+20	2950	.	C	G	.	PASS	.
+20	3010	.	C	CGCCTG	.	.	.
+20	3020	.	A	C	.	.	.
+20	3030	.	AATTT	A	.	.	.
+20	3040	.	TT	AG	.	.	.
+20	3050	.	A	C,G	.	.	.
+20	3051	.	G	T	.	.	.
+20	3051	.	G	GTTA	.	.	.
+20	3120	.	CCC	ACC	.	.	.
+20	5000	.	C	A	.	.	.
+20	7600	.	A	C	.	lowq	.
+20	7610	.	C	A	.	lowq;other	.
+20	7639	.	C	T	.	.	.
+20	7650	.	T	TACGT	.	lowq	.
+20	7700	.	CAT	AAT,C,CGAT	.	.	.
+20	7760	.	AGTTTCTGATTCCATAGGTTTAAGTGAGGAC	A	.	.	.
+20	7800	.	T	.	.	.	.

@@ -5,6 +5,7 @@
 pub mod allele;
 pub mod annotations;
 pub mod engine;
+pub mod given_alleles;
 pub mod javafmt;
 pub mod params;
 pub mod phasing;
@@ -16,6 +17,7 @@ pub mod vcutils;
 pub use allele::VAllele;
 pub use engine::{CalledHaplotypes, RegionInput, call_mutations, call_mutations_with_haplotypes, get_germline_alt_allele_frequencies};
 pub use engine::{CallExtras, call_mutations_ext};
+pub use engine::{call_mutations_full, call_mutations_given};
 pub use params::{GenotypingContext, GenotypingParams, GermlineResource, GermlineVariant, PanelOfNormals};
 pub use record::{Genotype, Value, VariantRecord};
 pub use resources::VcfSites;

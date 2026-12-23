@@ -49,6 +49,16 @@ pub struct AssemblyParams {
     pub indel_padding_for_genotyping: i64,
     /// `--padding-around-strs` (75)
     pub str_padding_for_genotyping: i64,
+    /// `--recover-all-dangling-branches` (false; `--mitochondria-mode` turns it on)
+    pub recover_all_dangling_branches: bool,
+    /// `--disable-adaptive-pruning` (false): prune chains by multiplicity (`LowWeightChainPruner`) instead
+    pub disable_adaptive_pruning: bool,
+    /// `--min-pruning` (2); only read with `disable_adaptive_pruning` (otherwise the assembler's `pruneFactor` is 0)
+    pub min_prune_factor: i32,
+    /// `--num-pruning-samples` (1)
+    pub num_pruning_samples: usize,
+    /// `--dont-use-soft-clipped-bases` (false)
+    pub dont_use_soft_clipped_bases: bool,
     /// `--smith-waterman-dangling-end-*` (STANDARD_NGS)
     pub dangling_end_sw_parameters: SWParameters,
     /// `--smith-waterman-haplotype-to-reference-*` (NEW_SW_PARAMETERS)
@@ -67,6 +77,12 @@ pub const KMER_SIZE_ITERATION_INCREASE: usize = 10;
 pub const MAX_KMER_ITERATIONS_TO_ATTEMPT: usize = 6;
 /// `ReadThreadingAssembler.MIN_HAPLOTYPE_REFERENCE_LENGTH`
 pub const MIN_HAPLOTYPE_REFERENCE_LENGTH: i64 = 30;
+
+impl AssemblyParams {
+    /// The `pruneFactor` `MutectReadThreadingAssemblerArgumentCollection.makeReadThreadingAssembler` hands to the
+    /// assembler: `disableAdaptivePruning ? minPruneFactor : 0`
+    pub fn prune_factor(&self) -> i32 { if self.disable_adaptive_pruning { self.min_prune_factor } else { 0 } }
+}
 
 impl Default for AssemblyParams {
     fn default() -> Self {
@@ -89,6 +105,11 @@ impl Default for AssemblyParams {
             snp_padding_for_genotyping: 20,
             indel_padding_for_genotyping: 75,
             str_padding_for_genotyping: 75,
+            recover_all_dangling_branches: false,
+            disable_adaptive_pruning: false,
+            min_prune_factor: 2,
+            num_pruning_samples: 1,
+            dont_use_soft_clipped_bases: false,
             dangling_end_sw_parameters: DANGLING_END_SW_PARAMETERS,
             haplotype_to_reference_sw_parameters: HAPLOTYPE_TO_REFERENCE_SW_PARAMETERS,
         }

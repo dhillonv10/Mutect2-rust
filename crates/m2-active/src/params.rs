@@ -45,6 +45,12 @@ pub struct Params {
     pub min_mapping_quality: i32,
     /// `Mutect2Engine.MIN_READ_LENGTH` (30)
     pub min_read_length: usize,
+    /// `--maximum-mapping-quality` of the MappingQualityReadFilter (none = `i32::MAX`)
+    pub max_mapping_quality: i32,
+    /// `--max-read-length` of the ReadLengthReadFilter (`Integer.MAX_VALUE`)
+    pub max_read_length: usize,
+    /// `--disable-read-filter`: bit `i` set = filter `filters::FILTER_NAMES[i]` is not applied (0 = all on)
+    pub disabled_read_filters: u16,
     /// `Mutect2Engine.MIN_PALINDROME_SIZE` (5)
     pub min_palindrome_size: usize,
     /// Seed of the global java.util.Random (`Utils.GATK_RANDOM_SEED` = 47382911)
@@ -84,6 +90,9 @@ impl Default for Params {
             max_population_allele_frequency: 0.01,
             min_mapping_quality: 20,
             min_read_length: 30,
+            max_mapping_quality: i32::MAX,
+            max_read_length: i32::MAX as usize,
+            disabled_read_filters: 0,
             min_palindrome_size: 5,
             random_seed: crate::local_util::JavaRandom::GATK_RANDOM_SEED,
             threads: 0,

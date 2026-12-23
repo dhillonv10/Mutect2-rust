@@ -178,6 +178,47 @@ pub struct ReadThreadingGraph {
     pub min_base_quality_to_use_in_assembly: u8,
     /// `minMatchingBasesToDanglingEndRecovery` (-1 by default)
     pub min_matching_bases_to_dangling_end_recovery: i32,
+    /// `MultiSampleEdge`'s per-sample pruning multiplicities; only tracked for `--disable-adaptive-pruning`
+    pruning: Option<PruningMultiplicities>,
+}
+
+/// The `singleSampleMultiplicities` / `currentSingleSampleMultiplicity` state of every `MultiSampleEdge`, indexed by
+/// edge id. Only needed when `pruneFactor > 0` (`--disable-adaptive-pruning`): `getPruningMultiplicity()` is read by
+/// `LowWeightChainPruner` and by `findPath`.
+#[derive(Clone, Debug)]
+struct PruningMultiplicities {
+    /// `singleSampleCapacity` (`--num-pruning-samples`)
+    capacity: usize,
+    current: Vec<i32>,
+    /// the `PriorityQueue<Integer>` contents (at most `capacity` values)
+    queues: Vec<Vec<i32>>,
+}
+
+impl PruningMultiplicities {
+    /// `new MultiSampleEdge(isRef, 1, singleSampleCapacity)`
+    fn on_new_edge(&mut self, e: EId) {
+        let e = e as usize;
+        if self.current.len() <= e { self.current.resize(e + 1, 1); self.queues.resize(e + 1, vec![1]); }
+        self.current[e] = 1;
+        self.queues[e] = vec![1];
+    }
+    /// `incMultiplicity(1)`
+    #[inline] fn on_inc(&mut self, e: EId) { if let Some(c) = self.current.get_mut(e as usize) { *c += 1; } }
+    /// `flushSingleSampleMultiplicity()` on every edge
+    fn flush(&mut self) {
+        for (c, q) in self.current.iter_mut().zip(self.queues.iter_mut()) {
+            q.push(*c);
+            if q.len() == self.capacity + 1 {
+                // remove the lowest multiplicity from the list
+                let i = (0..q.len()).min_by_key(|&i| q[i]).unwrap();
+                q.swap_remove(i);
+            }
+            *c = 0;
+        }
+    }
+    /// `getPruningMultiplicity()` = `singleSampleMultiplicities.peek()`; an edge created after the graph was built
+    /// (dangling end recovery) is a fresh `MultiSampleEdge(false, 1, capacity)`
+    fn get(&self, e: EId) -> i32 { self.queues.get(e as usize).map_or(1, |q| *q.iter().min().unwrap()) }
 }
 
 impl ReadThreadingGraph {
@@ -185,8 +226,15 @@ impl ReadThreadingGraph {
         ReadThreadingGraph {
             g: Graph::new(kmer_size, true), kmer_table: KmerTable::default(), non_unique_kmers: HashSet::default(), ref_source: None,
             reference_path: Vec::new(), already_built: false, min_base_quality_to_use_in_assembly, min_matching_bases_to_dangling_end_recovery,
+            pruning: None,
         }
     }
+    /// Track `MultiSampleEdge` pruning multiplicities with `numPruningSamples` (call before [`Self::build_by_sample`]).
+    pub fn track_pruning_multiplicities(&mut self, num_pruning_samples: usize) {
+        self.pruning = Some(PruningMultiplicities { capacity: num_pruning_samples.max(1), current: Vec::new(), queues: Vec::new() });
+    }
+    /// `edge.getPruningMultiplicity()` (requires [`Self::track_pruning_multiplicities`])
+    pub fn pruning_multiplicity(&self, e: EId) -> i32 { self.pruning.as_ref().expect("pruning multiplicities are not tracked").get(e) }
     #[inline] pub fn kmer_size(&self) -> usize { self.g.kmer_size }
 
     /// `addRead(read)`: the maximal runs of usable bases (not `N`, quality >= min) of length >= kmerSize.
@@ -210,6 +258,12 @@ impl ReadThreadingGraph {
     /// `pending.values()` flattened: the reference first, then the reads grouped by sample in order of each sample's
     /// first read.
     pub fn build(&mut self, pending: &[SequenceForKmers], scratch: &mut NonUniqueScratch) {
+        self.build_by_sample(pending, &[], scratch)
+    }
+
+    /// [`Self::build`] with the sample structure of `pending`: `group_ends` are the (exclusive) end indices of the
+    /// per-sample lists of `pending.values()`, after each of which the single sample edge values are flushed.
+    pub fn build_by_sample(&mut self, pending: &[SequenceForKmers], group_ends: &[usize], scratch: &mut NonUniqueScratch) {
         assert!(!self.already_built, "graph already built");
         let k = self.g.kmer_size;
         // preprocessReads(): nonUniqueKmers = determineNonUniques(kmerSize, all pending sequences)
@@ -223,7 +277,20 @@ impl ReadThreadingGraph {
         let expected = (total / 8).max(pending.first().map(|s| s.sequence.len()).unwrap_or(0)) + 64;
         self.kmer_table.clear(expected);
         self.g.reserve(expected, expected * k);
-        for s in pending { self.thread_sequence(s); }
+        if self.pruning.is_none() {
+            for s in pending { self.thread_sequence(s); }
+        } else {
+            let mut next_group = 0;
+            for (i, s) in pending.iter().enumerate() {
+                self.thread_sequence(s);
+                if group_ends.get(next_group) == Some(&(i + 1)) {
+                    // flush the single sample edge values from the graph
+                    self.pruning.as_mut().unwrap().flush();
+                    next_group += 1;
+                }
+            }
+            assert_eq!(next_group, group_ends.len(), "bad sample groups");
+        }
         self.already_built = true;
     }
 
@@ -256,6 +323,7 @@ impl ReadThreadingGraph {
                 let prev = self.g.source(e);
                 if self.g.suffix(prev) != self.g.seq(starting_vertex)[offset as usize] { break; }
                 self.g.inc_mult(e, 1);
+                if let Some(pm) = self.pruning.as_mut() { pm.on_inc(e); }
                 v = prev;
                 offset -= 1;
             }
@@ -304,6 +372,7 @@ impl ReadThreadingGraph {
             let t = self.g.target(e);
             if self.g.suffix(t) == next_base {
                 self.g.inc_mult(e, 1);
+                if let Some(pm) = self.pruning.as_mut() { pm.on_inc(e); }
                 return t;
             }
         }
@@ -318,7 +387,8 @@ impl ReadThreadingGraph {
             Some(v) => v,
             None => self.create_vertex(kmer, h, in_table.is_none()),
         };
-        self.g.add_edge(prev, next, is_ref, 1);
+        let new_edge = self.g.add_edge(prev, next, is_ref, 1);
+        if let (Some(pm), Some(e)) = (self.pruning.as_mut(), new_edge) { pm.on_new_edge(e); }
         next
     }
 
@@ -357,6 +427,10 @@ impl ReadThreadingGraph {
 
     /// `recoverDanglingTails(pruneFactor, minDanglingBranchLength, recoverAll = false, aligner, params)`
     pub fn recover_dangling_tails(&mut self, prune_factor: i32, min_dangling_branch_length: usize, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> (usize, usize) {
+        self.recover_dangling_tails_all(prune_factor, min_dangling_branch_length, false, aligner, sw)
+    }
+    /// `recoverDanglingTails(pruneFactor, minDanglingBranchLength, recoverAll, aligner, params)`
+    pub fn recover_dangling_tails_all(&mut self, prune_factor: i32, min_dangling_branch_length: usize, recover_all: bool, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> (usize, usize) {
         assert!(self.already_built, "recoverDanglingTails requires the graph be already built");
         let (mut attempted, mut recovered) = (0, 0);
         // Java iterates the live vertex set; only edges are added during the loop
@@ -365,7 +439,7 @@ impl ReadThreadingGraph {
             if !self.g.contains_vertex(v) { continue; }
             if self.g.out_degree(v) == 0 && !self.g.is_ref_sink(v) {
                 attempted += 1;
-                recovered += self.recover_dangling_tail(v, prune_factor, min_dangling_branch_length, aligner, sw);
+                recovered += self.recover_dangling_tail(v, prune_factor, min_dangling_branch_length, recover_all, aligner, sw);
             }
         }
         (recovered, attempted)
@@ -373,26 +447,30 @@ impl ReadThreadingGraph {
 
     /// `recoverDanglingHeads(...)`
     pub fn recover_dangling_heads(&mut self, prune_factor: i32, min_dangling_branch_length: usize, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> (usize, usize) {
+        self.recover_dangling_heads_all(prune_factor, min_dangling_branch_length, false, aligner, sw)
+    }
+    /// `recoverDanglingHeads(pruneFactor, minDanglingBranchLength, recoverAll, aligner, params)`
+    pub fn recover_dangling_heads_all(&mut self, prune_factor: i32, min_dangling_branch_length: usize, recover_all: bool, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> (usize, usize) {
         assert!(self.already_built, "recoverDanglingHeads requires the graph be already built");
         let dangling_heads: Vec<VId> = self.g.vertices().filter(|&v| self.g.in_degree(v) == 0 && !self.g.is_ref_source(v)).collect();
         let (mut attempted, mut recovered) = (0, 0);
         for v in dangling_heads {
             attempted += 1;
-            recovered += self.recover_dangling_head(v, prune_factor, min_dangling_branch_length, aligner, sw);
+            recovered += self.recover_dangling_head(v, prune_factor, min_dangling_branch_length, recover_all, aligner, sw);
         }
         (recovered, attempted)
     }
 
-    fn recover_dangling_tail(&mut self, vertex: VId, prune_factor: i32, min_dangling_branch_length: usize, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> usize {
+    fn recover_dangling_tail(&mut self, vertex: VId, prune_factor: i32, min_dangling_branch_length: usize, recover_all: bool, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> usize {
         assert!(self.g.out_degree(vertex) == 0, "Attempting to recover a dangling tail but it has out-degree > 0");
-        let Some(h) = self.generate_cigar_against_downwards_reference_path(vertex, prune_factor, min_dangling_branch_length, aligner, sw) else { return 0 };
+        let Some(h) = self.generate_cigar_against_downwards_reference_path_all(vertex, prune_factor, min_dangling_branch_length, recover_all, aligner, sw) else { return 0 };
         if !cigar_is_okay_to_merge(&h.cigar, false, true) { return 0; }
         self.merge_dangling_tail(&h)
     }
 
-    fn recover_dangling_head(&mut self, vertex: VId, prune_factor: i32, min_dangling_branch_length: usize, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> usize {
+    fn recover_dangling_head(&mut self, vertex: VId, prune_factor: i32, min_dangling_branch_length: usize, recover_all: bool, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> usize {
         assert!(self.g.in_degree(vertex) == 0, "Attempting to recover a dangling head but it has in-degree > 0");
-        let Some(mut h) = self.generate_cigar_against_upwards_reference_path(vertex, prune_factor, min_dangling_branch_length, aligner, sw) else { return 0 };
+        let Some(mut h) = self.generate_cigar_against_upwards_reference_path_all(vertex, prune_factor, min_dangling_branch_length, recover_all, aligner, sw) else { return 0 };
         if !cigar_is_okay_to_merge(&h.cigar, true, false) { return 0; }
         if self.min_matching_bases_to_dangling_end_recovery >= 0 { self.merge_dangling_head(&mut h) } else { self.merge_dangling_head_legacy(&mut h) }
     }
@@ -508,9 +586,13 @@ impl ReadThreadingGraph {
 
     /// `generateCigarAgainstDownwardsReferencePath(vertex, pruneFactor, minDanglingBranchLength, recoverAll = false, ...)`
     pub fn generate_cigar_against_downwards_reference_path(&self, vertex: VId, prune_factor: i32, min_dangling_branch_length: usize, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> Option<DanglingChainMergeHelper> {
+        self.generate_cigar_against_downwards_reference_path_all(vertex, prune_factor, min_dangling_branch_length, false, aligner, sw)
+    }
+    /// `generateCigarAgainstDownwardsReferencePath(vertex, pruneFactor, minDanglingBranchLength, recoverAll, aligner, params)`
+    pub fn generate_cigar_against_downwards_reference_path_all(&self, vertex: VId, prune_factor: i32, min_dangling_branch_length: usize, recover_all: bool, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> Option<DanglingChainMergeHelper> {
         let min_tail_path_length = min_dangling_branch_length.max(1); // while heads can be 0, tails absolutely cannot
         // find the lowest common ancestor path between this vertex and the diverging master path if available
-        let alt_path = self.find_path_upwards_to_lowest_common_ancestor(vertex, prune_factor)?;
+        let alt_path = self.find_path_upwards_to_lowest_common_ancestor(vertex, prune_factor, !recover_all)?;
         if self.g.is_ref_source(alt_path[0]) || alt_path.len() < min_tail_path_length + 1 { return None; }
         // now get the reference path from the LCA
         let ref_path = self.get_reference_path(alt_path[0], TraversalDirection::Downwards, Some(self.get_heaviest_incoming_edge(alt_path[1])));
@@ -524,8 +606,12 @@ impl ReadThreadingGraph {
 
     /// `generateCigarAgainstUpwardsReferencePath(vertex, pruneFactor, minDanglingBranchLength, recoverAll = false, ...)`
     pub fn generate_cigar_against_upwards_reference_path(&self, vertex: VId, prune_factor: i32, min_dangling_branch_length: usize, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> Option<DanglingChainMergeHelper> {
+        self.generate_cigar_against_upwards_reference_path_all(vertex, prune_factor, min_dangling_branch_length, false, aligner, sw)
+    }
+    /// `generateCigarAgainstUpwardsReferencePath(vertex, pruneFactor, minDanglingBranchLength, recoverAll, aligner, params)`
+    pub fn generate_cigar_against_upwards_reference_path_all(&self, vertex: VId, prune_factor: i32, min_dangling_branch_length: usize, recover_all: bool, aligner: &mut SmithWatermanAligner, sw: &SWParameters) -> Option<DanglingChainMergeHelper> {
         // find the highest common descendant path between vertex and the reference source if available
-        let alt_path = self.find_path_downwards_to_highest_common_descendant_of_reference(vertex, prune_factor)?;
+        let alt_path = self.find_path_downwards_to_highest_common_descendant_of_reference(vertex, prune_factor, !recover_all)?;
         if self.g.is_ref_sink(alt_path[0]) || alt_path.len() < min_dangling_branch_length + 1 { return None; }
         // now get the reference path from the LCA
         let ref_path = self.get_reference_path(alt_path[0], TraversalDirection::Upwards, None);
@@ -536,42 +622,66 @@ impl ReadThreadingGraph {
         Some(DanglingChainMergeHelper { dangling_path: alt_path, reference_path: ref_path, dangling_path_string: alt_bases, reference_path_string: ref_bases, cigar: remove_trailing_deletions(&alignment.cigar) })
     }
 
-    /// `findPathUpwardsToLowestCommonAncestor(vertex, pruneFactor, giveUpAtBranch = true)`
-    fn find_path_upwards_to_lowest_common_ancestor(&self, vertex: VId, prune_factor: i32) -> Option<Vec<VId>> {
+    /// `findPathUpwardsToLowestCommonAncestor(vertex, pruneFactor, giveUpAtBranch)`
+    fn find_path_upwards_to_lowest_common_ancestor(&self, vertex: VId, prune_factor: i32, give_up_at_branch: bool) -> Option<Vec<VId>> {
         let g = &self.g;
-        self.find_path(vertex, prune_factor,
-            |v| g.in_degree(v) != 1 || g.out_degree(v) >= 2,
-            |v| g.out_degree(v) > 1,
-            |v| g.incoming_edge_of(v).expect("no incoming edge"),
-            |e| g.source(e))
+        if give_up_at_branch {
+            self.find_path(vertex, prune_factor,
+                |v| g.in_degree(v) != 1 || g.out_degree(v) >= 2,
+                |v| g.out_degree(v) > 1,
+                |v| g.incoming_edge_of(v).expect("no incoming edge"),
+                |e| g.source(e))
+        } else {
+            self.find_path(vertex, prune_factor,
+                |v| self.has_incident_ref_edge(v) || g.in_degree(v) == 0,
+                |v| g.out_degree(v) > 1 && self.has_incident_ref_edge(v),
+                |v| self.get_heaviest_incoming_edge(v),
+                |e| g.source(e))
+        }
     }
 
-    /// `findPathDownwardsToHighestCommonDescendantOfReference(vertex, pruneFactor, giveUpAtBranch = true)`
-    fn find_path_downwards_to_highest_common_descendant_of_reference(&self, vertex: VId, prune_factor: i32) -> Option<Vec<VId>> {
+    /// `hasIncidentRefEdge(v)`: an INCOMING reference edge
+    fn has_incident_ref_edge(&self, v: VId) -> bool { self.g.in_edges(v).iter().any(|&e| self.g.is_ref(e)) }
+
+    /// `findPathDownwardsToHighestCommonDescendantOfReference(vertex, pruneFactor, giveUpAtBranch)`
+    fn find_path_downwards_to_highest_common_descendant_of_reference(&self, vertex: VId, prune_factor: i32, give_up_at_branch: bool) -> Option<Vec<VId>> {
         let g = &self.g;
-        self.find_path(vertex, prune_factor,
-            |v| g.is_reference_node(v) || g.out_degree(v) != 1,
-            |v| g.is_reference_node(v),
-            |v| g.outgoing_edge_of(v).expect("no outgoing edge"),
-            |e| g.target(e))
+        if give_up_at_branch {
+            self.find_path(vertex, prune_factor,
+                |v| g.is_reference_node(v) || g.out_degree(v) != 1,
+                |v| g.is_reference_node(v),
+                |v| g.outgoing_edge_of(v).expect("no outgoing edge"),
+                |e| g.target(e))
+        } else {
+            self.find_path(vertex, prune_factor,
+                |v| g.is_reference_node(v) || g.out_degree(v) == 0,
+                |v| g.is_reference_node(v),
+                |v| self.get_heaviest_outgoing_edge(v),
+                |e| g.target(e))
+        }
     }
 
     /// `findPath(vertex, pruneFactor, done, returnPath, nextEdge, nextNode)`; the result lists the terminal vertex
     /// first and `vertex` last.
-    fn find_path(&self, vertex: VId, _prune_factor: i32, done: impl Fn(VId) -> bool, return_path: impl Fn(VId) -> bool, next_edge: impl Fn(VId) -> EId, next_node: impl Fn(EId) -> VId) -> Option<Vec<VId>> {
-        // built in reverse (Java uses addFirst)
+    fn find_path(&self, vertex: VId, prune_factor: i32, done: impl Fn(VId) -> bool, return_path: impl Fn(VId) -> bool, next_edge: impl Fn(VId) -> EId, next_node: impl Fn(EId) -> VId) -> Option<Vec<VId>> {
+        // built in reverse (Java uses addFirst); `seen` is path + visitedNodes
         let mut path_rev: Vec<VId> = Vec::new();
-        let mut on_path = HashSet::<VId, KmerBuildHasher>::default();
+        let mut seen = HashSet::<VId, KmerBuildHasher>::default();
         let mut v = vertex;
         while !done(v) {
             let edge = next_edge(v);
-            // if it has too low a weight, don't use it (or previous vertexes) for the path:
-            // edge.getPruningMultiplicity() < pruneFactor is never true with pruneFactor == 0
-            path_rev.push(v);
-            on_path.insert(v);
+            // if it has too low a weight, don't use it (or previous vertexes) for the path
+            // (edge.getPruningMultiplicity() < pruneFactor is never true with pruneFactor == 0)
+            if prune_factor > 0 && self.pruning_multiplicity(edge) < prune_factor {
+                // (the previously visited nodes stay in `seen`, like Java's visitedNodes)
+                path_rev.clear();
+            } else {
+                path_rev.push(v);
+                seen.insert(v);
+            }
             v = next_node(edge);
             // Check that we aren't stuck in a loop
-            if on_path.contains(&v) { return None; }
+            if seen.contains(&v) { return None; }
         }
         path_rev.push(v);
         if return_path(v) { path_rev.reverse(); Some(path_rev) } else { None }

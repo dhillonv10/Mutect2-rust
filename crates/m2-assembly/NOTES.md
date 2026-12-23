@@ -222,3 +222,27 @@ kmer lookups through an open-addressing table keyed by slices of the arena with 
 (no `Kmer` objects), non-unique kmer detection with a reusable generation-stamped table, inline adjacency lists of
 up to 4 edges, a per-thread workspace for the aligner. A possible further gain is clipping reads in place in
 `finalize_region` (needs `m2-core` support).
+
+## Force-calling, mitochondria and pruning options (feat/forcecall)
+
+* `assemble_and_trim_given(.., given_alleles: &[Event])` is `assemble_and_trim_with` plus the given-alleles steps
+  of `Mutect2Engine.callRegion`: the given events join `allVariationEvents` before the trimmer runs, and after
+  `trimTo` `given::add_given_alleles` (`AssemblyResultSet.addGivenAlleles`) inserts every given event that the
+  assembly did not find into the reference haplotype and the best-scoring haplotypes
+  (`NUM_HAPLOTYPES_TO_INJECT_FORCE_CALLING_ALLELES_INTO = 5`, order `isReference` then score, reversed), skipping
+  base haplotypes that already have an overlapping event. `variationPresent` is then recomputed from the trimmed
+  and injected haplotypes (`regenerateVariationEvents`).
+  A region without reads still returns `NoCall::Empty`: `originalAssemblyRegion.size()` is the number of reads, so
+  GATK makes no calls there even when the region is only active because of `--alleles`.
+* `--recover-all-dangling-branches` (`AssemblyParams::recover_all_dangling_branches`, on in mitochondria mode):
+  the `giveUpAtBranch == false` variants of `findPathUpwardsToLowestCommonAncestor` /
+  `findPathDownwardsToHighestCommonDescendantOfReference` (follow the heaviest edge through forks) and the
+  "recovering dangling ends created cycles" rejection of the kmer size.
+* `--disable-adaptive-pruning` / `--min-pruning` / `--num-pruning-samples`: `LowWeightChainPruner` and the
+  per-sample "pruning multiplicity" of `MultiSampleEdge` (`rt_graph::PruningMultiplicities`: a capacity-N queue
+  per edge, flushed after each sample's sequences, the reference being its own sample). `findPath` drops the path
+  collected so far at an edge whose pruning multiplicity is below `pruneFactor`. None of this is tracked on the
+  default (adaptive) path, where `pruneFactor` is 0.
+* `--dont-use-soft-clipped-bases`: `prep::finalize_region_with(.., dont_use_soft_clipped_bases)`.
+* `--min-base-quality-score` sets both `min_base_quality_score` (tail clipping uses `mbq - 1`) and
+  `min_base_quality_to_use_in_assembly`, like `createReadThreadingAssembler`.

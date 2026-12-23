@@ -14,6 +14,8 @@ struct Site {
     start: i64,
     end: i64,
     variant: GermlineVariant,
+    /// htsjdk `VariantContext.isFiltered()`: FILTER is neither `.` nor `PASS`
+    filtered: bool,
 }
 
 /// All records of a VCF, grouped by contig and sorted by start.
@@ -49,7 +51,10 @@ impl VcfSites {
             let (Some(chrom), Some(pos), Some(_id), Some(r), Some(alt)) = (f.next(), f.next(), f.next(), f.next(), f.next()) else {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, format!("malformed VCF line: {line}")));
             };
-            let info = f.nth(2).unwrap_or("");
+            let _qual = f.next();
+            let filter = f.next().unwrap_or(".");
+            let filtered = !(filter == "." || filter == "PASS" || filter.is_empty());
+            let info = f.next().unwrap_or("");
             if tid_cache.0 != chrom {
                 tid_cache = (chrom.to_string(), seq_dict.tid(chrom));
             }
@@ -61,7 +66,7 @@ impl VcfSites {
             let end = info.split(';').find_map(|x| x.strip_prefix("END=")).and_then(|x| x.parse::<i64>().ok()).unwrap_or(start + ref_allele.len() as i64 - 1);
             let span = sites.max_span.entry(tid).or_insert(1);
             *span = (*span).max(end - start + 1);
-            sites.by_tid.entry(tid).or_default().push(Site { start, end, variant: GermlineVariant { ref_allele, alt_alleles, af: parse_af(info) } });
+            sites.by_tid.entry(tid).or_default().push(Site { start, end, variant: GermlineVariant { ref_allele, alt_alleles, af: parse_af(info) }, filtered });
         }
         for v in sites.by_tid.values_mut() {
             v.sort_by_key(|s| s.start);
@@ -101,6 +106,43 @@ impl VcfSites {
     }
 }
 
+/// A record of a [`VcfSites`] as the force-calling code (`--alleles`) sees it.
+#[derive(Clone, Copy, Debug)]
+pub struct SiteRecord<'a> {
+    pub start: i64,
+    pub end: i64,
+    pub ref_allele: &'a [u8],
+    pub alt_alleles: &'a [Vec<u8>],
+    pub filtered: bool,
+}
+
+impl VcfSites {
+    /// Records overlapping `[start, end]` on `tid` (`FeatureContext.getValues(input, interval)`): ascending start,
+    /// file order among equal starts.
+    pub fn records_overlapping(&self, tid: i32, start: i64, end: i64) -> impl Iterator<Item = SiteRecord<'_>> {
+        let v: &[Site] = self.by_tid.get(&tid).map_or(&[], |v| v.as_slice());
+        let span = self.max_span.get(&tid).copied().unwrap_or(1);
+        let lo = v.partition_point(|s| s.start < start - span + 1);
+        let hi = v.partition_point(|s| s.start <= end);
+        v[lo..hi].iter().filter(move |s| s.end >= start).map(|s| SiteRecord { start: s.start, end: s.end, ref_allele: &s.variant.ref_allele, alt_alleles: &s.variant.alt_alleles, filtered: s.filtered })
+    }
+
+    /// The smallest locus `>= pos` on `tid` covered by a record accepted by `accept`.
+    pub fn next_covered_locus(&self, tid: i32, pos: i64, accept: impl Fn(&SiteRecord) -> bool) -> Option<i64> {
+        let v: &[Site] = self.by_tid.get(&tid)?;
+        let span = self.max_span.get(&tid).copied().unwrap_or(1);
+        let lo = v.partition_point(|s| s.start < pos - span + 1);
+        for s in &v[lo..] {
+            if s.end < pos { continue; }
+            let rec = SiteRecord { start: s.start, end: s.end, ref_allele: &s.variant.ref_allele, alt_alleles: &s.variant.alt_alleles, filtered: s.filtered };
+            if !accept(&rec) { continue; }
+            // sorted by start: records starting at or before `pos` cover `pos` itself, the first later one is the minimum
+            return Some(s.start.max(pos));
+        }
+        None
+    }
+}
+
 impl GermlineResource for VcfSites {
     fn variants_starting_at(&self, tid: i32, pos: i64) -> Vec<GermlineVariant> {
         self.starting_at(tid, pos).iter().map(|s| s.variant.clone()).collect()
@@ -117,10 +159,22 @@ impl PanelOfNormals for VcfSites {
 pub struct ActiveRegionResources {
     pub germline_resource: Option<Arc<VcfSites>>,
     pub panel_of_normals: Option<Arc<VcfSites>>,
+    /// `--alleles` (force-calling): loci overlapped by one of its records are always active
+    pub given_alleles: Option<Arc<VcfSites>>,
+    /// `--force-call-filtered-alleles`: filtered records of the alleles VCF count as well
+    pub force_call_filtered: bool,
 }
 
 impl LocusResources for ActiveRegionResources {
     fn try_clone(&self) -> Option<Box<dyn LocusResources>> { Some(Box::new(self.clone())) }
+    fn is_forced_active(&mut self, tid: i32, pos: i64) -> bool {
+        let fcf = self.force_call_filtered;
+        self.given_alleles.as_ref().is_some_and(|g| g.overlapping(tid, pos).any(|s| fcf || !s.filtered))
+    }
+    fn next_forced_active(&mut self, tid: i32, pos: i64) -> Option<i64> {
+        let fcf = self.force_call_filtered;
+        self.given_alleles.as_ref().and_then(|g| g.next_covered_locus(tid, pos, |r| fcf || !r.filtered))
+    }
     fn germline_alleles(&mut self, tid: i32, pos: i64) -> Vec<GermlineAllele> {
         let Some(g) = &self.germline_resource else { return Vec::new() };
         let mut out = Vec::new();

@@ -5,6 +5,7 @@
 pub mod assembler;
 pub mod cigar_calc;
 pub mod dump;
+pub mod given;
 pub mod graph;
 pub mod javamath;
 pub mod kbest;
@@ -124,17 +125,28 @@ pub fn assemble_and_trim(region: RegionInput, reference: &[u8], contig_len: i64,
 /// [`assemble_and_trim`] with a reusable per-thread workspace, an observer, and the reason for a no-call.
 pub fn assemble_and_trim_with(region: RegionInput, reference: &[u8], contig_len: i64, params: &AssemblyParams, ws: &mut AssemblyWorkspace,
                               observer: &mut dyn AssemblyObserver) -> Result<AssembledRegion, NoCall> {
+    assemble_and_trim_given(region, reference, contig_len, params, ws, observer, &[])
+}
+
+/// [`assemble_and_trim_with`] with force-calling alleles (`--alleles`): `given_alleles` are the `givenAlleles` of
+/// `Mutect2Engine.callRegion` (events of the alleles-VCF records overlapping the region's padded span). They are
+/// added to the variation events before trimming and injected into the trimmed haplotypes
+/// (`AssemblyResultSet.addGivenAlleles`). With an empty slice this is exactly [`assemble_and_trim_with`].
+pub fn assemble_and_trim_given(region: RegionInput, reference: &[u8], contig_len: i64, params: &AssemblyParams, ws: &mut AssemblyWorkspace,
+                               observer: &mut dyn AssemblyObserver, given_alleles: &[Event]) -> Result<AssembledRegion, NoCall> {
     let RegionInput { loc, padded_loc, mut reads, sample_count: _ } = region;
     // AssemblyBasedCallerUtils.cleanOverlappingReadPairs(originalAssemblyRegion.getReads(), samplesList, header, false,
     //     OptionalInt.of(MTAC.pcrSnvQual / 2), OptionalInt.of(MTAC.pcrIndelQual / 2))
     prep::clean_overlapping_read_pairs(&mut reads, params.pcr_snv_qual, params.pcr_indel_qual);
     observer.input_reads(&reads);
+    // (Java has no such test: a region without reads assembles to the reference alone and ends as "no variation"
+    // unless there are given alleles to force-call)
     if reads.is_empty() { return Err(NoCall::Empty); }
     prep::remove_unmarked_duplicates(&mut reads);
     observer.deduplicated_reads(&reads);
 
     // ---- AssemblyBasedCallerUtils.assembleReads ----
-    let finalized = prep::finalize_region(&reads, padded_loc, params.min_base_quality_score.saturating_sub(1));
+    let finalized = prep::finalize_region_with(&reads, padded_loc, params.min_base_quality_score.saturating_sub(1), params.dont_use_soft_clipped_bases);
     drop(reads);
     let padded_reference_loc = get_padded_reference_loc(padded_loc, params::REFERENCE_PADDING_FOR_ASSEMBLY, contig_len);
     let full_reference_with_padding = reference[(padded_reference_loc.start - 1) as usize..padded_reference_loc.end as usize].to_vec();
@@ -148,15 +160,22 @@ pub fn assemble_and_trim_with(region: RegionInput, reference: &[u8], contig_len:
     events.sort_by(haplotype_event_comparator);
     events.dedup_by(|b, a| haplotype_event_comparator(a, b) == std::cmp::Ordering::Equal);
     observer.assembled(&finalized, padded_reference_loc, &untrimmed, &events);
+    // givenAlleles.forEach(allVariationEvents::add)  (TreeSet: an event comparing equal to a present one is not added)
+    for given in given_alleles {
+        if let Err(at) = events.binary_search_by(|e| haplotype_event_comparator(e, given)) { events.insert(at, given.clone()); }
+    }
 
     // ---- trimmer.trim(originalAssemblyRegion, allVariationEvents, referenceContext) ----
     let Some((variant_span, padded_variant_span)) = trimmer::trim(loc, padded_loc, &events, reference, params) else { return Err(NoCall::NoVariationAfterTrimming) };
     // trimmingResult.getVariantRegion() = originalRegion.trim(variantSpan, paddedSpan)
     let (genotyping_span, genotyping_padded_span, mut genotyping_reads) = trimmer::trim_region(loc, padded_loc, &finalized, variant_span, padded_variant_span);
     // ---- untrimmedAssemblyResult.trimTo(variantRegion) ----
-    let haplotypes = trimmer::trim_haplotypes(&untrimmed, genotyping_padded_span);
-    // isVariationPresent(): variationPresent (= any non-reference haplotype in the untrimmed set) && haplotypes.size() > 1
-    let variation_present = untrimmed.iter().any(|h| !h.is_ref) && haplotypes.len() > 1;
+    let mut haplotypes = trimmer::trim_haplotypes(&untrimmed, genotyping_padded_span);
+    // assemblyResult.addGivenAlleles(givenAlleles, MTAC.maxMnpDistance, aligner, MTAC.getHaplotypeToReferenceSWParameters())
+    given::add_given_alleles(&mut haplotypes, given_alleles, &full_reference_with_padding, padded_reference_loc, params, ws);
+    // isVariationPresent(): variationPresent (= any non-reference haplotype in the untrimmed set) && haplotypes.size() > 1;
+    // addGivenAlleles (non-empty list only) recomputes variationPresent from the trimmed + injected haplotypes
+    let variation_present = if given_alleles.is_empty() { untrimmed.iter().any(|h| !h.is_ref) } else { haplotypes.iter().any(|h| !h.is_ref) } && haplotypes.len() > 1;
     if !variation_present { return Err(NoCall::NoVariationInHaplotypes); }
     trimmer::remove_read_stubs(&mut genotyping_reads);
 

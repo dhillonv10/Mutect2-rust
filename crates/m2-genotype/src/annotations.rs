@@ -195,3 +195,20 @@ pub fn annotate_context(rec: &mut VariantRecord, data: &AnnotationData) {
         }
     }
 }
+
+/// `OriginalAlignment.annotate` (INFO `OCM`): the number of informative reads (all samples) whose best allele is the
+/// alt allele with the highest tumor LOD and whose `OA` tag names another contig than the one they are aligned to.
+/// `tumor_lods` are the `TLOD` values of the alt alleles.
+pub fn original_alignment(tumor_lods: &[f64], read_likelihoods: &AlleleLikelihoods<Ev, VAllele>, reads: &[Vec<Read>]) -> i64 {
+    let alt_allele = 1 + m2_math::mathutils::max_element_index(tumor_lods);
+    let mut n = 0;
+    for s in 0..read_likelihoods.number_of_samples() {
+        let evidence = read_likelihoods.sample_evidence(s);
+        for ba in read_likelihoods.best_alleles_breaking_ties_for_sample(s) {
+            if !ba.is_informative() || ba.allele_index != Some(alt_allele) { continue; }
+            let read = &reads[s][evidence[ba.evidence_index].idx as usize];
+            if m2_active::bam_input::original_alignment::has_oa_with_other_contig(&read.name, read.flags) { n += 1; }
+        }
+    }
+    n
+}
