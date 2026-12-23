@@ -25,12 +25,73 @@ pub fn open_text(path: &Path) -> io::Result<Box<dyn BufRead>> {
     }
 }
 
-/// Creates a text output; `.gz`/`.bgz` names are written as a multi-member gzip stream.
+/// Block-gzip (BGZF) writer, so that `.vcf.gz` outputs can be indexed with tabix like GATK's.
+struct BgzfWriter<W: Write> {
+    inner: Option<W>,
+    buf: Vec<u8>,
+}
+
+const BGZF_BLOCK_INPUT: usize = 0xff00;
+
+impl<W: Write> BgzfWriter<W> {
+    fn write_block(inner: &mut W, data: &[u8]) -> io::Result<()> {
+        let mut enc = flate2::write::DeflateEncoder::new(Vec::with_capacity(data.len() / 2 + 64), flate2::Compression::default());
+        enc.write_all(data)?;
+        let compressed = enc.finish()?;
+        let mut crc = flate2::Crc::new();
+        crc.update(data);
+        let bsize = compressed.len() + 25; // total block size - 1
+        if bsize > 0xffff {
+            return Err(io::Error::new(io::ErrorKind::Other, "BGZF block too large"));
+        }
+        inner.write_all(&[0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 6, 0, b'B', b'C', 2, 0])?;
+        inner.write_all(&(bsize as u16).to_le_bytes())?;
+        inner.write_all(&compressed)?;
+        inner.write_all(&crc.sum().to_le_bytes())?;
+        inner.write_all(&(data.len() as u32).to_le_bytes())
+    }
+
+    fn finish(&mut self) -> io::Result<()> {
+        if let Some(mut inner) = self.inner.take() {
+            if !self.buf.is_empty() {
+                Self::write_block(&mut inner, &self.buf)?;
+                self.buf.clear();
+            }
+            Self::write_block(&mut inner, &[])?; // the BGZF end-of-file marker is an empty block
+            inner.flush()?;
+        }
+        Ok(())
+    }
+}
+
+impl<W: Write> Write for BgzfWriter<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        while self.buf.len() >= BGZF_BLOCK_INPUT {
+            let rest = self.buf.split_off(BGZF_BLOCK_INPUT);
+            Self::write_block(self.inner.as_mut().expect("write after finish"), &self.buf)?;
+            self.buf = rest;
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<W: Write> Drop for BgzfWriter<W> {
+    fn drop(&mut self) {
+        let _ = self.finish();
+    }
+}
+
+/// Creates a text output; `.gz`/`.bgz` names are written block-gzipped (BGZF).
 pub fn create_text(path: &Path) -> io::Result<Box<dyn Write>> {
     let f = std::fs::File::create(path).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
     let name = path.to_string_lossy();
     if name.ends_with(".gz") || name.ends_with(".bgz") {
-        Ok(Box::new(io::BufWriter::new(flate2::write::GzEncoder::new(f, flate2::Compression::default()))))
+        Ok(Box::new(BgzfWriter { inner: Some(io::BufWriter::new(f)), buf: Vec::with_capacity(BGZF_BLOCK_INPUT + 4096) }))
     } else {
         Ok(Box::new(io::BufWriter::with_capacity(1 << 16, f)))
     }

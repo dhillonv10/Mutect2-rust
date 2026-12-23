@@ -43,6 +43,7 @@ pub fn dispatch() -> Option<Res<()>> {
     let argv: Vec<String> = std::env::args().skip(2).collect();
     match std::env::args().nth(1).as_deref() {
         Some("FilterMutectCalls") => Some(filter_mutect_calls(&argv)),
+        Some("LearnReadOrientationModel") => Some(learn_read_orientation_model(&argv)),
         _ => None,
     }
 }
@@ -132,6 +133,53 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
             eprintln!("mutect2-rs: warning: {w}");
         }
         eprintln!("[{:8.2}s] FilterMutectCalls: {} records, {} PASS, threshold {:.3} -> {output}", t0.elapsed().as_secs_f64(), summary.records, summary.passing, summary.threshold);
+    }
+    Ok(())
+}
+
+const LEARN_USAGE: &str = "mutect2-rs LearnReadOrientationModel - port of GATK LearnReadOrientationModel\n\n\
+usage: mutect2-rs LearnReadOrientationModel -I f1r2.tar.gz [-I ...] -O artifact-priors.tar.gz [options]\n\n\
+  -I, --input FILE               tar.gz written by Mutect2 --f1r2-tar-gz / CollectF1R2Counts (repeatable)\n\
+  -O, --output FILE              tar.gz of artifact prior tables (for FilterMutectCalls -ob-priors)\n\
+  --convergence-threshold X      (1e-4)\n\
+  --num-em-iterations N          (20)\n\
+  --max-depth N                  (200)\n\
+  --quiet\n";
+
+/// `mutect2-rs LearnReadOrientationModel <args>`
+pub fn learn_read_orientation_model(argv: &[String]) -> Res<()> {
+    let mut p = m2_filter::learn::LearnParams::default();
+    let mut inputs: Vec<PathBuf> = Vec::new();
+    let mut output = None::<String>;
+    let mut quiet = false;
+    let mut it = argv.iter().cloned();
+    while let Some(k) = it.next() {
+        let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
+        match k.as_str() {
+            "-I" | "--input" => inputs.push(PathBuf::from(val()?)),
+            "-O" | "--output" => output = Some(val()?),
+            "--convergence-threshold" => p.convergence_threshold = num(&k, val()?)?,
+            "--num-em-iterations" => p.max_em_iterations = num(&k, val()?)?,
+            "--max-depth" => p.max_depth = num(&k, val()?)?,
+            "--quiet" => quiet = true,
+            "-h" | "--help" => {
+                print!("{LEARN_USAGE}");
+                return Ok(());
+            }
+            o => return Err(format!("unknown argument {o}\n\n{LEARN_USAGE}").into()),
+        }
+    }
+    let output = output.ok_or_else(|| format!("-O is required\n\n{LEARN_USAGE}"))?;
+    if inputs.is_empty() {
+        return Err(format!("-I is required\n\n{LEARN_USAGE}").into());
+    }
+    let t0 = std::time::Instant::now();
+    let log = m2_filter::learn::run_learn_read_orientation_model(&inputs, std::path::Path::new(&output), &p).map_err(|e| e.to_string())?;
+    if !quiet {
+        for l in &log {
+            eprintln!("{l}");
+        }
+        eprintln!("[{:8.2}s] LearnReadOrientationModel -> {output}", t0.elapsed().as_secs_f64());
     }
     Ok(())
 }

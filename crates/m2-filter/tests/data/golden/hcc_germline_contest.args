@@ -1,0 +1,4 @@
+--contamination-estimate
+0.15
+--f-score-beta
+0.3
