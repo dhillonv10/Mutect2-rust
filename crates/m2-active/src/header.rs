@@ -37,6 +37,23 @@ pub struct MergedHeader {
     pub samples: Vec<String>,
     /// per input file: RG id in that file -> index into `read_groups`
     pub(crate) rg_translation: Vec<HashMap<Vec<u8>, u16>>,
+    /// `AS` attribute of each `@SQ` line of the first input (htsjdk keeps the first header's dictionary when all
+    /// inputs have the same one); GATK copies it to `assembly=` of the VCF `##contig` lines. Indexed by tid.
+    pub contig_assemblies: Vec<Option<String>>,
+}
+
+/// `AS` attributes of the `@SQ` lines of a SAM header text, by sequence name.
+fn parse_sq_assemblies(text: &str) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    for line in text.lines() {
+        if !line.starts_with("@SQ") { continue; }
+        let (mut name, mut asm) = (None, None);
+        for f in line.split('\t').skip(1) {
+            if let Some(v) = f.strip_prefix("SN:") { name = Some(v); } else if let Some(v) = f.strip_prefix("AS:") { asm = Some(v); }
+        }
+        if let (Some(n), Some(a)) = (name, asm) { m.insert(n.to_string(), a.to_string()); }
+    }
+    m
 }
 
 struct RawRg { id: String, attrs: Vec<(String, String)> }
@@ -128,7 +145,9 @@ impl MergedHeader {
             for f in files { rg_translation[f].insert(rg.original_id.as_bytes().to_vec(), i as u16); }
             read_groups.push(rg);
         }
-        Ok(MergedHeader { seq_dict, read_groups, samples, rg_translation })
+        let asm = parse_sq_assemblies(&headers[0].0);
+        let contig_assemblies = seq_dict.names.iter().map(|n| asm.get(n.as_str()).cloned()).collect();
+        Ok(MergedHeader { seq_dict, read_groups, samples, rg_translation, contig_assemblies })
     }
 
     pub fn sample_index(&self, name: &str) -> Option<u16> { self.samples.iter().position(|s| s == name).map(|i| i as u16) }

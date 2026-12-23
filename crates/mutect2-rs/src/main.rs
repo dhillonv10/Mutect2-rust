@@ -195,7 +195,7 @@ fn run() -> Res<()> {
     if results.len() as u64 != seq { return Err("lost region results".into()); }
     results.sort_by_key(|r| r.0);
 
-    let mut w = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, None, &extra_header_lines)?;
+    let mut w = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, Some(&header.contig_assemblies), &extra_header_lines)?;
     let mut n = 0usize;
     for (_, recs) in &results { n += recs.len(); w.write_records(recs.iter())?; }
     w.finish()?;

@@ -205,7 +205,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     // ---- VCF header ----
     let mut extra_header = erc_header_lines(x.erc, &x.lod_bands)?;
     extra_header.extend(extra_header_lines);
-    let vcf = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, None, &extra_header)?;
+    let vcf = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, Some(&header.contig_assemblies), &extra_header)?;
     let mut combiner = if erc { Some(GvcfBlockCombiner::new(x.erc, &x.lod_bands, header.seq_dict.names.clone())?) } else { None };
 
     // ---- worker pool ----
