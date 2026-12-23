@@ -14,3 +14,4 @@ m2-active = { path = "../m2-active" }
 m2-assembly = { path = "../m2-assembly" }
 m2-likelihood = { path = "../m2-likelihood" }
 m2-genotype = { path = "../m2-genotype" }
+m2-filter = { path = "../m2-filter" }

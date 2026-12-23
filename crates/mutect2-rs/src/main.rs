@@ -17,6 +17,8 @@ use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+mod filter_cmd;
+
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 const USAGE: &str = "mutect2-rs - Rust port of GATK Mutect2\n\n\
@@ -50,7 +52,7 @@ struct Args {
 fn parse_args() -> Res<Args> {
     let mut a = Args { reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], output: String::new(), germline: None, pon: None,
         threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm, quiet: false, timing_json: None };
-    let mut it = std::env::args().skip(1);
+    let mut it = std::env::args().skip(if std::env::args().nth(1).as_deref() == Some("Mutect2") { 2 } else { 1 });
     while let Some(k) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
         match k.as_str() {
@@ -106,6 +108,7 @@ fn main() {
 }
 
 fn run() -> Res<()> {
+    if let Some(r) = filter_cmd::dispatch() { return r; }
     let args = parse_args()?;
     let t0 = Instant::now();
     let log = |m: &str| if !args.quiet { eprintln!("[{:8.2}s] {m}", t0.elapsed().as_secs_f64()) };
