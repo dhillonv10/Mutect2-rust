@@ -1,0 +1,16 @@
+[package]
+name = "mutect2-rs"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "mutect2-rs"
+path = "src/main.rs"
+
+[dependencies]
+m2-core = { path = "../m2-core" }
+m2-math = { path = "../m2-math" }
+m2-active = { path = "../m2-active" }
+m2-assembly = { path = "../m2-assembly" }
+m2-likelihood = { path = "../m2-likelihood" }
+m2-genotype = { path = "../m2-genotype" }

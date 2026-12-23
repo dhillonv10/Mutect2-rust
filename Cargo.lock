@@ -369,6 +369,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "mutect2-rs"
+version = "0.1.0"
+dependencies = [
+ "m2-active",
+ "m2-assembly",
+ "m2-core",
+ "m2-genotype",
+ "m2-likelihood",
+ "m2-math",
+]
+
+[[package]]
 name = "newtype_derive"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
