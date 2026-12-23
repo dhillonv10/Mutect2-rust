@@ -150,3 +150,26 @@ fn hard_filter_thresholds() {
 fn tumor_only_false_discovery_rate_microbial() {
     run_fixture("to_1_fdr_microbial");
 }
+
+#[test]
+fn orientation_priors_contamination_table_and_segmentation() {
+    run_fixture("hcc_ori_contam");
+}
+
+#[test]
+fn mitochondria_mode() {
+    run_fixture("mito_wgs");
+}
+
+/// GATK Mutect2 `-ERC GVCF` output: reference blocks and `<NON_REF>` symbolic alleles.
+#[test]
+fn gvcf_with_symbolic_alleles() {
+    run_fixture("gvcf_to1");
+}
+
+/// A real Mutect2 VCF with `PON`, `NCount` and `AS_UNIQ_ALT_READ_COUNT` annotations added by hand (Mutect2
+/// does not emit them by default) so that the panel-of-normals, N-ratio and duplicate filters fire.
+#[test]
+fn panel_of_normals_duplicate_and_n_ratio_filters() {
+    run_fixture("synth_pon_dup_nratio");
+}

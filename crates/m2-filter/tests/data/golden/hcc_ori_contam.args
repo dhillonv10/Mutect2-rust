@@ -1,0 +1,6 @@
+--orientation-bias-artifact-priors
+@D@/hcc_ori_contam.priors.tar.gz
+--contamination-table
+@D@/hcc_ori_contam.contamination.table
+--tumor-segmentation
+@D@/hcc_ori_contam.segments.table
