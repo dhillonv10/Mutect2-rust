@@ -1,0 +1,12 @@
+[package]
+name = "m2-active"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+m2-core = { path = "../m2-core" }
+rust-htslib = { version = "2.0.0", default-features = false }
+
+[[bin]]
+name = "m2_regions"
+path = "src/bin/m2_regions.rs"
