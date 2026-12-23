@@ -20,6 +20,8 @@ use std::time::Instant;
 mod cli;
 mod intervals;
 mod filter_cmd;
+// companion tools (GetPileupSummaries, CalculateContamination, ...)
+mod tools_cmd;
 // [gvcf/bamout] reference-confidence output (-ERC) and --bam-output live in their own module
 mod ext;
 
@@ -118,6 +120,7 @@ impl Given {
 
 fn run() -> Res<()> {
     if let Some(r) = filter_cmd::dispatch() { return r; }
+    if let Some(r) = tools_cmd::dispatch() { return r; }
     let args = cli::parse_args()?;
     let t0 = Instant::now();
     // [gvcf/bamout] reference-confidence mode and --bam-output run their own (streaming) pipeline
