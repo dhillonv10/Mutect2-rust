@@ -60,3 +60,22 @@ parameters and the extra VCF header lines. The default pipeline (`run`, results 
 files written by GATK 4.6.1.0 for the same arguments: force-calling (tumor-normal and tumor-only with
 `--force-call-filtered-alleles`), mitochondria mode on reads with `OA`/`XM` tags (non-zero `OCM`), and four
 combinations of non-default assembly / likelihood / region / genotyping arguments.
+
+## Combined-feature verification (merged binary vs GATK 4.6.1.0)
+
+Records, `.stats`, decoded bamout records + header and F1R2 archive members identical for every run (the only
+header difference is the known `##contig` attributes): `--mitochondria-mode -ERC GVCF` (DREAM tumor 1 20:1-6M 442
+records, NA12878 WGS 20:9999000-10230000 24260, HCC1143 20:31.0-31.4M 7896, OA-tagged reads 4704) and
+`-ERC BP_RESOLUTION` (8503, also `--assembly-region-out`); `--alleles -ERC GVCF` (475; HCC with
+`--force-call-filtered-alleles` 7325); `--alleles --bam-output` (116 records / 3333 BAM records; HCC 501 / 13344);
+`--mitochondria-mode --bam-output` (68 / 2258; WGS 638 / 53879); CRAM 3.0 `--bam-output` (22 / 1563) and CRAM
+`-ERC GVCF` (1643); `--f1r2-tar-gz` with `--alleles` (116) and with `-ERC GVCF` (444); `-XL`, two `--kmer-size`,
+`--tumor-lod-to-emit` with GVCF (369) and with bamout (21 / 1479); six assembly/likelihood flags with GVCF + bamout
+(11793 / 23119); CRAM + mitochondria + `--alleles` + GVCF + bamout + F1R2 + germline resource in one run
+(482 / 2130). Full chains Mutect2 `--f1r2-tar-gz` -> LearnReadOrientationModel -> FilterMutectCalls
+`-ob-priors`: DREAM pair 4 (525 records, 494 PASS) and HCC1143 T/N chr20+21 (249, 27 PASS), priors, filtered VCF
+and filteringStats identical; mitochondria chain (Mutect2 and FilterMutectCalls `--mitochondria-mode`): NA12878
+1453 records, HCC 1745.
+
+Bamout of CRAM input: htslib regenerates the MD/NM tags samtools drops when writing CRAM, htsjdk does not; the
+aux reader therefore runs with `CRAM_OPT_DECODE_MD` off (and gets the reference passed explicitly).

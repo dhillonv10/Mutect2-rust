@@ -67,5 +67,5 @@ Tests: `header.rs` / `records.rs` unit tests (date normalisation, two-input head
   written iff the read is informative. No such read occurred in 407,141 records.
 * `HashMap` bins that treeify (>= 8 colliding haplotypes in one bucket of a table with >= 64 buckets) are not
   modelled; `Iso8601Date` normalisation assumes dates that parse in the JVM default pattern.
-* CRAM inputs (aux re-fetch uses the BAM index) and inputs with identical reads duplicated under one read group
+* CRAM inputs were compared after the merge (see mutect2-rs notes); inputs with identical reads duplicated under one read group
   were not exercised.
