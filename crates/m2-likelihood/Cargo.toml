@@ -1,0 +1,8 @@
+[package]
+name = "m2-likelihood"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+m2-core = { path = "../m2-core" }
+m2-math = { path = "../m2-math" }
