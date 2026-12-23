@@ -30,6 +30,7 @@ usage: mutect2-rs -R ref.fasta -I tumor.bam [-I normal.bam ...] [-normal SAMPLE 
   -pon, --panel-of-normals FILE   panel of normals VCF\n\
   --threads N                     worker threads (default: all cores)\n\
   --pair-hmm-implementation X     FASTEST_AVAILABLE (default; bit-identical to GATK's native kernel) | LOGLESS_CACHING\n\
+  --timing-json FILE              write run statistics (stage timings, region counts) as JSON\n\
   --quiet                         no progress / summary on stderr\n";
 
 struct Args {
@@ -43,11 +44,12 @@ struct Args {
     threads: usize,
     pair_hmm: PairHmmImpl,
     quiet: bool,
+    timing_json: Option<String>,
 }
 
 fn parse_args() -> Res<Args> {
     let mut a = Args { reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], output: String::new(), germline: None, pon: None,
-        threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm, quiet: false };
+        threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm, quiet: false, timing_json: None };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
@@ -68,6 +70,7 @@ fn parse_args() -> Res<Args> {
                 }
             }
             "--quiet" => a.quiet = true,
+            "--timing-json" => a.timing_json = Some(val()?),
             "-h" | "--help" => { print!("{USAGE}"); std::process::exit(0) }
             o => return Err(format!("unknown argument {o}\n\n{USAGE}").into()),
         }
@@ -204,6 +207,11 @@ fn run() -> Res<()> {
     w.finish()?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
 
+    if let Some(p) = &args.timing_json {
+        let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
+        std::fs::write(p, format!("{{\"threads\": {}, \"regions\": {}, \"active_regions\": {}, \"records\": {}, \"callable_sites\": {}, \"reads_processed\": {}, \"traversal_wall_s\": {:.3}, \"total_wall_s\": {:.3}, \"assembly_cpu_s\": {:.3}, \"likelihood_cpu_s\": {:.3}, \"genotyping_cpu_s\": {:.3}}}\n",
+            args.threads, stats.regions, stats.active_regions, n, stats.callable_sites, stats.filter_counts.processed, t_trav, t0.elapsed().as_secs_f64(), s(0), s(1), s(2)))?;
+    }
     if !args.quiet {
         eprint!("{}", stats.filter_counts.summary());
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
