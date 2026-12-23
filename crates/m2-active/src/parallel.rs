@@ -28,7 +28,7 @@
 //!   it is parked and finished by whichever worker publishes the origin.
 
 use crate::activity::{BandPassActivityProfile, ProfileRegion};
-use crate::bam_input::{coordinate_compare_keys, empty_read, fill_light_read, fill_read, SortKey};
+use crate::bam_input::{coordinate_compare_keys, empty_read, fill_light_read, fill_read, overlaps_any, FetchUnit, FileLayout, SortKey};
 use crate::downsampler::{Downsampled, MutectDownsampler};
 use crate::f1r2::F1r2Counts;
 use crate::filters::{first_failing_cheap_filter, first_failing_expensive_filter, FilterCounts};
@@ -284,30 +284,56 @@ fn pack_body(buf: &mut Vec<u8>, r: &Read) {
 /// A unit of work for the reader threads of one file: a few consecutive fetches. `(interval, previous end)`:
 /// records starting at or before `previous end` were already returned by the fetch before (htsjdk returns a
 /// record overlapping several query intervals once).
-struct Segment { tid: i32, fetches: Vec<(Loc, i64)> }
+struct Segment { tid: i32, shard: usize, fetches: Vec<FetchUnit> }
+
+/// a CRAM segment covers at least this many slices (the slice at each segment boundary is decoded twice)
+const CRAM_SLICES_PER_SEGMENT: usize = 4;
 
 /// Cut the padded intervals of all shards into segments of roughly `SEGMENT_BP` loci. Splitting an interval
 /// into consecutive pieces does not change the record sequence: a record is returned by the first piece it
 /// overlaps and skipped (start <= previous end) by the following ones.
-fn plan_segments(shards: &[ShardPlan]) -> (Vec<Segment>, Vec<(usize, usize)>) {
+///
+/// The plan is per file: a CRAM query decodes whole slices, so there the intervals are coalesced
+/// (`FileLayout::fetch_units`) and the cuts are placed on slice starts, several slices apart.
+fn plan_segments(shards: &[ShardPlan], layout: &FileLayout) -> (Vec<Segment>, Vec<(usize, usize)>) {
     let mut segments = Vec::new();
     let mut ranges = Vec::new();
-    for plan in shards {
+    for (shard, plan) in shards.iter().enumerate() {
         let first = segments.len();
-        let mut cur = Segment { tid: plan.tid, fetches: Vec::new() };
+        let mut cur = Segment { tid: plan.tid, shard, fetches: Vec::new() };
         let mut bp = 0i64;
+        let mut slices = 0usize;
         let mut prev_end = 0i64;
-        for iv in &plan.padded {
+        let slice_starts: &[i64] = layout.slice_starts.as_ref().and_then(|v| v.get(plan.tid as usize)).map(|v| v.as_slice()).unwrap_or(&[]);
+        let by_slices = layout.is_cram && !slice_starts.is_empty();
+        let segment_bp = if layout.is_cram && !by_slices { 5 * SEGMENT_BP } else { SEGMENT_BP };
+        for unit in layout.fetch_units(&plan.padded) {
+            let iv = unit.span;
             let mut start = iv.start;
+            if by_slices { slices += 1; }
             while start <= iv.end {
-                let end = iv.end.min(start + (SEGMENT_BP - bp).max(1) - 1);
-                cur.fetches.push((Loc::new(iv.tid, start, end), prev_end));
+                let end = if by_slices {
+                    // the first slice start beyond `start` that completes the quota of this segment
+                    let mut k = slice_starts.partition_point(|&s| s <= start);
+                    let mut end = iv.end;
+                    while k < slice_starts.len() && slice_starts[k] <= iv.end {
+                        slices += 1;
+                        if slices > CRAM_SLICES_PER_SEGMENT && bp + (slice_starts[k] - start) >= segment_bp { end = slice_starts[k] - 1; break; }
+                        k += 1;
+                    }
+                    end
+                } else {
+                    iv.end.min(start + (segment_bp - bp).max(1) - 1)
+                };
+                cur.fetches.push(FetchUnit { span: Loc::new(iv.tid, start, end), prev_end, filter: unit.filter });
                 bp += end - start + 1;
                 prev_end = end;
                 start = end + 1;
-                if bp >= SEGMENT_BP || cur.fetches.len() >= 256 {
-                    segments.push(std::mem::replace(&mut cur, Segment { tid: plan.tid, fetches: Vec::new() }));
+                let full = if by_slices { end < iv.end } else { bp >= segment_bp };
+                if full || cur.fetches.len() >= 256 {
+                    segments.push(std::mem::replace(&mut cur, Segment { tid: plan.tid, shard, fetches: Vec::new() }));
                     bp = 0;
+                    slices = 0;
                 }
             }
         }
@@ -350,8 +376,8 @@ impl SegmentQueue {
 /// Reader thread of one BAM file (there may be several per file): the records of whole segments, each record
 /// converted and run through the read filters and (if it passes) the post-filter transformer. Everything done
 /// here is a pure function of the single record, so it can run ahead of the merge and out of order.
-fn reader_thread(file_index: usize, path: PathBuf, reference_path: PathBuf, header: Arc<MergedHeader>, params: Params, segments: Arc<Vec<Segment>>, queue: Arc<SegmentQueue>,
-                 cache: Arc<ContigCache>, ctl: Arc<Control>) -> Result<()> {
+fn reader_thread(file_index: usize, path: PathBuf, reference_path: PathBuf, header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<ShardPlan>>, segments: Arc<Vec<Segment>>,
+                 queue: Arc<SegmentQueue>, cache: Arc<ContigCache>, ctl: Arc<Control>) -> Result<()> {
     let mut reader = crate::bam_input::open_indexed(&path, Some(&reference_path))?;
     let mut rec = bam::Record::new();
     let mut scratch = empty_read();
@@ -362,13 +388,14 @@ fn reader_thread(file_index: usize, path: PathBuf, reference_path: PathBuf, head
         let mut arena: Vec<u8> = Vec::new();
         let mut protos: Vec<PackedRead> = Vec::new();
         let placeholder: Arc<Vec<u8>> = Arc::new(Vec::new());
-        for &(iv, prev_end) in &seg.fetches {
+        for &FetchUnit { span: iv, prev_end, filter } in &seg.fetches {
             reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("query of {} failed: {}", path.display(), e)))?;
             let mut last_pos = -1i64;
             while let Some(r) = reader.read(&mut rec) {
                 r.map_err(|e| Error::msg(format!("reading {} failed: {}", path.display(), e)))?;
                 crate::bam_input::check_sorted(&path, &rec, &mut last_pos)?;
                 if rec.pos() + 1 <= prev_end { continue; }
+                if filter && !overlaps_any(&shards[seg.shard].padded, &rec) { continue; }
                 let verdict = convert_record(&rec, file_index, &header, &params, &contig, &mut scratch)?;
                 let offset = arena.len();
                 arena.extend_from_slice(scratch.name.as_bytes());
@@ -484,14 +511,18 @@ impl Chunker<'_> {
 
     fn push(&mut self, read: PackedRead) -> Result<()> {
         if self.n_in_chunk >= self.tuning.min_chunk_reads && read.start - self.max_end > 2 * self.margin {
-            // a locus that is active without reads (`--alleles`) in the gap would break the independence of the
-            // two sides: no cut there
-            let (tid, from) = (self.plan.tid, self.max_end + 1);
-            let clear = match self.forced.as_mut() { Some(r) => r.next_forced_active(tid, from).is_none_or(|f| f >= read.start), None => true };
-            if clear {
-                let limit = self.max_end + self.margin;
-                self.close(Some(limit))?;
-            }
+            // Loci that are active without reads (`--alleles`) count like reads: the cut needs a stretch of
+            // `2 M` without any of them. `g`: the last occupied locus before the candidate stretch.
+            let (tid, two_m) = (self.plan.tid, 2 * self.margin);
+            let mut g = self.max_end;
+            let cut = loop {
+                if read.start - g <= two_m { break None; }
+                match self.forced.as_mut().and_then(|r| r.next_forced_active(tid, g + 1)) {
+                    Some(f) if f <= g + two_m => g = f,
+                    _ => break Some(g + self.margin),
+                }
+            };
+            if let Some(limit) = cut { self.close(Some(limit))?; }
         }
         if self.n_in_chunk == 0 { self.first_id = read.id; self.max_end = i64::MIN; }
         self.max_end = self.max_end.max(read.end);
@@ -535,7 +566,7 @@ impl Chunker<'_> {
 }
 
 fn merge_thread(header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<ShardPlan>>, cache: Arc<ContigCache>, queues: Vec<Arc<SegmentQueue>>,
-                segment_ranges: Vec<(usize, usize)>, job_tx: SyncSender<ChunkJob>, ctl: Arc<Control>, tuning: Tuning,
+                segment_ranges: Vec<Vec<(usize, usize)>>, job_tx: SyncSender<ChunkJob>, ctl: Arc<Control>, tuning: Tuning,
                 mut forced: Option<Box<dyn crate::mutect_active::LocusResources>>) -> Result<()> {
     let mut files: Vec<FileHead> = queues.into_iter().map(|queue| FileHead { queue, next_segment: 0, shard_end: 0, batch: Vec::new().into_iter(), head: None }).collect();
     let mut rng = JavaRandom::new(params.random_seed);
@@ -549,8 +580,8 @@ fn merge_thread(header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<Shard
         // MergingSamRecordIterator: a java.util.PriorityQueue of the per-file iterators, added in reader order
         let mut pq = JavaPriorityQueue::new();
         for i in 0..files.len() {
-            files[i].next_segment = segment_ranges[shard_index].0;
-            files[i].shard_end = segment_ranges[shard_index].1;
+            files[i].next_segment = segment_ranges[i][shard_index].0;
+            files[i].shard_end = segment_ranges[i][shard_index].1;
             files[i].advance(&ctl)?;
             if files[i].head.is_some() {
                 let f = &files;
@@ -1066,17 +1097,19 @@ impl ParallelTraversal {
         let cache = Arc::new(ContigCache { reference: Reference::open(&reference_path)?, header: header.clone(), map: Mutex::new(HashMap::new()) });
         let (res_tx, res_rx) = channel::<Result<ChunkOut>>();
         let tuning = Tuning::from_env();
-        let (segments, segment_ranges) = plan_segments(&shards);
-        let segments = Arc::new(segments);
+        let mut segment_ranges = Vec::new();
         let n_workers = evaluators.len();
         let readers_per_file = (n_workers.div_ceil(2)).clamp(1, 4);
         let mut queues = Vec::new();
         for (i, path) in bams.into_iter().enumerate() {
+            let (segments, ranges) = plan_segments(&shards, &FileLayout::of(&path, header.seq_dict.names.len()));
+            let segments = Arc::new(segments);
+            segment_ranges.push(ranges);
             let queue = Arc::new(SegmentQueue { state: Mutex::new(SegmentState { next_to_read: 0, consumed: 0, done: HashMap::new() }), cv: Condvar::new() });
             queues.push(queue.clone());
             for k in 0..readers_per_file {
-                let (h, p, sg, q, c, ct, path, rp) = (header.clone(), params.clone(), segments.clone(), queue.clone(), cache.clone(), ctl.clone(), path.clone(), reference_path.clone());
-                spawn_guarded(&format!("m2-read-{}-{}", i, k), ctl.clone(), res_tx.clone(), move || reader_thread(i, path, rp, h, p, sg, q, c, ct))?;
+                let (h, p, sh, sg, q, c, ct, path, rp) = (header.clone(), params.clone(), shards.clone(), segments.clone(), queue.clone(), cache.clone(), ctl.clone(), path.clone(), reference_path.clone());
+                spawn_guarded(&format!("m2-read-{}-{}", i, k), ctl.clone(), res_tx.clone(), move || reader_thread(i, path, rp, h, p, sh, sg, q, c, ct))?;
             }
         }
         let (job_tx, job_rx) = sync_channel::<ChunkJob>(n_workers * 2);

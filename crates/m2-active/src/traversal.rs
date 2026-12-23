@@ -486,7 +486,8 @@ impl Traversal {
             let len = dict.len(s.tid);
             s.padded = sort_and_merge(s.intervals.iter().map(|l| l.expand_within_contig(params.assembly_region_padding, len)).collect());
         }
-        reference.check_compatible(dict, &shards.iter().map(|s| s.tid).collect::<Vec<_>>())?;
+        // contigs that are only in the reads are an error when (and if) the traversal reaches them
+        reference.check_compatible(dict, &[])?;
         let mut evaluator = MutectActivityEvaluator::new(is_normal.clone(), &params);
         let f1r2 = match &params.f1r2 {
             Some(f) => {

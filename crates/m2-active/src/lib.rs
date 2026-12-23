@@ -12,6 +12,7 @@ pub mod bam_input;
 pub mod downsampler;
 pub mod f1r2;
 pub mod filters;
+pub mod forced;
 pub mod fragments;
 pub mod header;
 pub mod libs;
@@ -26,6 +27,7 @@ pub mod traversal;
 
 pub use f1r2::F1r2Params;
 pub use filters::FilterCounts;
+pub use forced::ForcedSites;
 pub use fragments::clean_overlapping_read_pairs;
 pub use header::{MergedHeader, ReadGroup};
 pub use mutect_active::{GermlineAllele, LocusResources};

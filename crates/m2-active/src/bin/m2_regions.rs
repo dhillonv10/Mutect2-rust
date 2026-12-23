@@ -3,7 +3,7 @@
 //! m2_regions --reference R.fasta -I tumor.bam [-I normal.bam ...] [--normal SAMPLE ...] [-L 20[:a-b] ...]
 //!            --out regions.tsv [--igv out.igv] [--dump-reads reads.txt] [--stats]
 //!            [--max-reads-per-alignment-start N] [--threads N] [--inactive-reads] [--compare-serial]
-//!            [--force-active] [--f1r2-tar-gz out.tar.gz [--f1r2-median-mq N] [--f1r2-min-bq N] [--f1r2-max-depth N]]
+//!            [--force-active] [--alleles sites.vcf [--force-call-filtered-alleles]] [--f1r2-tar-gz out.tar.gz [--f1r2-median-mq N] [--f1r2-min-bq N] [--f1r2-max-depth N]]
 //!
 //! `--threads 1` selects the single-threaded reference traversal (default: all cores). `--inactive-reads` also
 //! attaches / dumps the reads of inactive regions. `--compare-serial` additionally runs the single-threaded
@@ -36,6 +36,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (mut reference, mut bams, mut normals, mut intervals) = (None, Vec::new(), Vec::new(), Vec::new());
     let (mut out, mut igv, mut dump, mut stats, mut compare) = (None, None, None, false, false);
     let mut f1r2_out: Option<String> = None;
+    let (mut alleles, mut force_call_filtered): (Option<String>, bool) = (None, false);
     let mut f1r2 = m2_active::F1r2Params::default();
     let mut params = Params::default();
     let mut i = 0;
@@ -56,6 +57,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--inactive-reads" => params.inactive_region_reads = true,
             "--compare-serial" => compare = true,
             "--force-active" => params.force_active = true,
+            "--alleles" => alleles = Some(val()),
+            "--force-call-filtered-alleles" => force_call_filtered = true,
             "--f1r2-tar-gz" => f1r2_out = Some(val()),
             "--f1r2-median-mq" => f1r2.min_median_map_qual = val().parse()?,
             "--f1r2-min-bq" => f1r2.min_base_quality = val().parse()?,
@@ -75,6 +78,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut trav = Traversal::new(&bams, &reference, &locs, &normals, params.clone())?;
     // the reference run for --compare-serial, advanced in lock-step
     let mut serial = if compare { Some(Traversal::new(&bams, &reference, &locs, &normals, Params { threads: 1, ..params.clone() })?) } else { None };
+    if let Some(p) = &alleles {
+        // the isActive side of force-calling only: loci covered by the given alleles are active
+        let sites = m2_active::ForcedSites::from_vcf(p, &trav.header().seq_dict, force_call_filtered)?;
+        if let Some(s) = serial.as_mut() { s.set_locus_resources(Some(Box::new(sites.clone()))); }
+        trav.set_locus_resources(Some(Box::new(sites)));
+    }
     let names = trav.header().seq_dict.names.clone();
     let mut out = BufWriter::new(std::fs::File::create(out)?);
     let mut igv = match igv { Some(p) => { let mut w = BufWriter::new(std::fs::File::create(p)?); write_igv_header(&mut w)?; Some(w) } None => None };
