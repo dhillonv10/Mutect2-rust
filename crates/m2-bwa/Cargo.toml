@@ -1,0 +1,15 @@
+[package]
+name = "m2-bwa"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+license = "Apache-2.0"
+
+[features]
+default = ["vendored-bwa"]
+# Compiles the vendored BWA-MEM C sources (vendor/bwa, Apache-2.0 / MIT) and the shim. Without it the crate
+# still builds, but opening an index or building an image returns an error.
+vendored-bwa = ["dep:cc"]
+
+[build-dependencies]
+cc = { version = "1", optional = true }

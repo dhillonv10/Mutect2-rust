@@ -399,6 +399,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "m2-bwa"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "m2-core"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,17 @@
+[package]
+name = "m2-realign"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[features]
+default = ["bwa"]
+# in-process BWA-MEM (vendored C sources, see crates/m2-bwa); without it FilterAlignmentArtifacts cannot run
+bwa = ["m2-bwa/vendored-bwa"]
+
+[dependencies]
+m2-core = { path = "../m2-core" }
+m2-active = { path = "../m2-active" }
+m2-assembly = { path = "../m2-assembly", default-features = false }
+m2-filter = { path = "../m2-filter" }
+m2-bwa = { path = "../m2-bwa", default-features = false }
