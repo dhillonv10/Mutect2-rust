@@ -25,7 +25,7 @@ def med(rs, k):
 def name(rs): r = rs[0]; return f'{r["dataset"]}\n{r["mode"]}'
 
 def save(fig, n):
-    fig.savefig(os.path.join(FIG, n + ".svg"), bbox_inches="tight"); fig.savefig(os.path.join(FIG, n + ".png"), bbox_inches="tight", dpi=200); plt.close(fig)
+    fig.savefig(os.path.join(FIG, n + ".svg"), bbox_inches="tight"); fig.savefig(os.path.join(FIG, n + ".png"), bbox_inches="tight", dpi=600); plt.close(fig)
 
 def fmt_s(x): return f"{x:.2f} s" if x < 10 else f"{x:.1f} s"
 
@@ -84,15 +84,20 @@ def main():
     save(fig, "memory")
     # ---- fig 4: thread scaling on the largest datasets (lines, direct-labelled ends) with GATK as a reference rule
     big = sorted(S, key=lambda s: -s["gatk_wall"])[:3]
-    fig, axs = plt.subplots(1, len(big), figsize=(3.4 * len(big), 3.4), squeeze=False)
+    fig, axs = plt.subplots(1, len(big), figsize=(3.6 * len(big), 3.5), squeeze=False)
     for ax, s in zip(axs[0], big):
         d = g[s["label"]]; ths = sorted(int(t) for (tool, t) in d if tool == "rust"); w = [med(d[("rust", str(t))], "wall_s") for t in ths]
-        ax.axhline(s["gatk_wall"], color=BLUE, lw=2); ax.text(ths[-1], s["gatk_wall"] * 1.04, f"GATK  {fmt_s(s['gatk_wall'])}", color=INK, ha="right", va="bottom", fontsize=8.5)
-        ax.plot(ths, w, color=ORANGE, lw=2, marker="D", ms=7, mec="white", mew=1.5)
-        for t, v in zip(ths, w): ax.text(t, v * 1.12, fmt_s(v), ha="center", va="bottom", fontsize=8.5, color=INK)
-        ax.text(ths[-1], w[-1] * 0.82, "mutect2-rs", color=INK, fontsize=8.5, va="top", ha="right")
-        ax.set_yscale("log"); ax.set_xticks(ths); ax.set_xlabel("mutect2-rs worker threads"); ax.set_title(s["name"].replace("\n", ", "), fontsize=9, color=INK, loc="left"); ax.yaxis.grid(True, color=GRID); ax.set_axisbelow(True); ax.tick_params(length=0)
-        ax.set_ylim(min(w) / 2.2, s["gatk_wall"] * 2.2)
+        ax.axhline(s["gatk_wall"], color=BLUE, lw=2, label=GATK); ax.annotate(fmt_s(s["gatk_wall"]), (ths[-1], s["gatk_wall"]), xytext=(0, 6), textcoords="offset points", color=INK, ha="right", va="bottom", fontsize=8.5)
+        ax.plot(ths, w, color=ORANGE, lw=2, marker="D", ms=7, mec="white", mew=1.5, label=RUST)
+        for k, (t, v) in enumerate(zip(ths, w)):
+            last = k == len(ths) - 1   # the line falls to the right: label above-right of a point, the last one below it
+            ax.annotate(fmt_s(v), (t, v), xytext=(0, -10) if last else (9, 7), textcoords="offset points", ha="center" if last else "left", va="top" if last else "bottom", fontsize=8.5, color=INK)
+        ax.set_yscale("log"); ax.set_xticks(ths); ax.set_xlim(ths[0] - 0.35, ths[-1] + 0.45); ax.set_xlabel("mutect2-rs worker threads")
+        ax.set_title(s["name"].replace(" + ", "\n+ ") if s["name"].count("\n") == 1 and " + " in s["name"] else s["name"] + "\n", fontsize=9, color=INK, loc="left")
+        ax.yaxis.grid(True, color=GRID); ax.set_axisbelow(True); ax.tick_params(length=0, which="both")
+        ax.set_ylim(min(w) / 2.6, s["gatk_wall"] * 2.2)
+    axs[0][1].legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.22), ncol=2)
+    fig.subplots_adjust(wspace=0.32)
     axs[0][0].set_ylabel("wall-clock time, s (log scale)")
     save(fig, "scaling")
     # ---- fig 5: where mutect2-rs spends CPU (stacked share per stage, 1 thread)
