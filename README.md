@@ -129,7 +129,7 @@ python3 benchmarks/make_figures.py
 - **Not ported:** `FilterMutectCalls` and the other filtering tools (use GATK's), GVCF/reference-confidence mode, mitochondria mode, force-calling (`--alleles`), `--bam-output`, F1R2 collection for the orientation-bias model, flow-based and DRAGEN modes, the linked de Bruijn graph, pileup detection, allele filtering, Mutect3 dataset output, CRAM input.
 - **Validation breadth:** only human b37 chr20/21 data from five sample sets was compared with GATK. Other genomes, contigs, read technologies and non-default GATK arguments are untested end to end.
 - **Hardware:** bit-identity with GATK's default native PairHMM was established on an AVX-512 machine. The kernel variant that models GATK on AVX2-only CPUs could not be checked against real GATK output; `--pair-hmm-implementation LOGLESS_CACHING` reproduces GATK's Java kernel (to 1 ulp).
-- **Downsampling path:** none of the test BAMs is deep enough to trigger the default 50-reads-per-start downsampler; it was verified against GATK only by forcing a lower threshold at the traversal stage.
+- **Downsampling path:** the DREAM BAMs never trigger the default 50-reads-per-start downsampler; that code path was verified against GATK by forcing a lower threshold at the traversal stage, not through a default end-to-end run known to exercise it.
 - **Resources are loaded fully into memory**, so a whole-genome gnomAD file needs a subset or more RAM.
 - **Smith-Waterman:** the Rust kernel is about 6x faster than GATK's Java aligner but 25-35% slower than GATK's native AVX-512 aligner in isolation.
 - **Benchmarks** are from one 4-core VM; absolute numbers will differ elsewhere.
