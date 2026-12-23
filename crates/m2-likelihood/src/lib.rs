@@ -3,7 +3,9 @@
 //! See `NOTES.md`.
 
 pub mod allele_likelihoods;
+pub mod dragstr;
 pub mod engine;
+pub mod flow;
 pub mod fragment;
 pub mod java_hash;
 pub mod kernel;
