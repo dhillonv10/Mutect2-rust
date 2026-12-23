@@ -2,7 +2,11 @@
 //!
 //! m2_regions --reference R.fasta -I tumor.bam [-I normal.bam ...] [--normal SAMPLE ...] [-L 20[:a-b] ...]
 //!            --out regions.tsv [--igv out.igv] [--dump-reads reads.txt] [--stats]
-//!            [--max-reads-per-alignment-start N]
+//!            [--max-reads-per-alignment-start N] [--threads N] [--inactive-reads] [--compare-serial]
+//!
+//! `--threads 1` selects the single-threaded reference traversal (default: all cores). `--inactive-reads` also
+//! attaches / dumps the reads of inactive regions. `--compare-serial` additionally runs the single-threaded
+//! traversal and fails unless both modes yield exactly the same regions, reads and statistics.
 
 use m2_active::{cigar_to_string, write_igv_header, write_igv_region, Params, Traversal};
 use std::io::{BufWriter, Write};
@@ -10,6 +14,14 @@ use std::io::{BufWriter, Write};
 fn usage() -> ! {
     eprintln!("usage: m2_regions --reference R.fasta -I tumor.bam [-I normal.bam ...] [--normal SAMPLE ...] [-L contig[:a-b] ...] --out regions.tsv [--igv out.igv] [--dump-reads reads.txt] [--max-reads-per-alignment-start N] [--stats]");
     std::process::exit(2)
+}
+
+/// field-by-field equality of two regions (including read ids and qualities)
+fn same_region(a: &m2_active::AssemblyRegion, b: &m2_active::AssemblyRegion) -> bool {
+    a.loc == b.loc && a.padded_loc == b.padded_loc && a.is_active == b.is_active && a.reads.len() == b.reads.len()
+        && a.reads.iter().zip(&b.reads).all(|(x, y)| x.id == y.id && x.name == y.name && x.flags == y.flags && x.tid == y.tid && x.start == y.start && x.mapq == y.mapq
+            && x.cigar == y.cigar && x.bases == y.bases && x.quals == y.quals && x.mate_tid == y.mate_tid && x.mate_start == y.mate_start && x.tlen == y.tlen
+            && x.sample == y.sample && x.read_group == y.read_group && x.base_ins_quals == y.base_ins_quals && x.base_del_quals == y.base_del_quals)
 }
 
 fn phred33(q: &[u8]) -> String { q.iter().map(|&b| (b.min(93) + 33) as char).collect() }
@@ -21,7 +33,7 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut reference, mut bams, mut normals, mut intervals) = (None, Vec::new(), Vec::new(), Vec::new());
-    let (mut out, mut igv, mut dump, mut stats) = (None, None, None, false);
+    let (mut out, mut igv, mut dump, mut stats, mut compare) = (None, None, None, false, false);
     let mut params = Params::default();
     let mut i = 0;
     while i < args.len() {
@@ -37,6 +49,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--dump-reads" => dump = Some(val()),
             "--max-reads-per-alignment-start" => params.max_reads_per_alignment_start = val().parse()?,
             "--stats" => stats = true,
+            "--threads" => params.threads = val().parse()?,
+            "--inactive-reads" => params.inactive_region_reads = true,
+            "--compare-serial" => compare = true,
             _ => usage(),
         }
         i += 1;
@@ -48,7 +63,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let probe = Traversal::new(&bams, &reference, &[], &normals, params.clone())?;
     let locs = intervals.iter().map(|s| probe.header().parse_interval(s)).collect::<Result<Vec<_>, _>>()?;
     drop(probe);
-    let mut trav = Traversal::new(&bams, &reference, &locs, &normals, params)?;
+    let mut trav = Traversal::new(&bams, &reference, &locs, &normals, params.clone())?;
+    // the reference run for --compare-serial, advanced in lock-step
+    let mut serial = if compare { Some(Traversal::new(&bams, &reference, &locs, &normals, Params { threads: 1, ..params.clone() })?) } else { None };
     let names = trav.header().seq_dict.names.clone();
     let mut out = BufWriter::new(std::fs::File::create(out)?);
     let mut igv = match igv { Some(p) => { let mut w = BufWriter::new(std::fs::File::create(p)?); write_igv_header(&mut w)?; Some(w) } None => None };
@@ -56,6 +73,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (mut n_reads, mut max_live) = (0usize, 0usize);
     while let Some(region) = trav.next() {
         let region = region?;
+        if let Some(s) = serial.as_mut() {
+            let expected = s.next().ok_or("--compare-serial: the single-threaded traversal yields fewer regions")??;
+            if !same_region(&expected, &region) {
+                return Err(format!("--compare-serial: region mismatch: serial {} active={} reads={} / parallel {} active={} reads={}",
+                                   expected.loc, expected.is_active, expected.reads.len(), region.loc, region.is_active, region.reads.len()).into());
+            }
+        }
         let contig = &names[region.loc.tid as usize];
         writeln!(out, "{}\t{}\t{}\t{}\t{}", contig, region.loc.start, region.loc.end, if region.is_active { 1 } else { 0 }, region.reads.len())?;
         if let Some(w) = igv.as_mut() { write_igv_region(w, contig, &region.loc, region.is_active)?; }
@@ -73,6 +97,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(w) = igv.as_mut() { w.flush()?; }
     if let Some(w) = dump.as_mut() { w.flush()?; }
     let st = trav.stats();
+    if let Some(s) = serial.as_mut() {
+        if s.next().is_some() { return Err("--compare-serial: the single-threaded traversal yields more regions".into()); }
+        let e = s.stats();
+        if e.callable_sites != st.callable_sites || e.filter_counts.summary() != st.filter_counts.summary() || e.reads_downsampled != st.reads_downsampled
+            || e.regions != st.regions || e.active_regions != st.active_regions {
+            return Err(format!("--compare-serial: statistics differ: serial {:?} / parallel {:?}", e, st).into());
+        }
+        eprintln!("--compare-serial: identical ({} regions, {} active, {} region-reads, callable {})", st.regions, st.active_regions, n_reads, st.callable_sites);
+    }
+    if let Some((chunks, exact, stream)) = trav.parallel_chunk_counts() {
+        eprintln!("parallel mode: {} chunks ({} re-run with the serial engine, {} streamed)", chunks + stream, exact, stream);
+    } else {
+        eprintln!("single-threaded mode");
+    }
     eprintln!("samples (canonical order): {:?}; normal flags {:?}", trav.header().samples, trav.is_normal());
     eprintln!("{} regions ({} active), {} region-reads, callable={}, downsampled={}, max live reads={}, {:.2}s",
               st.regions, st.active_regions, n_reads, st.callable_sites, st.reads_downsampled, max_live, t0.elapsed().as_secs_f64());

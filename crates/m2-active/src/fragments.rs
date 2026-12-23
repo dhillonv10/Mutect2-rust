@@ -10,11 +10,25 @@
 use crate::local_util::*;
 use m2_core::types::*;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// FNV-1a: read names are short and the map lives for one region, SipHash is wasted here.
+#[derive(Default)]
+struct NameHasher(u64);
+impl Hasher for NameHasher {
+    #[inline] fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 { 0xcbf29ce484222325 } else { self.0 };
+        for &b in bytes { h = (h ^ b as u64).wrapping_mul(0x100000001b3); }
+        self.0 = h;
+    }
+    #[inline] fn finish(&self) -> u64 { self.0 }
+}
+type NameMap<'a> = HashMap<&'a str, usize, BuildHasherDefault<NameHasher>>;
 
 /// `FragmentCollection.create(reads).getOverlappingPairs()` for the reads of ONE sample (`reads` are in region
 /// order); returns index pairs (first-seen read, later read).
 fn overlapping_pairs<'a>(reads: impl Iterator<Item = (usize, &'a Read)>) -> Vec<(usize, usize)> {
-    let mut name_map: HashMap<&'a str, usize> = HashMap::new();
+    let mut name_map: NameMap<'a> = NameMap::default();
     let mut out = Vec::new();
     for (i, read) in reads {
         if !read.is_paired() || mate_is_unmapped(read) || get_mate_start(read) == 0 || get_mate_start(read) > read.end() {

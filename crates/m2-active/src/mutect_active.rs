@@ -3,7 +3,7 @@
 //! no forced alleles (`--alleles`), no pileup detection, no f1r2 collection, no mutect3 training mode.
 //! Germline-resource and panel-of-normals lookups are available through the [`LocusResources`] hook.
 
-use crate::libs::{AlignmentContext, PileupElement};
+use crate::libs::{AlignmentContext, LocusIteratorByState, PileupElement};
 use crate::local_util::*;
 use crate::params::Params;
 use crate::store::ReadStore;
@@ -47,6 +47,10 @@ pub trait LocusResources: Send {
     fn germline_alleles(&mut self, tid: i32, pos: i64) -> Vec<GermlineAllele>;
     /// true if any panel-of-normals record overlaps the locus.
     fn in_pon(&mut self, tid: i32, pos: i64) -> bool;
+    /// An independent instance answering the same queries, for use on another thread. The multi-threaded
+    /// traversal needs one per worker; the default (`None`) makes a traversal with resources single-threaded.
+    /// Lookups must not depend on the order in which loci are queried.
+    fn try_clone(&self) -> Option<Box<dyn LocusResources>> { None }
 }
 
 /// `Mutect2Engine.PileupQualBuffer`
@@ -77,7 +81,7 @@ fn indel_qual(indel_length: i32) -> u8 { (INDEL_START_QUAL + (indel_length - 1) 
 #[inline]
 fn current_or_following_indel_length(cigar: &[CigarElement], pe: &PileupElement) -> i32 {
     let ci = pe.cigar_index as usize;
-    let cur = cigar[ci];
+    let cur = pe.current;
     if cur.op == CigarOp::D { return cur.len as i32; }
     if pe.offset_in_cigar != cur.len - 1 { return 0; } // !atEndOfCurrentCigar
     // isBeforeDeletionStart: next ON-GENOME element (M, =, X, D) is a deletion
@@ -96,12 +100,86 @@ fn current_or_following_indel_length(cigar: &[CigarElement], pe: &PileupElement)
 fn is_next_to_useful_soft_clip(read: &Read, pe: &PileupElement, qual: u8) -> bool {
     if qual <= MINIMUM_BASE_QUALITY { return false; }
     let ci = pe.cigar_index as usize;
-    let cur = read.cigar[ci];
+    let cur = pe.current;
     let offset = pe.offset as usize;
     let before_soft_clip = pe.offset_in_cigar == cur.len - 1 && matches!(read.cigar.get(ci + 1), Some(e) if e.op == CigarOp::S);
     if before_soft_clip && read.quals[offset + 1] > MINIMUM_BASE_QUALITY { return true; }
     let after_soft_clip = pe.offset_in_cigar == 0 && ci > 0 && read.cigar[ci - 1].op == CigarOp::S;
     after_soft_clip && read.quals[offset - 1] > MINIMUM_BASE_QUALITY
+}
+
+/// Could lowering the base qualities of `read` from `read.quals` to `quals_after` (what
+/// `cleanOverlappingReadPairs` does: `min(q, pcr_snv_qual / 2)` on some bases) change the result of
+/// [`MutectActivityEvaluator::is_active`] at any locus after `after_locus`?
+///
+/// This mirrors how `accumulate_quals` uses base qualities and must be kept in sync with it:
+/// * the soft-clip test only compares qualities with `MINIMUM_BASE_QUALITY`, which a cap above that value
+///   cannot change;
+/// * otherwise a quality only enters through a base that differs from the reference, and there it is already
+///   capped at `pcr_snv_qual / 2` when the locus lies inside the mate according to `overlaps_mate`.
+/// So the answer is yes only for a changed quality on a non-reference base outside that mate window
+/// (conservative: deletions / bases next to indels, whose quality is not used at all, are not excluded).
+pub(crate) fn lowered_quals_could_change_activity(read: &Read, quals_after: &[u8], after_locus: i64, contig: &[u8], pcr_snv_qual: i32) -> bool {
+    if read.quals == quals_after { return false; }
+    if pcr_snv_qual / 2 <= MINIMUM_BASE_QUALITY as i32 || read.quals.len() != quals_after.len() { return true; }
+    let mate_start = if !read.is_proper_pair() || mate_is_unmapped(read) { i32::MAX as i64 } else { get_mate_start(read) };
+    let (mut pos, mut offset) = (read.start, 0usize);
+    for e in &read.cigar {
+        let len = e.len as usize;
+        match e.op {
+            CigarOp::M | CigarOp::Eq | CigarOp::X => {
+                for k in 0..len {
+                    let (p, i) = (pos + k as i64, offset + k);
+                    if p <= after_locus || i >= quals_after.len() || read.quals[i] == quals_after[i] { continue; }
+                    let ref_base = contig.get((p - 1) as usize).copied().unwrap_or(b'N');
+                    let overlaps_mate = mate_start <= p && p < mate_start + read.bases.len() as i64;
+                    if read.bases[i] != ref_base && !overlaps_mate { return true; }
+                }
+                pos += len as i64;
+                offset += len;
+            }
+            CigarOp::I | CigarOp::S => offset += len,
+            CigarOp::D | CigarOp::N => pos += len as i64,
+            CigarOp::H | CigarOp::P => {}
+        }
+    }
+    false
+}
+
+/// The pileup at one locus as `isActive` sees it.
+pub(crate) trait Pileup {
+    /// number of elements (all samples)
+    fn len(&self) -> usize;
+    /// the elements of the tumor (`want_normal == false`) or of the normal samples, in pileup order
+    fn for_each<F: FnMut(&Read, &PileupElement)>(&self, is_normal: &[bool], want_normal: bool, f: F);
+}
+
+/// A materialised `AlignmentContext`.
+struct ContextPileup<'a> { ctx: &'a AlignmentContext, store: &'a ReadStore }
+impl Pileup for ContextPileup<'_> {
+    fn len(&self) -> usize { self.ctx.elements.len() }
+    #[inline]
+    fn for_each<F: FnMut(&Read, &PileupElement)>(&self, is_normal: &[bool], want_normal: bool, mut f: F) {
+        for pe in &self.ctx.elements {
+            let read = self.store.get(pe.read_id);
+            if is_normal[read.sample as usize] != want_normal { continue; }
+            f(read, pe);
+        }
+    }
+}
+
+/// The read states of the locus iterator at its current locus, looked at in place (no `AlignmentContext`).
+pub(crate) struct StatePileup<'a> { pub libs: &'a LocusIteratorByState, pub store: &'a ReadStore, pub pos: i64, pub size: usize }
+impl Pileup for StatePileup<'_> {
+    fn len(&self) -> usize { self.size }
+    #[inline]
+    fn for_each<F: FnMut(&Read, &PileupElement)>(&self, is_normal: &[bool], want_normal: bool, mut f: F) {
+        // the read states are kept per sample, in canonical sample order
+        for sample in 0..self.libs.n_samples() {
+            if is_normal[sample] != want_normal { continue; }
+            self.libs.for_each_element_of_sample(sample, self.pos, |pe| f(self.store.get(pe.read_id), pe));
+        }
+    }
 }
 
 /// The `AssemblyRegionEvaluator` of Mutect2.
@@ -145,20 +223,19 @@ impl MutectActivityEvaluator {
     }
 
     pub fn set_resources(&mut self, r: Option<Box<dyn LocusResources>>) { self.resources = r; }
+    pub fn has_resources(&self) -> bool { self.resources.is_some() }
+    pub(crate) fn clone_resources(&self) -> Option<Box<dyn LocusResources>> { self.resources.as_ref().and_then(|r| r.try_clone()) }
 
     /// `PileupQualBuffer.accumulateQuals` restricted to the elements of the tumor (`want_normal == false`) or normal
     /// samples (i.e. of `pileup.makeFilteredPileup(...)`). `buf.size` receives the filtered pileup size.
-    fn accumulate_quals(buf: &mut PileupQualBuffer, is_normal: &[bool], want_normal: bool, ctx: &AlignmentContext, store: &ReadStore, ref_base: u8, pcr_error_qual: i32, correction: f64) {
+    fn accumulate_quals<P: Pileup>(buf: &mut PileupQualBuffer, is_normal: &[bool], want_normal: bool, pileup: &P, position: i64, ref_base: u8, pcr_error_qual: i32, correction: f64) {
         buf.clear();
-        let position = ctx.pos;
-        for pe in &ctx.elements {
-            let read = store.get(pe.read_id);
-            if is_normal[read.sample as usize] != want_normal { continue; }
+        pileup.for_each(is_normal, want_normal, |read, pe| {
             buf.size += 1;
             let indel_length = current_or_following_indel_length(&read.cigar, pe);
             if indel_length > 0 {
                 buf.buffers[INDEL].push(indel_qual(indel_length));
-                continue;
+                return;
             }
             // not a deletion from here on
             let offset = pe.offset as usize;
@@ -179,17 +256,23 @@ impl MutectActivityEvaluator {
                     buf.buffers[index as usize].push((q as f64 + correction).min(MAX_QUAL) as i32 as u8);
                 }
             }
-        }
+        });
     }
 
     /// `Mutect2Engine.isActive`: returns the activity probability (0.0 or 1.0) of the locus.
     /// `ref_base` is the (normalised) reference base at the locus.
     pub(crate) fn is_active(&mut self, ctx: &AlignmentContext, store: &ReadStore, ref_base: u8) -> f64 {
-        if ctx.elements.is_empty() { return 0.0; }
-        let pileup_size = ctx.elements.len();
+        self.is_active_pileup(&ContextPileup { ctx, store }, ctx.tid, ctx.pos, ref_base)
+    }
+
+    /// `Mutect2Engine.isActive`: returns the activity probability (0.0 or 1.0) of the locus.
+    /// `ref_base` is the (normalised) reference base at the locus.
+    pub(crate) fn is_active_pileup<P: Pileup>(&mut self, ctx: &P, tid: i32, pos: i64, ref_base: u8) -> f64 {
+        let pileup_size = ctx.len();
+        if pileup_size == 0 { return 0.0; }
         if pileup_size >= self.min_callable_depth { self.callable_sites += 1; }
 
-        Self::accumulate_quals(&mut self.tumor, &self.is_normal, false, ctx, store, ref_base, self.pcr_snv_qual, self.correction);
+        Self::accumulate_quals(&mut self.tumor, &self.is_normal, false, ctx, pos, ref_base, self.pcr_snv_qual, self.correction);
         let best_tumor = self.tumor.likeliest_index();
         let alt_quals = &self.tumor.buffers[best_tumor];
         // shortcut: without any alt evidence the log odds are -log(n + 1) <= 0
@@ -198,7 +281,7 @@ impl MutectActivityEvaluator {
         if tumor_log_odds < self.initial_log_odds {
             return 0.0;
         } else if self.has_normal && !self.genotype_germline_sites {
-            Self::accumulate_quals(&mut self.normal, &self.is_normal, true, ctx, store, ref_base, self.pcr_snv_qual, self.correction);
+            Self::accumulate_quals(&mut self.normal, &self.is_normal, true, ctx, pos, ref_base, self.pcr_snv_qual, self.correction);
             let best_normal = self.normal.likeliest_index();
             if best_normal == best_tumor {
                 let normal_alt_count = self.normal.buffers[best_normal].len();
@@ -209,7 +292,7 @@ impl MutectActivityEvaluator {
             }
         } else if !self.genotype_germline_sites {
             if let Some(res) = self.resources.as_mut() {
-                for g in res.germline_alleles(ctx.tid, ctx.pos) {
+                for g in res.germline_alleles(tid, pos) {
                     if g.af < self.max_population_allele_frequency { continue; }
                     if best_tumor == INDEL && g.alt_len != g.ref_len {
                         return 0.0;
@@ -221,7 +304,7 @@ impl MutectActivityEvaluator {
         }
         if !self.genotype_pon_sites {
             if let Some(res) = self.resources.as_mut() {
-                if res.in_pon(ctx.tid, ctx.pos) { return 0.0; }
+                if res.in_pon(tid, pos) { return 0.0; }
             }
         }
         // (sic) GATK counts active sites below the callable depth here as well

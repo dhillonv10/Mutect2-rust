@@ -19,7 +19,8 @@ use crate::{Error, Result};
 use m2_core::types::*;
 use std::collections::VecDeque;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// An assembly region with the reads GATK attaches to it.
 #[derive(Clone, Debug)]
@@ -52,15 +53,20 @@ pub struct TraversalStats {
 
 struct PendingRegion { loc: Loc, padded: Loc, is_active: bool, read_ids: Vec<u64> }
 
-/// State shared by all shards.
-struct Shared {
-    reader: MergedBamReader,
-    header: MergedHeader,
-    params: Params,
-    counts: FilterCounts,
-    rng: JavaRandom,
-    evaluator: MutectActivityEvaluator,
-    reads_downsampled: u64,
+/// Source of the reads that enter the locus iterator (after read filters, transformer and downsampler),
+/// in stream order.
+pub(crate) trait ReadSource {
+    fn next_read(&mut self) -> Result<Option<Read>>;
+    /// Only meaningful once `next_read` has returned `None`: the last locus the engine may still iterate
+    /// (used by the parallel mode for chunks whose end is only known when their read stream ends).
+    fn end_limit(&self) -> Option<i64> { None }
+}
+
+/// What a [`Shard`] needs besides its own state.
+pub(crate) struct Env<'a> {
+    pub src: &'a mut dyn ReadSource,
+    pub evaluator: &'a mut MutectActivityEvaluator,
+    pub params: &'a Params,
 }
 
 /// `MultiIntervalLocalReadShard.iterator()`: source -> read filter -> post-filter transformer -> downsampler
@@ -68,43 +74,58 @@ struct Shared {
 struct Pipeline { downsampler: MutectDownsampler, cached: VecDeque<Read>, input_done: bool, finished: bool }
 
 impl Pipeline {
-    fn next_filtered(reader: &mut MergedBamReader, header: &MergedHeader, params: &Params, counts: &mut FilterCounts, contig: &[u8]) -> Result<Option<Read>> {
-        while let Some((mut read, extra)) = reader.next_read(header)? {
-            counts.processed += 1;
-            if let Some(f) = first_failing_filter(&read, &extra, header, params) { counts.filtered[f] += 1; continue; }
-            if !params.dont_clip_itr_artifacts { palindrome_artifact_clip(&mut read, contig, params.min_palindrome_size); }
+    fn new(p: &Params) -> Pipeline {
+        Pipeline { downsampler: MutectDownsampler::new(p.max_reads_per_alignment_start, p.max_suspicious_reads_per_alignment_start, p.downsampling_stride), cached: VecDeque::new(), input_done: false, finished: false }
+    }
+}
+
+/// The serial read pipeline (state shared by all shards of the single-threaded mode).
+struct SerialSource {
+    reader: MergedBamReader,
+    header: Arc<MergedHeader>,
+    params: Params,
+    counts: FilterCounts,
+    rng: JavaRandom,
+    pipeline: Pipeline,
+    contig: Arc<Vec<u8>>,
+    reads_downsampled: u64,
+}
+
+impl SerialSource {
+    fn next_filtered(&mut self) -> Result<Option<Read>> {
+        while let Some((mut read, extra)) = self.reader.next_read(&self.header)? {
+            self.counts.processed += 1;
+            if let Some(f) = first_failing_filter(&read, &extra, &self.header, &self.params) { self.counts.filtered[f] += 1; continue; }
+            if !self.params.dont_clip_itr_artifacts { palindrome_artifact_clip(&mut read, &self.contig, self.params.min_palindrome_size); }
             return Ok(Some(read));
         }
         Ok(None)
     }
+}
+
+impl ReadSource for SerialSource {
     /// `PushToPullIterator.next` (lazy instead of one-ahead; the element sequence is identical)
-    fn next(&mut self, reader: &mut MergedBamReader, header: &MergedHeader, params: &Params, counts: &mut FilterCounts, rng: &mut JavaRandom, contig: &[u8]) -> Result<Option<Read>> {
-        if let Some(r) = self.cached.pop_front() { return Ok(Some(r)); }
-        if self.finished { return Ok(None); }
+    fn next_read(&mut self) -> Result<Option<Read>> {
+        if let Some(r) = self.pipeline.cached.pop_front() { return Ok(Some(r)); }
+        if self.pipeline.finished { return Ok(None); }
         // fillCache
-        while !self.input_done && !self.downsampler.has_finalized_items() {
-            match Self::next_filtered(reader, header, params, counts, contig)? {
-                Some(r) => self.downsampler.submit(r, rng),
-                None => self.input_done = true,
+        while !self.pipeline.input_done && !self.pipeline.downsampler.has_finalized_items() {
+            match self.next_filtered()? {
+                Some(r) => self.pipeline.downsampler.submit(r, &mut self.rng),
+                None => self.pipeline.input_done = true,
             }
         }
-        if self.input_done { self.downsampler.signal_end_of_input(rng); }
-        self.cached = self.downsampler.consume_finalized_items().into();
-        if self.cached.is_empty() { self.finished = true; }
-        Ok(self.cached.pop_front())
+        if self.pipeline.input_done { self.pipeline.downsampler.signal_end_of_input(&mut self.rng); }
+        self.pipeline.cached = self.pipeline.downsampler.consume_finalized_items().into();
+        if self.pipeline.cached.is_empty() { self.pipeline.finished = true; }
+        Ok(self.pipeline.cached.pop_front())
     }
 }
 
 /// `PeekableIterator` over the `ReadCachingIterator`: every read handed to the locus iterator is registered in
 /// the store and appended to the read cache of the AssemblyRegionIterator.
 struct Feed<'a> {
-    pipeline: &'a mut Pipeline,
-    reader: &'a mut MergedBamReader,
-    header: &'a MergedHeader,
-    params: &'a Params,
-    counts: &'a mut FilterCounts,
-    rng: &'a mut JavaRandom,
-    contig: &'a [u8],
+    src: &'a mut dyn ReadSource,
     read_cache: &'a mut VecDeque<u64>,
     peeked: &'a mut Option<(u64, i32, i64)>,
 }
@@ -112,7 +133,7 @@ struct Feed<'a> {
 impl ReadFeed for Feed<'_> {
     fn peek(&mut self, store: &mut ReadStore) -> Result<Option<(u64, i32, i64)>> {
         if self.peeked.is_none() {
-            if let Some(mut read) = self.pipeline.next(self.reader, self.header, self.params, self.counts, self.rng, self.contig)? {
+            if let Some(mut read) = self.src.next_read()? {
                 read.id = store.next_id();
                 *self.peeked = Some((read.id, read.tid, read.start));
                 self.read_cache.push_back(read.id);
@@ -124,11 +145,12 @@ impl ReadFeed for Feed<'_> {
     fn advance(&mut self) { *self.peeked = None; }
 }
 
-/// One contig's worth of traversal (`MultiIntervalLocalReadShard` + `AssemblyRegionIterator`).
-struct Shard {
+/// One contig's worth of traversal (`MultiIntervalLocalReadShard` + `AssemblyRegionIterator`) - or, in the
+/// parallel mode, one chunk of a contig (see `parallel.rs`).
+pub(crate) struct Shard {
     tid: i32,
     contig_len: i64,
-    contig_seq: Vec<u8>,
+    contig_seq: Arc<Vec<u8>>,
     intervals: Vec<Loc>,
     // IntervalLocusIterator
     iv_idx: usize,
@@ -138,7 +160,6 @@ struct Shard {
     current_ctx: AlignmentContext,
     libs_done: bool,
     // reads
-    pipeline: Pipeline,
     store: ReadStore,
     read_cache: VecDeque<u64>,
     peeked: Option<(u64, i32, i64)>,
@@ -151,13 +172,51 @@ struct Shard {
 }
 
 impl Shard {
-    fn libs_next(&mut self, sh: &mut Shared) -> Result<Option<AlignmentContext>> {
+    /// A (chunk of a) contig. `intervals`: the loci to iterate (sorted, non-abutting, non-empty list);
+    /// `origin`: if the first interval is the continuation of a longer one, the start of the inactive region
+    /// that is open at its first locus (all loci from there to the first locus have probability zero).
+    pub(crate) fn new(tid: i32, contig_len: i64, contig_seq: Arc<Vec<u8>>, intervals: Vec<Loc>, origin: Option<i64>, first_read_id: u64, n_samples: usize, p: &Params) -> Shard {
+        let mut profile = BandPassActivityProfile::new(p.max_prob_propagation_distance, p.active_prob_threshold, p.max_assembly_region_size, tid, contig_len);
+        if let (Some(o), Some(first)) = (origin, intervals.first()) {
+            if o < first.start { profile.add_zeros(o, first.start - o); }
+        }
+        Shard {
+            tid, contig_len, contig_seq, iv_idx: 0, iv_pos: intervals.first().map(|l| l.start).unwrap_or(0), intervals,
+            current_interval: None, current_ctx: AlignmentContext::default(), libs_done: false,
+            store: ReadStore::new(first_read_id), read_cache: VecDeque::new(), peeked: None,
+            libs: LocusIteratorByState::new(n_samples),
+            profile, pending_regions: VecDeque::new(), ready_region: None, previous_region_reads: Vec::new(),
+        }
+    }
+
+    /// Position the iterators and load the first region (the constructor of `AssemblyRegionIterator`).
+    pub(crate) fn start(&mut self, env: &mut Env) -> Result<()> {
+        self.locus_init(env)?;
+        self.ready_region = self.load_next_assembly_region(env)?;
+        Ok(())
+    }
+
+    pub(crate) fn next_read_id(&self) -> u64 { self.store.next_id() }
+    pub(crate) fn live_reads(&self) -> usize { self.store.live() }
+
+    fn libs_next(&mut self, env: &mut Env) -> Result<Option<AlignmentContext>> {
         if self.libs_done { return Ok(None); }
-        let mut feed = Feed { pipeline: &mut self.pipeline, reader: &mut sh.reader, header: &sh.header, params: &sh.params, counts: &mut sh.counts, rng: &mut sh.rng,
-                              contig: &self.contig_seq, read_cache: &mut self.read_cache, peeked: &mut self.peeked };
+        let mut feed = Feed { src: &mut *env.src, read_cache: &mut self.read_cache, peeked: &mut self.peeked };
         let r = self.libs.next(&mut feed, &mut self.store)?;
-        if r.is_none() { self.libs_done = true; }
+        if r.is_none() {
+            self.libs_done = true;
+            if let Some(limit) = env.src.end_limit() { self.truncate_intervals(limit); }
+        }
         Ok(r)
+    }
+
+    /// Remove all loci beyond `limit` from the traversal intervals (none of them has been visited yet).
+    fn truncate_intervals(&mut self, limit: i64) {
+        self.intervals.retain(|l| l.start <= limit);
+        if let Some(last) = self.intervals.last_mut() { last.end = last.end.min(limit); }
+        if self.iv_idx < self.intervals.len() && self.iv_pos > self.intervals[self.iv_idx].end { self.iv_idx += 1; }
+        if self.iv_idx > self.intervals.len() { self.iv_idx = self.intervals.len(); }
+        if matches!(self.current_interval, Some(c) if c > limit) { self.current_interval = None; }
     }
 
     // ---- IntervalAlignmentContextIterator ----
@@ -174,26 +233,26 @@ impl Shard {
             self.current_interval = None;
         }
     }
-    fn advance_alignment_context(&mut self, sh: &mut Shared) -> Result<()> {
-        self.current_ctx = match self.libs_next(sh)? {
+    fn advance_alignment_context(&mut self, env: &mut Env) -> Result<()> {
+        self.current_ctx = match self.libs_next(env)? {
             Some(c) => c,
             // createEmptyAlignmentContext(currentInterval)
             None => AlignmentContext { tid: self.tid, pos: self.current_interval.unwrap_or(0), elements: Vec::new() },
         };
         Ok(())
     }
-    fn advance_alignment_context_to_current_interval(&mut self, sh: &mut Shared) -> Result<()> {
+    fn advance_alignment_context_to_current_interval(&mut self, env: &mut Env) -> Result<()> {
         let Some(cur) = self.current_interval else { return Ok(()) };
-        while cur > self.current_ctx.pos { self.advance_alignment_context(sh)?; }
+        while cur > self.current_ctx.pos { self.advance_alignment_context(env)?; }
         Ok(())
     }
-    fn locus_init(&mut self, sh: &mut Shared) -> Result<()> {
+    fn locus_init(&mut self, env: &mut Env) -> Result<()> {
         self.advance_interval_locus();
-        self.advance_alignment_context(sh)?;
-        self.advance_alignment_context_to_current_interval(sh)
+        self.advance_alignment_context(env)?;
+        self.advance_alignment_context_to_current_interval(env)
     }
     #[inline] fn locus_has_next(&self) -> bool { self.current_interval.is_some() }
-    fn locus_next(&mut self, sh: &mut Shared) -> Result<AlignmentContext> {
+    fn locus_next(&mut self, env: &mut Env) -> Result<AlignmentContext> {
         let cur = self.current_interval.expect("locus_next without has_next");
         if cur == self.current_ctx.pos {
             let result = std::mem::replace(&mut self.current_ctx, AlignmentContext { tid: self.tid, pos: cur, elements: Vec::new() });
@@ -202,14 +261,14 @@ impl Shard {
             self.advance_interval_locus();
             if self.current_interval.is_some() {
                 // equivalent of advanceAlignmentContextToCurrentInterval(): the old context is now behind
-                self.advance_alignment_context(sh)?;
-                self.advance_alignment_context_to_current_interval(sh)?;
+                self.advance_alignment_context(env)?;
+                self.advance_alignment_context_to_current_interval(env)?;
             }
             Ok(result)
         } else {
             self.advance_interval_locus();
             if let Some(next) = self.current_interval {
-                if next > self.current_ctx.pos { self.advance_alignment_context_to_current_interval(sh)?; }
+                if next > self.current_ctx.pos { self.advance_alignment_context_to_current_interval(env)?; }
             }
             Ok(AlignmentContext { tid: self.tid, pos: cur, elements: Vec::new() })
         }
@@ -252,19 +311,19 @@ impl Shard {
     }
 
     /// `AssemblyRegionIterator.loadNextAssemblyRegion`
-    fn load_next_assembly_region(&mut self, sh: &mut Shared) -> Result<Option<PendingRegion>> {
-        let (min_size, max_size, padding) = (sh.params.min_assembly_region_size, sh.params.max_assembly_region_size, sh.params.assembly_region_padding);
+    fn load_next_assembly_region(&mut self, env: &mut Env) -> Result<Option<PendingRegion>> {
+        let (min_size, max_size, padding) = (env.params.min_assembly_region_size, env.params.max_assembly_region_size, env.params.assembly_region_padding);
         let mut next_region: Option<ProfileRegion> = None;
         while self.locus_has_next() && next_region.is_none() {
             if self.skip_empty_loci(padding) { continue; }
-            let pileup = self.locus_next(sh)?;
+            let pileup = self.locus_next(env)?;
             if !self.profile.is_empty() {
                 let force_conversion = pileup.pos != self.profile.end() + 1;
                 self.profile.pop_ready_assembly_regions(min_size, max_size, force_conversion, &mut self.pending_regions);
             }
             let prob = if pileup.elements.is_empty() { 0.0 } else {
                 let ref_base = self.contig_seq.get((pileup.pos - 1) as usize).copied().unwrap_or(b'N');
-                sh.evaluator.is_active(&pileup, &self.store, ref_base)
+                env.evaluator.is_active(&pileup, &self.store, ref_base)
             };
             self.profile.add(pileup.pos, prob);
             // a pending region becomes ready once the locus iterator is past the end of its padded span
@@ -274,7 +333,7 @@ impl Shard {
         }
         if !self.locus_has_next() {
             // exhaust the locus iterator so that the reads of the final padded region reach the read cache
-            while self.libs_next(sh)?.is_some() {}
+            while self.libs_next(env)?.is_some() {}
             if !self.profile.is_empty() {
                 self.profile.pop_ready_assembly_regions(min_size, max_size, true, &mut self.pending_regions);
             }
@@ -302,14 +361,58 @@ impl Shard {
             if overlaps(r) { region.read_ids.push(id); } else { self.store.release(id, REF_REGION); }
         }
     }
+
+    /// `AssemblyRegionIterator.next()` followed by the part of `Mutect2Engine.callRegion` that has side effects
+    /// on the traversal (`cleanOverlappingReadPairs`).
+    pub(crate) fn next_region(&mut self, env: &mut Env) -> Result<Option<AssemblyRegion>> {
+        let Some(region) = self.ready_region.take() else { return Ok(None) };
+        // AssemblyRegionIterator.next(): previousRegionReads = toReturn.getReads(); readyRegion = loadNextAssemblyRegion()
+        let old_previous = std::mem::replace(&mut self.previous_region_reads, region.read_ids.clone());
+        for id in old_previous {
+            if region.read_ids.binary_search(&id).is_err() { self.store.release(id, REF_REGION); }
+        }
+        self.ready_region = self.load_next_assembly_region(env)?;
+        // Mutect2.apply -> Mutect2Engine.callRegion: cleanOverlappingReadPairs mutates the shared reads in place,
+        // for inactive regions too. It runs after the NEXT region has been loaded and before the one after that.
+        let pairs = pairs_by_sample(region.read_ids.iter().enumerate().map(|(i, &id)| (i, self.store.get(id))));
+        let (half_snv, half_indel) = (env.params.pcr_snv_qual / 2, env.params.pcr_indel_qual / 2);
+        for (a, b) in pairs {
+            let (ia, ib) = (region.read_ids[a], region.read_ids[b]);
+            if ia == ib { continue; }
+            let mut sa = self.store.take(ia);
+            let mut sb = self.store.take(ib);
+            adjust_quals_of_overlapping_paired_fragments(&mut sa.read, &mut sb.read, half_snv, Some(half_indel));
+            self.store.put_back(ia, sa);
+            self.store.put_back(ib, sb);
+        }
+        let is_active = region.is_active || env.params.force_active;
+        let reads: Vec<Read> = if is_active || env.params.inactive_region_reads {
+            region.read_ids.iter().map(|&id| self.store.get(id).clone()).collect()
+        } else { Vec::new() };
+        Ok(Some(AssemblyRegion { loc: region.loc, padded_loc: region.padded, is_active, reads }))
+    }
 }
 
-/// Streaming, single-threaded iterator over the assembly regions of a Mutect2 run.
+/// The loci of one contig: (tid, traversal intervals, the same padded by the region padding and merged - the
+/// intervals the reads are fetched for).
+#[derive(Clone, Debug)]
+pub(crate) struct ShardPlan { pub tid: i32, pub intervals: Vec<Loc>, pub padded: Vec<Loc> }
+
+/// Streaming iterator over the assembly regions of a Mutect2 run.
+///
+/// Two modes produce the same sequence of regions (see NOTES.md, "Parallel mode"):
+/// * `Params::threads == 1`: everything on the calling thread, a line-by-line port of GATK's traversal;
+/// * otherwise: reading, filtering and downsampling stay logically serial, the locus iteration / activity
+///   detection / region building run on worker threads for independent chunks of the read stream.
 pub struct Traversal {
-    sh: Shared,
+    header: Arc<MergedHeader>,
+    params: Params,
+    bams: Vec<PathBuf>,
+    reference_path: PathBuf,
+    src: SerialSource,
+    evaluator: MutectActivityEvaluator,
     reference: Reference,
-    /// per contig: (tid, intervals, padded intervals)
-    shards: Vec<(i32, Vec<Loc>, Vec<Loc>)>,
+    shards: Arc<Vec<ShardPlan>>,
     next_shard: usize,
     cur: Option<Shard>,
     next_read_id: u64,
@@ -317,6 +420,8 @@ pub struct Traversal {
     regions: u64,
     active_regions: u64,
     failed: bool,
+    started: bool,
+    par: Option<crate::parallel::ParallelTraversal>,
 }
 
 /// sort + merge overlapping/abutting intervals (`IntervalMergingRule.ALL`)
@@ -338,10 +443,12 @@ impl Traversal {
     /// * `reference`: indexed FASTA (`.fai` next to it)
     /// * `intervals`: `-L` intervals (any order, may overlap); empty = every contig of the dictionary
     /// * `normal_samples`: `-normal` sample names (empty = tumor-only)
+    /// * `params.threads`: 1 = single-threaded reference mode, 0 = one thread per available core
     pub fn new<P: AsRef<Path>, Q: AsRef<Path>>(bams: &[P], reference: Q, intervals: &[Loc], normal_samples: &[String], params: Params) -> Result<Traversal> {
         params.validate()?;
         let (reader, header) = MergedBamReader::open(bams)?;
-        let reference = Reference::open(reference)?;
+        let reference_path = reference.as_ref().to_path_buf();
+        let reference = Reference::open(&reference_path)?;
         // Mutect2Engine: decodeSampleNameIfNecessary + checkSampleInBamHeader
         let mut is_normal = vec![false; header.samples.len()];
         for n in normal_samples {
@@ -361,59 +468,99 @@ impl Traversal {
             }
         }
         ivs = sort_and_merge(ivs);
-        let mut shards: Vec<(i32, Vec<Loc>, Vec<Loc>)> = Vec::new();
+        let mut shards: Vec<ShardPlan> = Vec::new();
         for l in ivs {
-            match shards.last_mut() { Some(s) if s.0 == l.tid => s.1.push(l), _ => shards.push((l.tid, vec![l], Vec::new())) }
+            match shards.last_mut() { Some(s) if s.tid == l.tid => s.intervals.push(l), _ => shards.push(ShardPlan { tid: l.tid, intervals: vec![l], padded: Vec::new() }) }
         }
         for s in shards.iter_mut() {
-            let len = dict.len(s.0);
-            s.2 = sort_and_merge(s.1.iter().map(|l| l.expand_within_contig(params.assembly_region_padding, len)).collect());
+            let len = dict.len(s.tid);
+            s.padded = sort_and_merge(s.intervals.iter().map(|l| l.expand_within_contig(params.assembly_region_padding, len)).collect());
         }
         let evaluator = MutectActivityEvaluator::new(is_normal.clone(), &params);
         let rng = JavaRandom::new(params.random_seed);
+        let header = Arc::new(header);
+        let src = SerialSource { reader, header: header.clone(), params: params.clone(), counts: FilterCounts::default(), rng, pipeline: Pipeline::new(&params), contig: Arc::new(Vec::new()), reads_downsampled: 0 };
         Ok(Traversal {
-            sh: Shared { reader, header, params, counts: FilterCounts::default(), rng, evaluator, reads_downsampled: 0 },
-            reference, shards, next_shard: 0, cur: None, next_read_id: 0, is_normal, regions: 0, active_regions: 0, failed: false,
+            header, params, bams: bams.iter().map(|p| p.as_ref().to_path_buf()).collect(), reference_path, src, evaluator,
+            reference, shards: Arc::new(shards), next_shard: 0, cur: None, next_read_id: 0, is_normal, regions: 0, active_regions: 0, failed: false,
+            started: false, par: None,
         })
     }
 
     /// Merged header: sequence dictionary, read groups (`Read::read_group`), samples (`Read::sample`).
-    pub fn header(&self) -> &MergedHeader { &self.sh.header }
-    pub fn params(&self) -> &Params { &self.sh.params }
+    pub fn header(&self) -> &MergedHeader { &self.header }
+    pub fn params(&self) -> &Params { &self.params }
     /// For each sample (canonical order), whether it is a normal sample.
     pub fn is_normal(&self) -> &[bool] { &self.is_normal }
     /// Install germline-resource / panel-of-normals lookups used by `isActive` (default: none).
-    pub fn set_locus_resources(&mut self, r: Option<Box<dyn LocusResources>>) { self.sh.evaluator.set_resources(r); }
+    /// Must be called before the first region is requested. The parallel mode needs one instance per worker
+    /// ([`LocusResources::try_clone`]); if the resource cannot be cloned the traversal runs single-threaded.
+    pub fn set_locus_resources(&mut self, r: Option<Box<dyn LocusResources>>) { self.evaluator.set_resources(r); }
     /// Statistics accumulated so far (complete once the iterator is exhausted).
     pub fn stats(&self) -> TraversalStats {
-        let live = self.cur.as_ref().map(|s| s.pipeline.downsampler.discarded).unwrap_or(0);
-        TraversalStats { callable_sites: self.sh.evaluator.callable_sites, filter_counts: self.sh.counts.clone(), reads_downsampled: self.sh.reads_downsampled + live, regions: self.regions, active_regions: self.active_regions }
+        if let Some(par) = &self.par {
+            let (callable_sites, filter_counts, reads_downsampled) = par.stats();
+            return TraversalStats { callable_sites, filter_counts, reads_downsampled, regions: self.regions, active_regions: self.active_regions };
+        }
+        let live = if self.cur.is_some() { self.src.pipeline.downsampler.discarded } else { 0 };
+        TraversalStats { callable_sites: self.evaluator.callable_sites, filter_counts: self.src.counts.clone(), reads_downsampled: self.src.reads_downsampled + live, regions: self.regions, active_regions: self.active_regions }
     }
     /// Number of reads currently held in memory by the traversal (diagnostics).
-    pub fn live_reads(&self) -> usize { self.cur.as_ref().map(|s| s.store.live()).unwrap_or(0) }
+    pub fn live_reads(&self) -> usize {
+        if let Some(par) = &self.par { return par.live_reads(); }
+        self.cur.as_ref().map(|s| s.live_reads()).unwrap_or(0)
+    }
+    /// Whether the regions are being produced by the multi-threaded pipeline (known after the first `next()`).
+    pub fn is_parallel(&self) -> bool { self.par.is_some() }
+    /// Diagnostics of the parallel mode: (chunks processed so far, of which re-run with the serial engine,
+    /// chunks processed as a stream).
+    pub fn parallel_chunk_counts(&self) -> Option<(usize, usize, usize)> { self.par.as_ref().map(|p| p.chunk_counts()) }
+
+    /// Number of threads the traversal may use (`Params::threads`, 0 = all cores).
+    fn resolved_threads(&self) -> usize {
+        if self.params.threads == 0 { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) } else { self.params.threads }
+    }
+
+    fn start(&mut self) -> Result<()> {
+        self.started = true;
+        let threads = self.resolved_threads();
+        // --force-active: every region is "active", nothing can be skipped - not worth a second code path
+        if threads <= 1 || self.params.force_active { return Ok(()); }
+        let n_workers = crate::parallel::worker_count(threads);
+        let mut evaluators = Vec::with_capacity(n_workers);
+        for _ in 0..n_workers {
+            let mut e = MutectActivityEvaluator::new(self.is_normal.clone(), &self.params);
+            if self.evaluator.has_resources() {
+                match self.evaluator.clone_resources() {
+                    Some(r) => e.set_resources(Some(r)),
+                    None => return Ok(()), // resources cannot be shared between workers: stay single-threaded
+                }
+            }
+            evaluators.push(e);
+        }
+        self.par = Some(crate::parallel::ParallelTraversal::start(crate::parallel::Config {
+            bams: self.bams.clone(), reference_path: self.reference_path.clone(), header: self.header.clone(), params: self.params.clone(),
+            shards: self.shards.clone(), evaluators,
+        })?);
+        Ok(())
+    }
 
     fn open_shard(&mut self, idx: usize) -> Result<Shard> {
-        let (tid, intervals, padded) = self.shards[idx].clone();
-        let name = self.sh.header.seq_dict.name(tid).to_string();
-        let contig_len = self.sh.header.seq_dict.len(tid);
-        let contig_seq = self.reference.load_contig(&name)?;
-        self.sh.reader.set_traversal_bounds(&padded, &self.sh.header)?;
-        let p = &self.sh.params;
-        let mut shard = Shard {
-            tid, contig_len, contig_seq, iv_idx: 0, iv_pos: intervals[0].start, intervals,
-            current_interval: None, current_ctx: AlignmentContext::default(), libs_done: false,
-            pipeline: Pipeline { downsampler: MutectDownsampler::new(p.max_reads_per_alignment_start, p.max_suspicious_reads_per_alignment_start, p.downsampling_stride), cached: VecDeque::new(), input_done: false, finished: false },
-            store: ReadStore::new(self.next_read_id), read_cache: VecDeque::new(), peeked: None,
-            libs: LocusIteratorByState::new(self.sh.header.samples.len()),
-            profile: BandPassActivityProfile::new(p.max_prob_propagation_distance, p.active_prob_threshold, p.max_assembly_region_size, tid, contig_len),
-            pending_regions: VecDeque::new(), ready_region: None, previous_region_reads: Vec::new(),
-        };
-        shard.locus_init(&mut self.sh)?;
-        shard.ready_region = shard.load_next_assembly_region(&mut self.sh)?;
+        let plan = self.shards[idx].clone();
+        let name = self.header.seq_dict.name(plan.tid).to_string();
+        let contig_len = self.header.seq_dict.len(plan.tid);
+        let contig_seq = Arc::new(self.reference.load_contig(&name)?);
+        self.src.reader.set_traversal_bounds(&plan.padded, &self.header)?;
+        self.src.pipeline = Pipeline::new(&self.params);
+        self.src.contig = contig_seq.clone();
+        let mut shard = Shard::new(plan.tid, contig_len, contig_seq, plan.intervals, None, self.next_read_id, self.header.samples.len(), &self.params);
+        shard.start(&mut Env { src: &mut self.src, evaluator: &mut self.evaluator, params: &self.params })?;
         Ok(shard)
     }
 
     fn next_region(&mut self) -> Result<Option<AssemblyRegion>> {
+        if !self.started { self.start()?; }
+        if let Some(par) = self.par.as_mut() { return par.next_region(); }
         loop {
             if self.cur.is_none() {
                 if self.next_shard >= self.shards.len() { return Ok(None); }
@@ -422,36 +569,14 @@ impl Traversal {
                 self.cur = Some(self.open_shard(idx)?);
             }
             let shard = self.cur.as_mut().unwrap();
-            let Some(region) = shard.ready_region.take() else {
-                self.next_read_id = shard.store.next_id();
-                self.sh.reads_downsampled += shard.pipeline.downsampler.discarded;
-                self.cur = None;
-                continue;
-            };
-            // AssemblyRegionIterator.next(): previousRegionReads = toReturn.getReads(); readyRegion = loadNextAssemblyRegion()
-            let old_previous = std::mem::replace(&mut shard.previous_region_reads, region.read_ids.clone());
-            for id in old_previous {
-                if region.read_ids.binary_search(&id).is_err() { shard.store.release(id, REF_REGION); }
+            match shard.next_region(&mut Env { src: &mut self.src, evaluator: &mut self.evaluator, params: &self.params })? {
+                Some(region) => return Ok(Some(region)),
+                None => {
+                    self.next_read_id = shard.next_read_id();
+                    self.src.reads_downsampled += self.src.pipeline.downsampler.discarded;
+                    self.cur = None;
+                }
             }
-            shard.ready_region = shard.load_next_assembly_region(&mut self.sh)?;
-            // Mutect2.apply -> Mutect2Engine.callRegion: cleanOverlappingReadPairs mutates the shared reads in place,
-            // for inactive regions too. It runs after the NEXT region has been loaded and before the one after that.
-            let pairs = pairs_by_sample(region.read_ids.iter().enumerate().map(|(i, &id)| (i, shard.store.get(id))));
-            let (half_snv, half_indel) = (self.sh.params.pcr_snv_qual / 2, self.sh.params.pcr_indel_qual / 2);
-            for (a, b) in pairs {
-                let (ia, ib) = (region.read_ids[a], region.read_ids[b]);
-                if ia == ib { continue; }
-                let mut sa = shard.store.take(ia);
-                let mut sb = shard.store.take(ib);
-                adjust_quals_of_overlapping_paired_fragments(&mut sa.read, &mut sb.read, half_snv, Some(half_indel));
-                shard.store.put_back(ia, sa);
-                shard.store.put_back(ib, sb);
-            }
-            let reads: Vec<Read> = region.read_ids.iter().map(|&id| shard.store.get(id).clone()).collect();
-            let is_active = region.is_active || self.sh.params.force_active;
-            self.regions += 1;
-            if is_active { self.active_regions += 1; }
-            return Ok(Some(AssemblyRegion { loc: region.loc, padded_loc: region.padded, is_active, reads }));
         }
     }
 }
@@ -461,7 +586,11 @@ impl Iterator for Traversal {
     fn next(&mut self) -> Option<Self::Item> {
         if self.failed { return None; }
         match self.next_region() {
-            Ok(Some(r)) => Some(Ok(r)),
+            Ok(Some(r)) => {
+                self.regions += 1;
+                if r.is_active { self.active_regions += 1; }
+                Some(Ok(r))
+            }
             Ok(None) => None,
             Err(e) => { self.failed = true; Some(Err(e)) }
         }

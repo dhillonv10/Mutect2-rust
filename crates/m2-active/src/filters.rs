@@ -126,8 +126,9 @@ pub fn is_wellformed(r: &Read, extra: &RecordExtra, header: &MergedHeader) -> bo
     true
 }
 
-/// Returns `None` if the read passes all filters, else the index (into [`FILTER_NAMES`]) of the first failing one.
-pub fn first_failing_filter(r: &Read, extra: &RecordExtra, header: &MergedHeader, p: &Params) -> Option<usize> {
+/// The filters that only look at flags, MAPQ and the position (`FILTER_NAMES[0..=6]`), in order.
+/// A read that fails one of them can be rejected without decoding its cigar, bases, qualities and tags.
+pub fn first_failing_cheap_filter(r: &Read, p: &Params) -> Option<usize> {
     if (r.mapq as i32) < p.min_mapping_quality { return Some(0); }
     if r.mapq == 255 { return Some(1); }
     if r.mapq == 0 { return Some(2); }
@@ -135,12 +136,22 @@ pub fn first_failing_filter(r: &Read, extra: &RecordExtra, header: &MergedHeader
     if r.is_secondary() { return Some(4); }
     if r.is_duplicate() { return Some(5); }
     if r.fails_vendor_qc() { return Some(6); }
+    None
+}
+
+/// `FILTER_NAMES[7..]` for a read that passed [`first_failing_cheap_filter`].
+pub fn first_failing_expensive_filter(r: &Read, extra: &RecordExtra, header: &MergedHeader, p: &Params) -> Option<usize> {
     if !extra.non_chimeric_original_alignment { return Some(7); }
     if !r.cigar.iter().any(|e| e.op.consumes_ref() && e.len > 0) { return Some(8); }
     if (r.bases.len() as i64) < p.min_read_length as i64 { return Some(9); }
     if !cigar_is_good(&r.cigar) { return Some(10); }
     if !is_wellformed(r, extra, header) { return Some(11); }
     None
+}
+
+/// Returns `None` if the read passes all filters, else the index (into [`FILTER_NAMES`]) of the first failing one.
+pub fn first_failing_filter(r: &Read, extra: &RecordExtra, header: &MergedHeader, p: &Params) -> Option<usize> {
+    first_failing_cheap_filter(r, p).or_else(|| first_failing_expensive_filter(r, extra, header, p))
 }
 
 #[cfg(test)]

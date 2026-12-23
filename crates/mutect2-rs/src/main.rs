@@ -117,7 +117,7 @@ fn run() -> Res<()> {
     }
     let locs: Vec<Loc> = expand_intervals(&args.intervals)?.iter().map(|s| probe.header().parse_interval(s)).collect::<Result<_, _>>()?;
     drop(probe);
-    let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, ActiveParams::default())?;
+    let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, ActiveParams { threads: args.threads, ..ActiveParams::default() })?;
     let header = traversal.header().clone();
 
     let mut ctx = GenotypingContext::from_header(&header, &args.normals, GenotypingParams::default());

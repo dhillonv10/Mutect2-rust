@@ -47,5 +47,7 @@ impl ReadStore {
         }
         while let Some(None) = self.slots.front() { self.slots.pop_front(); self.base += 1; }
     }
+    /// all reads still stored, in id order
+    pub fn into_reads(self) -> Vec<Read> { self.slots.into_iter().flatten().map(|s| s.read).collect() }
     pub fn live(&self) -> usize { self.slots.iter().filter(|s| s.is_some()).count() }
 }

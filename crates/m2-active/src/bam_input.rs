@@ -25,17 +25,67 @@ pub struct RecordExtra {
     pub non_chimeric_original_alignment: bool,
 }
 
-fn decode_cigar(raw: &[u32]) -> Cigar {
-    const OPS: [CigarOp; 9] = [CigarOp::M, CigarOp::I, CigarOp::D, CigarOp::N, CigarOp::S, CigarOp::H, CigarOp::P, CigarOp::Eq, CigarOp::X];
-    raw.iter().map(|&v| CigarElement::new(v >> 4, OPS[((v & 0xf) as usize).min(8)])).collect()
+/// BAM 4-bit sequence -> ASCII (same result as `rust_htslib::bam::record::Seq::as_bytes`, two bases per lookup).
+fn decode_bases(encoded: &[u8], len: usize, out: &mut Vec<u8>) {
+    const NT: &[u8; 16] = b"=ACMGRSVTWYHKDBN";
+    out.clear();
+    out.reserve(len + 1);
+    for &b in encoded.iter().take(len.div_ceil(2)) {
+        out.push(NT[(b >> 4) as usize]);
+        out.push(NT[(b & 0xf) as usize]);
+    }
+    out.truncate(len);
+}
+
+/// A read with no content (all buffers empty), to be filled by [`fill_light_read`] / [`fill_read`].
+pub fn empty_read() -> Read {
+    Read { name: String::new(), flags: 0, tid: -1, start: 0, mapq: 0, cigar: Cigar::new(), bases: Vec::new(), quals: Vec::new(), mate_tid: -1, mate_start: 0, tlen: 0,
+           sample: u16::MAX, read_group: NO_READ_GROUP, base_ins_quals: None, base_del_quals: None, id: 0, _reserved: () }
 }
 
 /// Convert an htslib record into an `m2_core::Read` (local converter; candidate for de-duplication with m2-core).
 /// `id` is left 0; it is assigned when the read enters the traversal.
 pub fn record_to_read(rec: &bam::Record, file_index: usize, header: &MergedHeader) -> Result<(Read, RecordExtra)> {
-    let quals_raw = rec.qual();
-    // BAM stores 0xFF for a missing quality string; htsjdk then reports an empty array
-    let quals = if quals_raw.first() == Some(&0xff) { Vec::new() } else { quals_raw.to_vec() };
+    let mut read = empty_read();
+    let extra = fill_read(rec, file_index, header, &mut read)?;
+    Ok((read, extra))
+}
+
+/// The fixed-size fields and the name of a record only (empty cigar, bases and qualities): everything the
+/// coordinate comparator and the flag / MAPQ read filters look at.
+pub fn record_to_light_read(rec: &bam::Record) -> Read {
+    let mut read = empty_read();
+    fill_light_read(rec, &mut read);
+    read
+}
+
+/// [`record_to_light_read`] into an existing `Read` (every field is overwritten; the buffers are reused).
+pub fn fill_light_read(rec: &bam::Record, read: &mut Read) {
+    read.name.clear();
+    match std::str::from_utf8(rec.qname()) {
+        Ok(s) => read.name.push_str(s),
+        Err(_) => read.name.push_str(&String::from_utf8_lossy(rec.qname())),
+    }
+    read.flags = rec.flags();
+    read.tid = rec.tid();
+    read.start = rec.pos() + 1;
+    read.mapq = rec.mapq();
+    read.cigar.clear();
+    read.bases.clear();
+    read.quals.clear();
+    read.mate_tid = rec.mtid();
+    read.mate_start = rec.mpos() + 1;
+    read.tlen = rec.insert_size() as i32;
+    read.sample = u16::MAX;
+    read.read_group = NO_READ_GROUP;
+    read.base_ins_quals = None;
+    read.base_del_quals = None;
+    read.id = 0;
+}
+
+/// [`record_to_read`] into an existing `Read` (every field is overwritten; the buffers are reused).
+pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, read: &mut Read) -> Result<RecordExtra> {
+    fill_light_read(rec, read);
     // one pass over the aux fields: RG, BI, BD (base indel quals) and OA, XM (NonChimericOriginalAlignmentReadFilter)
     let (mut rg, mut bi, mut bd, mut oa, mut xm) = (None, None, None, None, None);
     for item in rec.aux_iter() {
@@ -61,30 +111,34 @@ pub fn record_to_read(rec: &bam::Record, file_index: usize, header: &MergedHeade
         (Some(oa), Some(xm)) => oa.split(',').next().unwrap_or("") == xm,
         _ => true,
     };
-    let read = Read {
-        name: String::from_utf8_lossy(rec.qname()).into_owned(),
-        flags: rec.flags(),
-        tid: rec.tid(),
-        start: rec.pos() + 1,
-        mapq: rec.mapq(),
-        cigar: decode_cigar(rec.raw_cigar()),
-        bases: rec.seq().as_bytes(),
-        quals,
-        mate_tid: rec.mtid(),
-        mate_start: rec.mpos() + 1,
-        tlen: rec.insert_size() as i32,
-        sample,
-        read_group,
-        base_ins_quals: indel_quals(bi),
-        base_del_quals: indel_quals(bd),
-        id: 0,
-        _reserved: (),
-    };
-    Ok((read, RecordExtra { has_read_group: rg.is_some(), non_chimeric_original_alignment: non_chimeric }))
+    const OPS: [CigarOp; 9] = [CigarOp::M, CigarOp::I, CigarOp::D, CigarOp::N, CigarOp::S, CigarOp::H, CigarOp::P, CigarOp::Eq, CigarOp::X];
+    read.cigar.extend(rec.raw_cigar().iter().map(|&v| CigarElement::new(v >> 4, OPS[((v & 0xf) as usize).min(8)])));
+    decode_bases(rec.seq().encoded, rec.seq_len(), &mut read.bases);
+    // BAM stores 0xFF for a missing quality string; htsjdk then reports an empty array
+    let quals_raw = rec.qual();
+    if quals_raw.first() != Some(&0xff) { read.quals.extend_from_slice(quals_raw); }
+    read.sample = sample;
+    read.read_group = read_group;
+    read.base_ins_quals = indel_quals(bi);
+    read.base_del_quals = indel_quals(bd);
+    Ok(RecordExtra { has_read_group: rg.is_some(), non_chimeric_original_alignment: non_chimeric })
+}
+
+/// The fields `SAMRecordCoordinateComparator` looks at.
+#[derive(Clone, Copy, Debug)]
+pub struct SortKey<'a> { pub tid: i32, pub start: i64, pub flags: u16, pub name: &'a [u8], pub mapq: u8, pub mate_tid: i32, pub mate_start: i64, pub tlen: i32 }
+
+impl<'a> SortKey<'a> {
+    pub fn of(r: &'a Read) -> SortKey<'a> {
+        SortKey { tid: r.tid, start: r.start, flags: r.flags, name: r.name.as_bytes(), mapq: r.mapq, mate_tid: r.mate_tid, mate_start: r.mate_start, tlen: r.tlen }
+    }
 }
 
 /// htsjdk `SAMRecordCoordinateComparator.compare`
-pub fn coordinate_compare(a: &Read, b: &Read) -> Ordering {
+pub fn coordinate_compare(a: &Read, b: &Read) -> Ordering { coordinate_compare_keys(&SortKey::of(a), &SortKey::of(b)) }
+
+/// htsjdk `SAMRecordCoordinateComparator.compare` on the sort keys of two records
+pub fn coordinate_compare_keys(a: &SortKey, b: &SortKey) -> Ordering {
     // fileOrderCompare
     let (r1, r2) = (a.tid, b.tid);
     if r1 == -1 { if r2 != -1 { return Ordering::Greater; } }
@@ -93,14 +147,15 @@ pub fn coordinate_compare(a: &Read, b: &Read) -> Ordering {
         if r1 != r2 { return r1.cmp(&r2); }
         if a.start != b.start { return a.start.cmp(&b.start); }
     }
-    if a.is_reverse() == b.is_reverse() {
-        a.name.as_bytes().cmp(b.name.as_bytes())
+    let (a_reverse, b_reverse) = (a.flags & flag::REVERSE != 0, b.flags & flag::REVERSE != 0);
+    if a_reverse == b_reverse {
+        a.name.cmp(b.name)
             .then(a.flags.cmp(&b.flags))
             .then(a.mapq.cmp(&b.mapq))
             .then(a.mate_tid.cmp(&b.mate_tid))
             .then(a.mate_start.cmp(&b.mate_start))
             .then(a.tlen.cmp(&b.tlen))
-    } else if a.is_reverse() { Ordering::Greater } else { Ordering::Less }
+    } else if a_reverse { Ordering::Greater } else { Ordering::Less }
 }
 
 struct FileCursor {

@@ -49,6 +49,13 @@ pub struct Params {
     pub min_palindrome_size: usize,
     /// Seed of the global java.util.Random (`Utils.GATK_RANDOM_SEED` = 47382911)
     pub random_seed: i64,
+    /// Threads the traversal may use. 1 = the single-threaded reference implementation (a line-by-line port of
+    /// GATK's traversal); 0 (default) = one per available core; N > 1 = the parallel pipeline with about N busy
+    /// threads. Both modes yield the same regions with the same reads (see NOTES.md).
+    pub threads: usize,
+    /// Whether inactive regions carry their reads (GATK attaches reads to every region, but Mutect2 never looks
+    /// at the reads of an inactive region). Default false: `AssemblyRegion::reads` is empty for inactive regions.
+    pub inactive_region_reads: bool,
 }
 
 impl Default for Params {
@@ -76,6 +83,8 @@ impl Default for Params {
             min_read_length: 30,
             min_palindrome_size: 5,
             random_seed: crate::local_util::JavaRandom::GATK_RANDOM_SEED,
+            threads: 0,
+            inactive_region_reads: false,
         }
     }
 }

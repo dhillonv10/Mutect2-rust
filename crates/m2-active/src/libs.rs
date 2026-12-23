@@ -18,6 +18,8 @@ pub struct PileupElement {
     pub cigar_index: u32,
     /// 0-based offset into the current cigar element
     pub offset_in_cigar: u32,
+    /// the current cigar element itself (`read.cigar[cigar_index]`)
+    pub current: CigarElement,
 }
 
 /// `AlignmentContext` + `ReadPileup`: the pileup at one locus. Elements are ordered by sample (canonical sample
@@ -39,11 +41,47 @@ struct AlignmentStateMachine {
     offset_into_current_cigar_element: i32,
     /// copy of the current element (None at the edges)
     current_element: Option<CigarElement>,
+    // cached facts about the read (so that the common per-locus work does not touch the read itself)
+    /// alignment start
+    start: i64,
+    /// `ReadUtils.isBaseInsideAdaptor`: 0 = never, 1 = loci <= `adaptor_boundary` (reverse strand read),
+    /// 2 = loci >= `adaptor_boundary`
+    adaptor_mode: u8,
+    adaptor_boundary: i64,
 }
 
 impl AlignmentStateMachine {
-    fn new(read_id: u64) -> Self {
-        AlignmentStateMachine { read_id, current_cigar_element_offset: -1, read_offset: -1, genome_offset: -1, offset_into_current_cigar_element: -1, current_element: None }
+    fn new(read_id: u64, read: &Read, adaptor_boundary: i64) -> Self {
+        // the three cases of ReadUtils.isBaseInsideAdaptor, decided once per read
+        let adaptor_mode = if !is_base_inside_adaptor(read, adaptor_boundary, adaptor_boundary) { 0 } else if read.is_reverse() { 1 } else { 2 };
+        AlignmentStateMachine { read_id, current_cigar_element_offset: -1, read_offset: -1, genome_offset: -1, offset_into_current_cigar_element: -1, current_element: None,
+                                start: read.start, adaptor_mode, adaptor_boundary }
+    }
+    /// The pileup element of this read at locus `pos` (the locus the state is at), if it contributes one:
+    /// `includeReadsWithNsAtLoci == false`, `includeReadsWithDeletionAtLoci == true` (deletions are kept),
+    /// bases inside the adaptor are dropped.
+    #[inline]
+    fn element_at(&self, pos: i64) -> Option<PileupElement> {
+        let e = self.current_element?;
+        if e.op == CigarOp::N || self.is_inside_adaptor(pos) { return None; }
+        Some(PileupElement { read_id: self.read_id, offset: self.read_offset, cigar_index: self.current_cigar_element_offset as u32,
+                             offset_in_cigar: self.offset_into_current_cigar_element as u32, current: e })
+    }
+    #[inline]
+    fn is_inside_adaptor(&self, pos: i64) -> bool {
+        match self.adaptor_mode { 0 => false, 1 => pos <= self.adaptor_boundary, _ => pos >= self.adaptor_boundary }
+    }
+    /// `stepForwardOnGenome` for the common case "next base of the current M/=/X/D/N element"; false if the
+    /// element is exhausted (then `step_forward_on_genome` has to be used).
+    #[inline]
+    fn step_within_element(&mut self) -> bool {
+        let Some(e) = self.current_element else { return false };
+        if self.offset_into_current_cigar_element + 1 >= e.len as i32 { return false; }
+        match e.op {
+            CigarOp::M | CigarOp::Eq | CigarOp::X => { self.offset_into_current_cigar_element += 1; self.read_offset += 1; self.genome_offset += 1; true }
+            CigarOp::D | CigarOp::N => { self.offset_into_current_cigar_element += 1; self.genome_offset += 1; true }
+            _ => false,
+        }
     }
     /// `stepForwardOnGenome`; `None` when the read is exhausted.
     fn step_forward_on_genome(&mut self, cigar: &[CigarElement], read_len: usize) -> Option<CigarOp> {
@@ -104,16 +142,18 @@ impl LocusIteratorByState {
         let Some((_, peek_tid, peek_start)) = feed.peek(store)? else { return Ok(()) };
         let (first_tid, first_start) = match self.first_state() {
             None => (peek_tid, peek_start),
-            Some(s) => { let r = store.get(s.read_id); (r.tid, r.start + s.genome_offset as i64) }
+            Some(s) => (store.get(s.read_id).tid, s.start + s.genome_offset as i64),
         };
         while let Some((id, tid, start)) = feed.peek(store)? {
             if !(start == first_start && tid == first_tid) { break; }
             feed.advance();
             // SamplePartitioner (pass-through) + addReadsToSample: new states are appended per sample in arrival order
-            let mut state = AlignmentStateMachine::new(id);
-            let (sample, stepped) = {
-                let r = store.get(id);
-                (r.sample as usize, state.step_forward_on_genome(&r.cigar, r.bases.len()))
+            let (state, sample, stepped) = {
+                let slot = store.slot(id);
+                let r = &slot.read;
+                let mut state = AlignmentStateMachine::new(id, r, slot.adaptor_boundary);
+                let stepped = state.step_forward_on_genome(&r.cigar, r.bases.len());
+                (state, r.sample as usize, stepped)
             };
             if stepped.is_some() {
                 store.add_ref(id, REF_LIBS);
@@ -124,29 +164,64 @@ impl LocusIteratorByState {
         Ok(())
     }
 
+    // ---- the same iteration in three steps, for callers that look at the pileup in place (parallel mode) ----
+
+    /// Move to the next locus covered by at least one read state and return it (the pileup there may still
+    /// be empty); `None` at the end. Must be followed by [`Self::step`] before the next call.
+    pub fn load_next_locus(&mut self, feed: &mut dyn ReadFeed, store: &mut ReadStore) -> crate::Result<Option<(i32, i64)>> {
+        loop {
+            if !(self.total_read_states > 0 || feed.peek(store)?.is_some()) { return Ok(None); }
+            self.collect_pending_reads(feed, store)?;
+            let Some(first) = self.first_state() else { continue };
+            return Ok(Some((store.get(first.read_id).tid, first.start + first.genome_offset as i64)));
+        }
+    }
+
+    /// Number of pileup elements at the current locus `pos`.
+    pub fn pileup_size(&self, pos: i64) -> usize {
+        self.states.iter().map(|per_sample| per_sample.iter().filter(|s| s.element_at(pos).is_some()).count()).sum()
+    }
+
+    /// The pileup elements of one sample at the current locus `pos`, in pileup order.
+    #[inline]
+    pub fn for_each_element_of_sample<F: FnMut(&PileupElement)>(&self, sample: usize, pos: i64, mut f: F) {
+        for state in &self.states[sample] {
+            if let Some(pe) = state.element_at(pos) { f(&pe); }
+        }
+    }
+
+    pub fn n_samples(&self) -> usize { self.states.len() }
+
+    /// `ReadStateManager.updateReadStates`: step every read state to the next locus, drop the exhausted ones.
+    pub fn step(&mut self, store: &mut ReadStore) {
+        let mut removed = 0;
+        for per_sample in self.states.iter_mut() {
+            per_sample.retain_mut(|state| {
+                if state.step_within_element() { return true; }
+                let r = store.get(state.read_id);
+                let alive = state.step_forward_on_genome(&r.cigar, r.bases.len()).is_some();
+                if !alive { removed += 1; let id = state.read_id; store.release(id, REF_LIBS); }
+                alive
+            });
+        }
+        self.total_read_states -= removed;
+    }
+
     /// `next()` / `lazyLoadNextAlignmentContext`: the next locus with a non-empty pileup.
     pub fn next(&mut self, feed: &mut dyn ReadFeed, store: &mut ReadStore) -> crate::Result<Option<AlignmentContext>> {
         loop {
             if !(self.total_read_states > 0 || feed.peek(store)?.is_some()) { return Ok(None); }
             self.collect_pending_reads(feed, store)?;
             let Some(first) = self.first_state() else { continue };
-            let (tid, pos) = { let r = store.get(first.read_id); (r.tid, r.start + first.genome_offset as i64) };
+            let (tid, pos) = (store.get(first.read_id).tid, first.start + first.genome_offset as i64);
+            // one pass per sample list: the pileup element of every state at this locus, then
+            // ReadStateManager.updateReadStates (step every state forward, drop the exhausted ones)
             let mut elements = Vec::with_capacity(self.total_read_states);
-            for per_sample in &self.states {
-                for state in per_sample {
-                    let Some(e) = state.current_element else { continue };
-                    if e.op == CigarOp::N { continue; } // includeReadsWithNsAtLoci == false
-                    let slot = store.slot(state.read_id);
-                    if !is_base_inside_adaptor(&slot.read, slot.adaptor_boundary, pos) {
-                        // includeReadsWithDeletionAtLoci == true: deletions are kept
-                        elements.push(PileupElement { read_id: state.read_id, offset: state.read_offset, cigar_index: state.current_cigar_element_offset as u32, offset_in_cigar: state.offset_into_current_cigar_element as u32 });
-                    }
-                }
-            }
-            // ReadStateManager.updateReadStates
             let mut removed = 0;
             for per_sample in self.states.iter_mut() {
                 per_sample.retain_mut(|state| {
+                    if let Some(pe) = state.element_at(pos) { elements.push(pe); }
+                    if state.step_within_element() { return true; }
                     let r = store.get(state.read_id);
                     let alive = state.step_forward_on_genome(&r.cigar, r.bases.len()).is_some();
                     if !alive { removed += 1; let id = state.read_id; store.release(id, REF_LIBS); }

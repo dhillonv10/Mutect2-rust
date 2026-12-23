@@ -19,11 +19,15 @@ impl Traversal {
     pub fn set_locus_resources(&mut self, r: Option<Box<dyn LocusResources>>); // germline resource / PoN hook
     pub fn stats(&self) -> TraversalStats;  // callable_sites (.stats "callable"), filter counts, #downsampled, #regions
     pub fn live_reads(&self) -> usize;      // reads currently held (memory diagnostics)
+    pub fn is_parallel(&self) -> bool;      // after the first next(): which mode is running
+    pub fn parallel_chunk_counts(&self) -> Option<(usize, usize, usize)>; // (chunks, re-run serially, streamed)
 }
 pub fn write_igv_header(out) / write_igv_region(out, contig, &loc, is_active)   // --assembly-region-out format
 
 // params.rs
 pub struct Params { .. }  // Default = Mutect2 defaults; validate()
+                          // threads: 0 = all cores (default), 1 = single-threaded reference mode
+                          // inactive_region_reads: false (default) = inactive regions carry no reads
 
 // header.rs
 pub struct MergedHeader { pub seq_dict: SeqDict, pub read_groups: Vec<ReadGroup>, pub samples: Vec<String>, .. }
@@ -39,7 +43,8 @@ pub fn clean_overlapping_read_pairs(reads: &mut [Read], pcr_snv_qual: i32, pcr_i
 pub fn adjust_quals_of_overlapping_paired_fragments(left, right, half_snv, half_indel: Option<i32>);
 
 // mutect_active.rs
-pub trait LocusResources: Send { fn germline_alleles(&mut self, tid, pos) -> Vec<GermlineAllele>; fn in_pon(&mut self, tid, pos) -> bool; }
+pub trait LocusResources: Send { fn germline_alleles(&mut self, tid, pos) -> Vec<GermlineAllele>; fn in_pon(&mut self, tid, pos) -> bool;
+                                 fn try_clone(&self) -> Option<Box<dyn LocusResources>> { None } }  // None => single-threaded
 pub struct MutectActivityEvaluator  // Mutect2Engine.isActive; callable_sites
 
 // others (public, mostly for tests / reuse): activity::BandPassActivityProfile, bam_input::{MergedBamReader,
@@ -49,7 +54,11 @@ pub struct MutectActivityEvaluator  // Mutect2Engine.isActive; callable_sites
 ```
 
 Binary: `m2_regions --reference R.fasta -I tumor.bam [-I normal.bam ...] [--normal SAMPLE ...] [-L 20[:a-b] ...]
---out regions.tsv [--igv out.igv] [--dump-reads reads.txt] [--max-reads-per-alignment-start N] [--stats]`.
+--out regions.tsv [--igv out.igv] [--dump-reads reads.txt] [--max-reads-per-alignment-start N] [--stats]
+[--threads N] [--inactive-reads] [--compare-serial]`. `--compare-serial` runs a `threads: 1` traversal in lock-step
+and fails unless every region (loc, padded loc, active flag, every field of every read incl. id, quals, BI/BD) and
+the stats are identical. `--inactive-reads` sets `Params.inactive_region_reads` (needed for `--dump-reads` of
+inactive regions and for the comparison with the Java dumps).
 `regions.tsv`: contig, start, end, active (0/1), n_reads. `--igv` is byte-identical to GATK's `--assembly-region-out`.
 
 ### Semantics the downstream caller must know
@@ -184,7 +193,97 @@ Unverified: germline-resource / PoN hook; BAMs with `=`/`X`/`N`/`P` cigar operat
 without RG, unmapped-but-placed mates filtered by anything other than MAPQ; whole-genome runs over many contigs
 (only 20 + 21 tested); strides > 1 and `--max-suspicious-reads-per-alignment-start > 0`.
 
+## Parallel mode (`Params.threads != 1`)
+
+`src/parallel.rs`. No GATK counterpart; it must reproduce the single-threaded port, which stays available
+(`threads: 1`) and is the reference. Parallel mode is used when the resolved thread count is > 1, `force_active`
+is off and the locus resources (if any) implement `try_clone`; otherwise the traversal silently runs serially.
+In parallel mode *all* regions, including inactive ones, are identical to the serial output.
+
+Pipeline (all channels bounded):
+
+1. **Reader threads** (`ceil(workers/2)`, 1..4 per BAM; workers = threads - 1): each file's fetch ranges are cut
+   into ~200 kb segments; a thread claims the next segment (at most 6 ahead of the consumer), decodes it with its
+   own `IndexedReader`, evaluates the read filters and the palindrome transformer (pure per read) and serialises
+   the reads into one byte arena per segment (`PackedRead`: sort key + verdict inline, rest in the arena). Reads
+   failing a flag/MAPQ filter are not decoded beyond the fixed fields (the merge needs only their sort key).
+   A read starting in an earlier segment belongs to that one (`pos <= prev_end` skip), so the concatenation of the
+   segments is exactly the single `fetch` stream.
+2. **Merge thread** (serial, cheap): htsjdk `MergingSamRecordIterator` order over the *unfiltered* streams
+   (`JavaPriorityQueue` + `SAMRecordCoordinateComparator` + file index), filter counts, MutectDownsampler with the
+   one `java.util.Random`, read ids. So the RNG is consumed in the same global order as in serial mode. It cuts
+   the surviving reads into chunks.
+3. **Workers**, per chunk: unpack the reads (allocation and later free on the same thread - this mattered with
+   glibc malloc), P: locus iteration + `isActive` on untouched reads, looking at the read states in place (no
+   `AlignmentContext`), keeping the non-zero probabilities; B: `build_regions` replays the profile/region loop
+   (including the locus `ready_at` at which the serial traversal hands each region out); check (below);
+   R: reads of each region, `cleanOverlappingReadPairs` in region order, clone for regions that are handed out.
+4. `Traversal::next` re-orders chunks by sequence number.
+
+Exactness argument, with `M = chunk_margin = padding + 2*maxRegion + 2*(maxProp + 51) + 100` (1002 by default):
+
+* *Cut rule*: a chunk ends only where the next read starts more than `2M` after the largest read end so far (and
+  the chunk has >= 2000 reads); the cut locus is `max_end + M`. Within `M` of the cut there is no read on either
+  side: no pileup, probability 0, farther than the band-pass kernel (<= 50 + 50) and the region padding reach.
+  Reads of one chunk can therefore never be in a pileup or padded region of another chunk.
+* *Region boundaries* are a function of the final probabilities and of the "origin" (start of the inactive
+  region open at the chunk start; inactive regions are cut every 300 bp from there). A chunk that continues an
+  interval gets the origin from its predecessor through an anchor board: the predecessor publishes the start of
+  its last region (always inactive and read-less, by the margin) and does not emit it; the successor pre-fills
+  zeros from the origin and emits that region whole. If the chunk contains an active region or an interval start,
+  its own last region does not depend on the incoming origin and it publishes right after P. A chunk whose origin
+  is not known yet is parked on the board and finished by the worker that publishes it - no thread waits.
+* *Clean timing*: serial mode cleans the pairs of region j after region j+1 has been loaded, i.e. when the locus
+  iterator stands at `ready_at(j+1)`; reads of region j that are still in the pileup then are seen with lowered
+  qualities by later `isActive` calls. Workers compute P with untouched reads and then test every overlapping pair
+  of every region whose reads extend beyond that locus: `lowered_quals_could_change_activity` is true only if a
+  changed quality sits on a non-reference base at a later locus outside isActive's own mate-overlap window (inside
+  it isActive already caps at `pcr_snv_qual/2`, the value cleaning writes; the soft-clip test only compares with
+  MINIMUM_BASE_QUALITY = 6). If true the chunk is re-run with the serial `Shard` engine on its own reads
+  (identical by construction). On all data tested this never triggered (0 re-runs); the path is exercised with
+  `M2_ACTIVE_FORCE_EXACT=1`.
+* *Read state*: all cleaning of a pair happens in R in region order, same as serial. With
+  `inactive_region_reads == false` pairs of which neither read is in any handed-out region are not cleaned at all
+  (unobservable).
+* `callable_sites` is summed per chunk; the filter counts and `reads_downsampled` come from the merge thread.
+
+*Streamed chunks*: without a coverage gap for 150k reads (deep gapless data) the chunk is given to a worker as a
+stream and processed by the serial engine while it is being read (`ReadSource::end_limit` truncates the interval
+when the stream ends at a cut). Correct but not parallel inside; such data gains only from the reader threads.
+
+*Memory*: at most 600k reads between merge and consumer (`READ_BUDGET`, back-pressure on the merge thread),
+bounded channels everywhere; HCC1143 chr20+21: 378 MB peak RSS for `m2_regions --threads 4` (serial: 161 MB).
+Errors and panics of any thread cancel the pipeline and surface as `Err` from `next()`. Dropping the traversal
+cancels the threads.
+
+Test-only environment knobs (output must not change): `M2_ACTIVE_MIN_CHUNK_READS`,
+`M2_ACTIVE_STREAM_CHUNK_READS`, `M2_ACTIVE_FORCE_EXACT=1`, `M2_ACTIVE_CHECK_PILEUPS=1` (every locus a second time
+through a materialised pileup), and `M2_ACTIVE_UNSAFE_NEVER_EXACT=1` (disables the re-run; may change output).
+
+Verification (`m2_regions --compare-serial`, 4 threads unless noted; all "identical"): DREAM pairs 1-4 chr20 with
+`--inactive-reads`, with defaults, and with `--max-reads-per-alignment-start 2`; pair 1 tumor-only; the three
+multi-interval runs; HCC1143 `-L 20 -L 21` (383141 regions, 10207 active, 10133744 region-reads, callable 3005143
+= GATK `.stats`; IGV file byte-identical to GATK's), default, downsampling 2 (383118 / 10174 / callable 3001403),
+threads 2, 3, 8; forced paths: FORCE_EXACT (288/288 chunks re-run), STREAM_CHUNK_READS 3000 / 1 / 50,
+MIN_CHUNK_READS 1 (12726 chunks), CHECK_PILEUPS; three synthetic exome-like `-L` lists (250 bp targets with gaps
+of 150 / 2 / mixed bp) in normal, MIN_CHUNK_READS=1 and FORCE_EXACT variants. The parallel read dumps are also
+byte-identical to the Java dumps listed under Testing. Full binary (`mutect2-rs`, which uses `Params::default()`):
+DREAM pairs 1-4 and HCC1143 VCF records and `.stats` byte-identical to GATK.
+
+Not covered: parallel mode with locus resources (needs a `try_clone` implementation), multi-contig WGS.
+
+Side effect outside the crate: `rust-htslib` is built with the `libdeflate` feature (workspace `Cargo.lock` gained
+`libdeflate-sys`); it is worth ~30% of the traversal time (HCC, 4 threads: 6.5 s with zlib vs 4.5 s).
+
 ## Performance
+
+HCC1143 chr20+21 (6.7M reads, 383k regions), `m2_regions`, 4-core VM shared with other jobs (timings vary ~10%):
+before this work 32 s; now `--threads 1` 18.5-19.5 s (libdeflate, single-pass LIBS, cheap-filter short cut, no
+read cloning for inactive regions), `--threads 2` 9.5 s, `--threads 4` 4.3-4.7 s (15-16 s CPU), `--threads 8` 4.5 s.
+DREAM pair 4: 1.5-2.0 s -> 0.5 s. CPU profile of the parallel run: ~50% worker P (locus stepping + isActive),
+~15% inflate, ~15% record conversion/packing, ~12% R, ~7% merge.
+
+Earlier single-thread notes:
 
 Wall time of `m2_regions` (release build, single thread, whole chr20 = 63 Mbp, includes loading the contig and
 writing the TSV): pair 1 ~0.5 s (48k reads), pair 2 ~0.6 s (71k), pair 3 ~1.4 s (268k), pair 4 ~2.1 s (343k reads);

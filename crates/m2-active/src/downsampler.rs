@@ -27,22 +27,34 @@ pub fn reservoir_downsample<T>(items: impl Iterator<Item = T>, target_sample_siz
     reservoir
 }
 
+/// What the downsampler needs to know about a read.
+pub trait Downsampled {
+    fn ds_tid(&self) -> i32;
+    fn ds_start(&self) -> i64;
+    fn ds_mapq(&self) -> u8;
+}
+impl Downsampled for Read {
+    #[inline] fn ds_tid(&self) -> i32 { self.tid }
+    #[inline] fn ds_start(&self) -> i64 { self.start }
+    #[inline] fn ds_mapq(&self) -> u8 { self.mapq }
+}
+
 /// Port of `MutectDownsampler`.
-pub struct MutectDownsampler {
+pub struct MutectDownsampler<T: Downsampled = Read> {
     max_suspicious_reads_per_stride: i64,
     stride: i64,
     max_coverage: i64,
     reject_all_reads_in_stride: bool,
     suspicious_read_count: i64,
-    pending_reads: Vec<Read>,
-    finalized_reads: Vec<Read>,
+    pending_reads: Vec<T>,
+    finalized_reads: Vec<T>,
     /// (tid, start) of firstReadInStride
     first_read_in_stride: Option<(i32, i64)>,
     /// number of reads dropped so far
     pub discarded: u64,
 }
 
-impl MutectDownsampler {
+impl<T: Downsampled> MutectDownsampler<T> {
     pub fn new(max_reads_per_alignment_start: i32, max_suspicious_reads_per_alignment_start: i32, stride: i32) -> Self {
         MutectDownsampler {
             max_coverage: if max_reads_per_alignment_start <= 0 { i64::MAX } else { max_reads_per_alignment_start as i64 * stride as i64 },
@@ -58,23 +70,23 @@ impl MutectDownsampler {
     }
 
     /// `submit`. (All reads reaching the downsampler are mapped, so the "no assigned position" branch is moot.)
-    pub fn submit(&mut self, new_read: Read, rng: &mut JavaRandom) {
+    pub fn submit(&mut self, new_read: T, rng: &mut JavaRandom) {
         self.handle_positional_change(&new_read, rng);
         if self.reject_all_reads_in_stride { self.discarded += 1; return; }
-        if new_read.mapq <= SUSPICIOUS_MAPPING_QUALITY { self.suspicious_read_count += 1; }
+        if new_read.ds_mapq() <= SUSPICIOUS_MAPPING_QUALITY { self.suspicious_read_count += 1; }
         self.reject_all_reads_in_stride |= self.suspicious_read_count >= self.max_suspicious_reads_per_stride;
         self.pending_reads.push(new_read);
     }
 
-    fn handle_positional_change(&mut self, new_read: &Read, rng: &mut JavaRandom) {
+    fn handle_positional_change(&mut self, new_read: &T, rng: &mut JavaRandom) {
         match self.first_read_in_stride {
-            None => self.first_read_in_stride = Some((new_read.tid, new_read.start)),
+            None => self.first_read_in_stride = Some((new_read.ds_tid(), new_read.ds_start())),
             Some((tid, start)) => {
-                let new_contig = new_read.tid != tid;
-                let new_stride = new_contig || new_read.start >= start + self.stride;
+                let new_contig = new_read.ds_tid() != tid;
+                let new_stride = new_contig || new_read.ds_start() >= start + self.stride;
                 if new_stride {
                     self.finalize_pending_reads(rng);
-                    self.first_read_in_stride = Some((new_read.tid, new_read.start));
+                    self.first_read_in_stride = Some((new_read.ds_tid(), new_read.ds_start()));
                     self.reject_all_reads_in_stride = false;
                     self.suspicious_read_count = 0;
                 }
@@ -88,8 +100,8 @@ impl MutectDownsampler {
             if n as i64 <= self.max_coverage {
                 self.finalized_reads.append(&mut self.pending_reads);
             } else {
-                let mut kept = reservoir_downsample(self.pending_reads.drain(..).filter(|r| r.mapq > SUSPICIOUS_MAPPING_QUALITY), self.max_coverage as usize, rng);
-                if self.stride > 1 { kept.sort_by_key(|r| r.start); } // stable, like Collections.sort
+                let mut kept = reservoir_downsample(self.pending_reads.drain(..).filter(|r| r.ds_mapq() > SUSPICIOUS_MAPPING_QUALITY), self.max_coverage as usize, rng);
+                if self.stride > 1 { kept.sort_by_key(|r| r.ds_start()); } // stable, like Collections.sort
                 self.discarded += (n - kept.len()) as u64;
                 self.finalized_reads.append(&mut kept);
             }
@@ -102,8 +114,8 @@ impl MutectDownsampler {
     pub fn has_finalized_items(&self) -> bool { !self.finalized_reads.is_empty() }
 
     /// `consumeFinalizedItems` (stable sort by assigned start)
-    pub fn consume_finalized_items(&mut self) -> Vec<Read> {
-        self.finalized_reads.sort_by_key(|r| r.start);
+    pub fn consume_finalized_items(&mut self) -> Vec<T> {
+        self.finalized_reads.sort_by_key(|r| r.ds_start());
         std::mem::take(&mut self.finalized_reads)
     }
 

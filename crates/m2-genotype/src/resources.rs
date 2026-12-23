@@ -120,6 +120,7 @@ pub struct ActiveRegionResources {
 }
 
 impl LocusResources for ActiveRegionResources {
+    fn try_clone(&self) -> Option<Box<dyn LocusResources>> { Some(Box::new(self.clone())) }
     fn germline_alleles(&mut self, tid: i32, pos: i64) -> Vec<GermlineAllele> {
         let Some(g) = &self.germline_resource else { return Vec::new() };
         let mut out = Vec::new();

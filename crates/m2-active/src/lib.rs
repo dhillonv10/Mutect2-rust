@@ -17,6 +17,7 @@ pub mod libs;
 pub mod local_util;
 pub mod mutect_active;
 pub mod params;
+mod parallel;
 pub mod reference;
 mod store;
 pub mod transformer;
