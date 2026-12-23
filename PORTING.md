@@ -43,3 +43,23 @@ idiomatic beauty. After equivalence, speed.
 * At the end write `crates/<your-crate>/NOTES.md`: public API summary (signatures + one line each), what was ported
   from which Java class, every known deviation / unported branch, and how it was tested. Your final message should be a
   brief summary of the same (API, deviations, test status) - be honest about anything unverified.
+
+## Phase 2 (feature completion) addendum - overrides the rules above where they conflict
+* The base port is finished and byte-identical to GATK on 17 configurations (see README.md, benchmarks/). Each crate's NOTES.md
+  documents its API. You work in YOUR OWN git worktree on your own branch (path given in your brief): build, test and
+  COMMIT there (`git add -A && git commit`, author flags `-c user.name=Claude -c user.email=noreply@anthropic.com`; never push,
+  never touch other worktrees or /home/user/mutect2-rs itself). Several people work on other branches at the same time and the
+  branches will be merged afterwards, so keep edits to shared files (crates/mutect2-rs/src/main.rs, engine.rs of m2-genotype,
+  Params structs) minimal, additive and localized (new modules/files for new code, new optional fields with defaults), and do
+  not reformat or reorganize existing code.
+* Hard invariant: with default arguments the output must stay byte-identical to GATK. Before finishing, run
+  `/home/user/bench/validate_all.sh 4` equivalents FROM YOUR WORKTREE BINARY: use
+  `M2RS=<your worktree>/target/release/mutect2-rs /home/user/bench/validate_all.sh 4` (15 lines must all say IDENTICAL), and
+  `cargo test --release --workspace` must pass.
+* Verify every new feature against real GATK (jar at /home/user/ref/gatk-4.6.1.0/gatk-package-4.6.1.0-local.jar; data in
+  /home/user/data: DREAM tumor_N/normal_N.bam, hcc/HCC1143*.bam, NA12878 BAMs, very-small-gnomad.vcf, reference
+  human_g1k_v37.20.21.fasta). Target is byte-identical output files (non-header lines) unless impossible; document every residual
+  difference. Scratch space: /tmp/claude-0/s/172531291293/scratchpad/<your-branch>/. The machine has 4 cores shared by 4 people:
+  keep GATK runs to small intervals where possible and do not run more than one heavy job at a time.
+* Update the relevant NOTES.md, add tests with checked-in fixtures (< 3 MB per feature), and finish with a concise honest report:
+  what works, exactness vs GATK with numbers, what is unported/unverified, files changed, CLI flags added.
