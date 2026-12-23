@@ -9,7 +9,9 @@ pub mod get_pileup_summaries;
 pub mod intervals;
 pub mod locus;
 pub mod pileup_summary;
+pub mod pon;
 pub mod segmenter;
+pub mod vcf_index;
 pub mod vcfio;
 pub mod walkers;
 

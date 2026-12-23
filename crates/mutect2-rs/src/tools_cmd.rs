@@ -30,6 +30,8 @@ pub fn dispatch() -> Option<Res<()>> {
         Some("GetNormalArtifactData") => Some(get_normal_artifact_data(&argv)),
         Some("GatherNormalArtifactData") => Some(gather_normal_artifact_data(&argv)),
         Some("MergeMutectStats") => Some(merge_mutect_stats(&argv)),
+        Some("CreateSomaticPanelOfNormals") => Some(create_somatic_panel_of_normals(&argv)),
+        Some("IndexFeatureFile") => Some(index_feature_file(&argv)),
         _ => None,
     }
 }
@@ -368,4 +370,93 @@ pub fn merge_mutect_stats(argv: &[String]) -> Res<()> {
     let usage = "mutect2-rs MergeMutectStats - port of GATK MergeMutectStats\n\nusage: mutect2-rs MergeMutectStats -stats a.vcf.stats [-stats b.vcf.stats ...] -O merged.stats\n";
     let (inputs, output) = inputs_and_output(argv, &["-stats", "--stats"], usage)?;
     m2_tools::walkers::merge_mutect_stats(&inputs, std::path::Path::new(&output)).map_err(boxed)
+}
+
+/// `mutect2-rs CreateSomaticPanelOfNormals <args>`
+pub fn create_somatic_panel_of_normals(argv: &[String]) -> Res<()> {
+    let usage = "mutect2-rs CreateSomaticPanelOfNormals - port of GATK CreateSomaticPanelOfNormals\n\n\
+usage: mutect2-rs CreateSomaticPanelOfNormals -V normals.vcf -O pon.vcf[.gz] [options]\n\n\
+  -V, --variant FILE                 multi-sample VCF of the normals, each called by Mutect2 with --max-mnp-distance 0\n\
+                                     (GenomicsDB workspaces are not read: export one with SelectVariants -V gendb://...)\n\
+  -O, --output FILE                  the panel of normals (.vcf, or .vcf.gz with a .tbi index)\n\
+  --min-sample-count N               samples that must have the variant (2)\n\
+  --germline-resource FILE           population VCF with AF, to keep germline variants out of the panel\n\
+  --max-germline-probability X       skip genotypes with a germline probability above this (0.5)\n\
+  -R, --reference FILE               accepted, not needed\n\
+  --create-output-variant-index BOOL (true)   --create-output-variant-md5 BOOL (false)\n\
+  --quiet\n";
+    let mut a = m2_tools::pon::PonArgs::default();
+    let (mut variants, mut output) = (None::<String>, None::<String>);
+    let (mut quiet, mut index, mut md5) = (false, true, false);
+    let mut it = argv.iter().cloned();
+    while let Some(k) = it.next() {
+        let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
+        match k.as_str() {
+            "-V" | "--variant" => {
+                if variants.is_some() {
+                    return Err("CreateSomaticPanelOfNormals takes one -V (a multi-sample VCF)".into());
+                }
+                variants = Some(val()?)
+            }
+            "-O" | "--output" => output = Some(val()?),
+            "-R" | "--reference" => {
+                val()?;
+            }
+            "--min-sample-count" => a.min_sample_count = num(&k, val()?)?,
+            "--germline-resource" => a.germline_resource = Some(PathBuf::from(val()?)),
+            "--max-germline-probability" => a.max_germline_probability = num(&k, val()?)?,
+            "--create-output-variant-index" | "-OVI" => index = boolean(&k, val()?)?,
+            "--create-output-variant-md5" | "-OVM" => md5 = boolean(&k, val()?)?,
+            "--quiet" => quiet = true,
+            "-h" | "--help" => {
+                print!("{usage}");
+                return Ok(());
+            }
+            o => return Err(format!("unknown argument {o}\n\n{usage}").into()),
+        }
+    }
+    a.variants = PathBuf::from(variants.ok_or_else(|| format!("-V is required\n\n{usage}"))?);
+    a.output = PathBuf::from(output.ok_or_else(|| format!("-O is required\n\n{usage}"))?);
+    let (n_read, n_written) = m2_tools::pon::run_create_somatic_panel_of_normals(&a).map_err(boxed)?;
+    m2_tools::vcf_index::finish_vcf_output(&a.output, index, md5).map_err(boxed)?;
+    if !quiet {
+        eprintln!("CreateSomaticPanelOfNormals: {n_read} variants read, {n_written} written to {}", a.output.display());
+    }
+    Ok(())
+}
+
+fn boolean(k: &str, v: String) -> Res<bool> {
+    match v.as_str() {
+        "true" | "TRUE" | "True" | "T" => Ok(true),
+        "false" | "FALSE" | "False" | "F" => Ok(false),
+        _ => Err(format!("{k}: '{v}' is not a boolean").into()),
+    }
+}
+
+/// `mutect2-rs IndexFeatureFile -I x.vcf.gz`: the tabix index of a block-gzipped VCF.
+pub fn index_feature_file(argv: &[String]) -> Res<()> {
+    let usage = "mutect2-rs IndexFeatureFile - tabix index of a block-gzipped VCF (GATK IndexFeatureFile for .vcf.gz)\n\nusage: mutect2-rs IndexFeatureFile -I calls.vcf.gz [-O calls.vcf.gz.tbi]\n\nUncompressed VCFs (Tribble .idx) are not supported.\n";
+    let (mut input, mut output) = (None::<String>, None::<String>);
+    let mut it = argv.iter().cloned();
+    while let Some(k) = it.next() {
+        let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
+        match k.as_str() {
+            "-I" | "--input" => input = Some(val()?),
+            "-O" | "--output" => output = Some(val()?),
+            "--quiet" => {}
+            "-h" | "--help" => {
+                print!("{usage}");
+                return Ok(());
+            }
+            o => return Err(format!("unknown argument {o}\n\n{usage}").into()),
+        }
+    }
+    let input = input.ok_or_else(|| format!("-I is required\n\n{usage}"))?;
+    let made = m2_tools::vcf_index::write_tabix_index(std::path::Path::new(&input)).map_err(boxed)?;
+    if let Some(o) = output {
+        if std::path::Path::new(&o) != made {
+            std::fs::rename(&made, &o)?;
+        }
+    }
+    Ok(())
 }

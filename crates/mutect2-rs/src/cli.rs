@@ -200,21 +200,23 @@ const NO_EFFECT: &[(&str, bool)] = &[
     ("add-output-vcf-command-line", false), ("add-output-sam-program-record", false), ("disable-bam-index-caching", false),
     ("cloud-index-prefetch-buffer", true), ("cloud-prefetch-buffer", true), ("gcs-max-retries", true),
     ("gcs-project-for-requester-pays", true), ("create-output-variant-index", false), ("create-output-variant-md5", false),
+    // [tools] these four are acted on by out_cmd.rs
+    ("create-output-bam-md5", false), ("sites-only-vcf-output", false),
     ("smith-waterman", true), ("max-variants-per-shard", true), ("showHidden", false), ("read-index", true),
 ];
 const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater"), ("-jdk-inflater", "use-jdk-inflater"), ("-VS", "read-validation-stringency"),
     ("-DBIC", "disable-bam-index-caching"), ("-CIPB", "cloud-index-prefetch-buffer"), ("-CPB", "cloud-prefetch-buffer"), ("-gcs-retries", "gcs-max-retries"),
-    ("-OVI", "create-output-variant-index"), ("-OVM", "create-output-variant-md5")];
+    ("-OVI", "create-output-variant-index"), ("-OVM", "create-output-variant-md5"), ("-OBM", "create-output-bam-md5")];
 
 /// The remaining arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden false`: recognised, not ported.
 const GATK_UNSUPPORTED: &[&str] = &[
-    "annotations-to-exclude", "-AX", "arguments_file", "create-output-bam-md5", "-OBM",
+    "annotations-to-exclude", "-AX", "arguments_file",
     "disable-sequence-dictionary-validation", "dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
     "enable-dynamic-read-disqualification-for-genotyping", 
     "flow-order-for-annotations", "founder-id", "gatk-config-file", "graph-output", "-graph", "interval-merging-rule", "-imr",
     "interval-set-rule", "-isr", "inverted-read-filter", "-XRF", "lenient", "-LE", "mutect3-alt-downsample", "mutect3-dataset",
     "mutect3-non-artifact-ratio", "mutect3-ref-downsample", "mutect3-training-mode", "mutect3-training-truth",
-    "native-pair-hmm-use-double-precision", "pedigree", "-ped", "read-filter", "-RF", "sequence-dictionary", "sites-only-vcf-output",
+    "native-pair-hmm-use-double-precision", "pedigree", "-ped", "read-filter", "-RF", "sequence-dictionary",
     "tumor-sample", "-tumor", "use-pdhmm", "version", "debug-assembly", "-debug",
     "disable-tool-default-annotations", "disable-tool-default-read-filters", "enable-all-annotations",
     "flow-assembly-collapse-partial-mode", "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
@@ -269,6 +271,9 @@ optional true/false. A GATK Mutect2 argument that is not listed here is rejected
     s.push_str(&DISABLEABLE_READ_FILTERS.iter().map(|x| x.0).collect::<Vec<_>>().join(", "));
     s.push_str("\n\nAccepted for compatibility with GATK command lines, without effect on the output:\n  ");
     s.push_str(&NO_EFFECT.iter().map(|x| format!("--{}", x.0)).collect::<Vec<_>>().join(", "));
+    s.push_str("\n\nOutput files: -O x.vcf.gz is block-gzipped and gets a tabix index x.vcf.gz.tbi (--create-output-variant-index\n\
+  false: no index; an uncompressed VCF gets no .idx). --create-output-variant-md5 and --create-output-bam-md5 write\n\
+  <file>.md5, --sites-only-vcf-output drops the genotype columns.");
     s.push_str("\n\nInputs: BAM or CRAM reads, plain or bgzip-compressed FASTA.\n\
 Not ported (rejected with an error): --read-filter, --annotations-to-exclude and annotations other than those\n\
   above, the linked de Bruijn graph, pileup detection, flow-based and DRAGEN options, Mutect3 dataset output.\n");

@@ -9,6 +9,11 @@ pub fn open_text(path: &Path) -> Res<Box<dyn BufRead>> {
     m2_filter::vcf::open_text(path).map_err(|e| e.to_string().into())
 }
 
+/// Creates a text output; `.gz`/`.bgz` names are written block-gzipped.
+pub fn create_text(path: &Path) -> Res<Box<dyn std::io::Write>> {
+    m2_filter::vcf::create_text(path).map_err(|e| e.to_string().into())
+}
+
 /// `Allele.wouldBeSymbolicAllele`: `<...>`, breakends, single breakends.
 pub fn is_symbolic(allele: &str) -> bool {
     let b = allele.as_bytes();
