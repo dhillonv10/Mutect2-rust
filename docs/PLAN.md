@@ -1,0 +1,68 @@
+# Plan: porting what remains
+
+Goal: everything around GATK 4.6.1.0 Mutect2 that is not yet ported, each piece verified against real GATK,
+then a realism campaign. Work is done **one stage at a time, one agent at a time**. A stage ends with: merged
+into `main`, 15-configuration regression byte-identical, `cargo test --release --workspace` passing, README
+updated, pushed. Nothing is started in parallel with a running stage.
+
+## Status
+
+| # | Stage | Branch | State |
+|---|---|---|---|
+| 1 | Companion tools | `p3/tools` | in progress |
+| 2 | Engine surface: all read filters, annotations, remaining arguments | `p3/cli` | paused, partial WIP commit |
+| 3 | Caller engine A: linked de Bruijn graph, pileup detection, small assembly/likelihood arguments | `p3/graph` | paused, partial WIP commit |
+| 4 | FilterAlignmentArtifacts and mitochondria tools; first run on real chrM data | `p3/faa` | paused, partial WIP commit |
+| 5 | Realism campaign (no new features; find and fix bugs) | `p3/realism` | paused, barely started |
+| 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/graph` (continue) | not started |
+| 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `main` | not started |
+
+Update this table at the end of every stage.
+
+## Stages
+
+1. **Companion tools.** `GetPileupSummaries`, `CalculateContamination`, `GatherPileupSummaries`,
+   `MergeMutectStats`, `CollectF1R2Counts`, `CreateSomaticPanelOfNormals` (VCF input; GenomicsDB out of scope),
+   tabix index / MD5 outputs, `##contig assembly=` header attribute, `--sites-only-vcf-output`.
+   Done when the all-Rust chain (call, learn priors, pileup summaries, contamination, filter) equals the all-GATK
+   chain on the HCC1143 pair.
+2. **Engine surface.** `--read-filter` with every GATK read filter, `--disable-read-filter` for all defaults,
+   every annotation / annotation group / exclusion, interval set and merging rules, `--tumor-sample`,
+   `--sequence-dictionary`, differing dictionaries, `--arguments_file`, hidden arguments. Done when the
+   unsupported list in `crates/mutect2-rs/src/cli.rs` holds only names owned by stages 3 and 6.
+3. **Caller engine A.** `--linked-de-bruijn-graph`, `--pileup-detection` and its arguments, `--graph-output`,
+   `--debug-assembly`, `--pair-hmm-results-file`, `--soft-clip-low-quality-ends`,
+   `--enable-dynamic-read-disqualification-for-genotyping`, `--native-pair-hmm-use-double-precision`.
+4. **FilterAlignmentArtifacts and mitochondria tools.** Needs BWA-MEM: if its licence is GPL it must not be
+   copied into this Apache-2.0 repository (optional feature or external `bwa`). `NuMTFilterTool`,
+   `MTLowHeteroplasmyFilterTool`, and the whole mitochondria chain on the real chrM test data in the GATK
+   repository.
+5. **Realism campaign.** GATK's own integration-test inputs, other references and contig naming, very deep
+   data, malformed inputs, fuzz comparison of random regions and argument combinations, thread-count
+   independence, memory with a large germline resource, AVX2 PairHMM flavour if GATK can be made to run it,
+   scattered whole-workflow run. Output: `docs/realism.md`. Placed after stage 4 so it also covers stages 1-4.
+6. **Caller engine B.** Flow-based mode and its ~25 arguments, DRAGstr parameters, Mutect3 dataset output.
+   Lowest user value and least test data; last so it can be dropped without affecting the rest.
+7. **Final pass.** Re-run every comparison script on the merged build, update README and figures.
+
+## Rules for every stage
+
+- One agent. Brief = the stage text above plus `PORTING.md` (phase 2 addendum).
+- Commit and push the stage branch at every working milestone, so an interruption loses little.
+- Merge into `main` as soon as the stage passes; the next stage starts from the new `main`.
+- No stage starts automatically after another: one stage per usage window.
+
+## Rebuilding the test environment
+
+The session container is temporary. The repository holds the code, fixtures and scripts; the large inputs do not
+live in it and must be fetched again in a fresh container:
+
+- GATK 4.6.1.0 release zip: `https://github.com/broadinstitute/gatk/releases/download/4.6.1.0/gatk-4.6.1.0.zip`
+- GATK and htsjdk sources at the matching tags (for reading the Java and for test resources)
+- DREAM BAMs, NA12878 BAMs, references, small gnomAD: `src/test/resources/large/` of the GATK repository via
+  `https://media.githubusercontent.com/media/broadinstitute/gatk/4.6.1.0/src/test/resources/large/...`
+  (for example `mutect/dream_synthetic_bams/tumor_1.bam`)
+- HCC1143 pair: `https://storage.googleapis.com/gatk-best-practices/somatic-b37/HCC1143.bam` and
+  `HCC1143_normal.bam` (with `.bai`), sliced to contigs 20 and 21
+- Comparison scripts: `benchmarks/validation/` (paths inside them assume `/home/user/data`, `/home/user/bench`,
+  `/home/user/ref`)
