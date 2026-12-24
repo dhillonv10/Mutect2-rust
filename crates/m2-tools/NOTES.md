@@ -84,8 +84,21 @@ in the tool). Output: the `.tar.gz` of `<sample>.ref_histogram`, `<sample>.alt_h
 Same walker and filters. Per locus: counts of non-reference A/C/G/T, "before insertion" and "before deletion
 start" per tumor and normal; the first maximum of the normal counts picks the allele; the record is kept
 with probability `max(1 - tumorPValue, 0.05)` drawn from `java.util.Random(47382911)`
-(`Utils.getRandomGenerator()`), exactly in GATK's order of draws. `--max-depth-per-sample` is refused: in
-GATK the downsamplers draw from the same global generator, which the port does not interleave.
+(`Utils.getRandomGenerator()`), exactly in GATK's order of draws.
+
+`--max-depth-per-sample` (stage 8): in GATK the `ReservoirDownsampler`s of the locus iterator draw from the same
+global generator as the tool, so the two sequences of draws are interleaved (`LocusWalker::walk_with_apply`,
+which hands the walker's generator to the tool's callback):
+
+* without `-L`/`-XL` the locus iterator is consumed directly: the reads starting at locus k are downsampled,
+  then `apply(k)` draws;
+* with `-L` or `-XL` GATK wraps the iterator in `IntervalOverlappingIterator`, which fetches the next
+  overlapping locus before it hands out the current one: the downsampling draws for locus k+1 come before the
+  draw of `apply(k)`.
+
+Compared with GATK: DREAM 1 without intervals at depths 5, 15 and 40 and with `-XL 21`; DREAM 4 `-L` at 20 and
+50; HCC1143 `-L` x2 at 30 and `-L -XL -ip` at 100; three runs on the test fixture (161 to 973 rows each). All
+tables identical.
 
 ### CreateSomaticPanelOfNormals
 Reads **one multi-sample VCF** (`-V`, plain or gzip). Germline probability, artifact beta-binomial
@@ -147,7 +160,6 @@ the contaminant at the informative (hom-alt) sites, where the two capture kits d
 
 * GenomicsDB input, and GenomicsDBImport-style merging, for the panel of normals.
 * Tribble `.idx` for uncompressed VCF output.
-* `GetNormalArtifactData --max-depth-per-sample`.
 * `CalculateContamination`: only tables of one sample per file (what GetPileupSummaries writes).
 * GetPileupSummaries on several samples in one run agrees with GATK in the case tested (two BAMs); the
   table carries the first sample name of the header as in GATK.

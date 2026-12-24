@@ -243,7 +243,6 @@ Known caveats of these features:
 - **`--disable-tool-default-read-filters`** without other filters lets reads without a position through; GATK then stops with a NullPointerException, `mutect2-rs` writes calls. There is nothing to compare them with.
 - **Leniencies:** `mutect2-rs` does not need an index for a resource or `-V` VCF, a `.dict` next to the reference, or `-R` for `FilterMutectCalls -L`; for CRAM input it does not check that the reference contains every contig of the merged dictionary. Where GATK can be made to run by adding the missing file, the outputs are the same.
 - **Mitochondria data:** the real chrM inputs are small GATK test BAMs (at most 34 records per run). The steps of the GATK mitochondria workflow that are not Mutect2-specific (`VariantFiltration` with the blacklist mask, `LeftAlignAndTrimVariants`, `SelectVariants`, Picard liftover and merge) are not ported.
-- **`GetNormalArtifactData --max-depth-per-sample`** is refused: the tool and the downsamplers share GATK's global random generator.
 - **Untested inputs:** more than one contamination table per sample set.
 - The VCF headers carry `##Mutect2RsCommandLine` instead of `##GATKCommandLine`. An uncompressed `.vcf` output gets no Tribble `.idx` (a `.vcf.gz` gets its `.tbi`).
 
@@ -316,7 +315,6 @@ python3 benchmarks/run_tool_benchmarks.py && python3 benchmarks/make_tool_figure
 - **Ported:** Mutect2 with all of its arguments (tumor-only, tumor-normal, several tumors and normals; GVCF and BP_RESOLUTION, bamout, force-calling, mitochondria mode, F1R2 collection, linked de Bruijn graph, pileup detection, flow-based mode, DRAGstr parameters, Mutect3 dataset, every read filter and annotation, CRAM, differing sequence dictionaries), and 15 tools around it: `FilterMutectCalls`, `LearnReadOrientationModel`, `CollectF1R2Counts`, `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `IndexFeatureFile`, `FilterAlignmentArtifacts`, `BwaMemIndexImageCreator`, `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool`.
 - **Not ported:**
   - GenomicsDB: `gendb://` input of `CreateSomaticPanelOfNormals`, and `GenomicsDBImport` itself. The panel is built from a multi-sample VCF instead.
-  - `GetNormalArtifactData --max-depth-per-sample`.
   - A Tribble `.idx` next to an uncompressed VCF output.
   - `CalibrateDragstrModel` and `ComposeSTRTableFile` (the DRAGstr parameter file is read, not made).
   - The steps of the Broad workflows that are not Mutect2 tools: Picard (`MergeVcfs`, `MergeBamOuts`, liftover), `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants`, Funcotator, and the Mutect3 (Permutect) model itself.

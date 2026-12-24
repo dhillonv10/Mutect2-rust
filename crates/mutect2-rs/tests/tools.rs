@@ -185,6 +185,17 @@ fn get_normal_artifact_data() {
     run(&["GetNormalArtifactData", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "-O", &out,
         "-RF", "MateDifferentStrandReadFilter", "--minimum-mapping-quality", "30", "-DF", "NotDuplicateReadFilter", "-RF", "ReadLengthReadFilter", "--min-read-length", "90"]);
     same_file(Path::new(&out), &fx("walkers/nad_rf.tsv"));
+    // --max-depth-per-sample: the downsamplers and the tool draw from one generator; with -L / -XL GATK reads one
+    // locus ahead, which moves the tool's draw behind the downsampling of the next locus
+    for (extra, expected) in [(&["--max-depth-per-sample", "8"][..], "walkers/nad_ds8.tsv"),
+                              (&["--max-depth-per-sample", "8", "-L", "20:1-6000", "--error-prob", "0.02"][..], "walkers/nad_ds8_L.tsv"),
+                              (&["--max-depth-per-sample", "3", "-XL", "20:2000-3000"][..], "walkers/nad_ds3_XL.tsv")] {
+        let out = p(&d, "nad_ds.tsv");
+        let mut a = vec!["GetNormalArtifactData", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "-O", &out].into_iter().map(str::to_string).collect::<Vec<_>>();
+        a.extend(extra.iter().map(|s| s.to_string()));
+        run(&a.iter().map(String::as_str).collect::<Vec<_>>());
+        same_file(Path::new(&out), &fx(expected));
+    }
     // GATK's messages for a filter that does not exist and for an argument of a filter that is not enabled
     let e = run_err(&["GetNormalArtifactData", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "-O", &out, "-RF", "NoSuchReadFilter"]);
     assert!(e.contains("Unrecognized read filter name: NoSuchReadFilter"), "{e}");

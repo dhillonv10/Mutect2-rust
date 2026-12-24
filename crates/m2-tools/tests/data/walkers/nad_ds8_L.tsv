@@ -1,0 +1,7 @@
+normal_alt	normal_dp	tumor_alt	tumor_dp	downsampling	type
+1	27	0	31	0.05	SNV
+1	28	0	32	0.05	SNV
+1	36	0	31	0.05	SNV
+1	31	1	33	0.5134054775281949	SNV
+1	10	0	14	0.05	SNV
+1	16	1	18	0.6951353308570329	SNV
