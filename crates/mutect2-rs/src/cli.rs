@@ -37,6 +37,10 @@ pub struct Args {
     pub timing_json: Option<String>,
     /// `--assembly-region-out`
     pub assembly_region_out: Option<String>,
+    /// `--interval-set-rule` / `--interval-merging-rule`
+    pub interval_rules: crate::intervals::IntervalRules,
+    /// `--sequence-dictionary`
+    pub sequence_dictionary: Option<String>,
     /// `--mitochondria-mode`
     pub mitochondria: bool,
     /// `--annotation OriginalAlignment` (added automatically by `--mitochondria-mode`)
@@ -100,6 +104,12 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
         a("exclude-intervals", &["-XL"], Val, "STR|FILE", "intervals to exclude (repeatable)"),
         a("interval-padding", &["-ip"], Val, "INT", "bases added to each side of every -L interval [0]"),
         a("interval-exclusion-padding", &["-ixp"], Val, "INT", "bases added to each side of every -XL interval [0]"),
+        a("interval-set-rule", &["-isr"], Val, "RULE", "UNION or INTERSECTION of the -L arguments [UNION]"),
+        a("interval-merging-rule", &["-imr"], Val, "RULE", "ALL (merge abutting intervals) or OVERLAPPING_ONLY [ALL]"),
+        a("sequence-dictionary", &[], Val, "FILE", "master sequence dictionary (.dict), validated against the reads"),
+        a("disable-sequence-dictionary-validation", &[], Flag, "", "skip the reads / reference sequence dictionary validation"),
+        a("arguments_file", &[], Val, "FILE", "read more arguments from a file (repeatable; '#' starts a comment)"),
+        a("version", &[], Flag, "", "print the version and exit"),
         a("germline-resource", &[], Val, "FILE", "population VCF with AF (plain or gz)"),
         a("panel-of-normals", &["-pon"], Val, "FILE", "panel of normals VCF"),
         a("alleles", &[], Val, "FILE", "force-call the alleles of this VCF (plain or gz) in addition to discovered ones"),
@@ -249,24 +259,28 @@ const NO_EFFECT: &[(&str, bool)] = &[
     ("add-output-vcf-command-line", false), ("add-output-sam-program-record", false), ("disable-bam-index-caching", false),
     ("cloud-index-prefetch-buffer", true), ("cloud-prefetch-buffer", true), ("gcs-max-retries", true),
     ("gcs-project-for-requester-pays", true), ("create-output-variant-index", false), ("create-output-variant-md5", false),
-    // [tools] these four are acted on by out_cmd.rs
-    ("create-output-bam-md5", false), ("sites-only-vcf-output", false),
-    ("smith-waterman", true), ("max-variants-per-shard", true), ("showHidden", false), ("read-index", true),
+    // [tools] add-output-vcf-command-line and these three are acted on by out_cmd.rs
+    ("create-output-bam-md5", false), ("sites-only-vcf-output", false), ("max-variants-per-shard", true),
+    ("smith-waterman", true), ("showHidden", false), ("read-index", true),
+    // M2ArgumentCollection.tumorSample is read nowhere; --lenient only relaxes htsjdk's VCF header checks on output;
+    // the GATK config file holds JVM / engine system properties
+    ("tumor-sample", true), ("lenient", false), ("gatk-config-file", true),
 ];
 const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater"), ("-jdk-inflater", "use-jdk-inflater"), ("-VS", "read-validation-stringency"),
     ("-DBIC", "disable-bam-index-caching"), ("-CIPB", "cloud-index-prefetch-buffer"), ("-CPB", "cloud-prefetch-buffer"), ("-gcs-retries", "gcs-max-retries"),
-    ("-OVI", "create-output-variant-index"), ("-OVM", "create-output-variant-md5"), ("-OBM", "create-output-bam-md5")];
+    ("-OVI", "create-output-variant-index"), ("-OVM", "create-output-variant-md5"), ("-OBM", "create-output-bam-md5"),
+    ("-tumor", "tumor-sample"), ("-LE", "lenient")];
 
-/// The remaining arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden false`: recognised, not ported.
+/// The remaining arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden true`: recognised, not ported. All of them
+/// select engine features (assembly, likelihood, flow-based and Mutect3 code), none is a command-line engine argument.
 const GATK_UNSUPPORTED: &[&str] = &[
-    "arguments_file",
-    "disable-sequence-dictionary-validation", "dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
+"dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
     "enable-dynamic-read-disqualification-for-genotyping", 
-    "flow-order-for-annotations", "gatk-config-file", "graph-output", "-graph", "interval-merging-rule", "-imr",
-    "interval-set-rule", "-isr", "lenient", "-LE", "mutect3-alt-downsample", "mutect3-dataset",
+    "flow-order-for-annotations", "graph-output", "-graph", 
+    "mutect3-alt-downsample", "mutect3-dataset",
     "mutect3-non-artifact-ratio", "mutect3-ref-downsample", "mutect3-training-mode", "mutect3-training-truth",
-    "native-pair-hmm-use-double-precision", "sequence-dictionary",
-    "tumor-sample", "-tumor", "use-pdhmm", "version", "debug-assembly", "-debug",
+    "native-pair-hmm-use-double-precision",
+    "use-pdhmm", "debug-assembly", "-debug",
     "flow-assembly-collapse-partial-mode", "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
     "flow-filter-alleles-qual-threshold", "flow-filter-alleles-sor-threshold", "flow-filter-lone-alleles", "flow-lump-probs",
     "flow-matrix-mods", "flow-mode", "flow-probability-scaling-factor", "flow-quantization-bins",
@@ -275,6 +289,23 @@ const GATK_UNSUPPORTED: &[&str] = &[
     "keep-boundary-flows", "likelihood-calculation-engine", "linked-de-bruijn-graph", "mutect3-dataset-mode", "pair-hmm-results-file",
     "pileup-detection", "reference-model-deletion-quality", "soft-clip-low-quality-ends", "use-pdhmm-overlap-optimization",
     "dirichlet-keep-prior-in-count", "dirichlet-prior-pseudo-count", "pseudo-count-weight-decay-rate",
+    // [cli] advanced / hidden assembly, trimming, pileup-detection, PDHMM and flow arguments (`--showHidden true`): engine
+    // features of the assembly and likelihood crates, not of the command line
+    "capture-assembly-failure-bam", "debug-assembly-variants-out", "debug-graph-transformations", "disable-artificial-haplotype-recovery",
+    "enable-legacy-assembly-region-trimming", "enable-legacy-graph-cycle-detection", "error-correct-reads", "error-correction-log-odds",
+    "fallback-gga-if-pdhmm-fails", "flow-hmm-engine-flat-deletion-penatly", "flow-hmm-engine-flat-insertion-penatly",
+    "flow-hmm-engine-min-indel-adjust", "haplotype-debug-histogram-output", "kmer-length-for-read-error-correction",
+    "make-determined-haps-from-pd-code", "max-extension-into-assembly-region-padding-legacy", "min-observations-for-kmer-to-be-solid",
+    "num-matching-bases-in-dangling-end-to-recover", "padding-around-indels", "padding-around-snps", "padding-around-strs", "pdhmm-results-file",
+    "pileup-detection-absolute-alt-depth", "pileup-detection-bad-read-tolerance", "pileup-detection-chimeric-read-badness",
+    "pileup-detection-edit-distance-read-badness-for-assembly-filtering-threshold", "pileup-detection-edit-distance-read-badness-threshold",
+    "pileup-detection-enable-indel-pileup-calling", "pileup-detection-indel-alt-threshold", "pileup-detection-proper-pair-read-badness",
+    "pileup-detection-snp-adjacent-to-assembled-indel-range", "pileup-detection-snp-alt-threshold", "pileup-detection-snp-basequality-filter",
+    "pileup-detection-template-mean-badness-threshold", "pileup-detection-template-std-badness-threshold", "print-pileupcalling-status",
+    "alm-interval", "alm-path", "artifical-haplotype-filtering-kmer-size", "dynamic-read-disqualification-threshold", "exact-matching",
+    "flow-assembly-collapse-hmer-size", "flow-filter-alleles-debug-graphs", "flow-likelihood-optimized-comp", "flow-likelihood-parallel-threads",
+    "flow-order-cycle-length", "num-artificial-haplotypes-to-add-per-allele", "override-fragment-softclip-check",
+    "pileup-detection-active-region-phred-threshold", "pileup-detection-filter-assembly-alt-bad-read-tolerance", "trim-to-haplotype",
 ];
 
 pub fn usage() -> String {
@@ -306,12 +337,18 @@ optional true/false. A GATK Mutect2 argument that is not listed here is rejected
     s.push_str("\n\nAnnotation groups (-G; StandardMutectAnnotation is the default):\n  ");
     s.push_str(&m2_genotype::ann_config::GROUPS.join(", "));
     s.push_str("\n\nAccepted for compatibility with GATK command lines, without effect on the output:\n  ");
-    s.push_str(&NO_EFFECT.iter().map(|x| format!("--{}", x.0)).collect::<Vec<_>>().join(", "));
+    const ACTED_ON: &[&str] = &["add-output-vcf-command-line", "create-output-variant-index", "create-output-variant-md5", "create-output-bam-md5", "sites-only-vcf-output", "max-variants-per-shard"];
+    s.push_str(&NO_EFFECT.iter().filter(|x| !ACTED_ON.contains(&x.0)).map(|x| format!("--{}", x.0)).collect::<Vec<_>>().join(", "));
     s.push_str("\n\nOutput files: -O x.vcf.gz is block-gzipped and gets a tabix index x.vcf.gz.tbi (--create-output-variant-index\n\
   false: no index; an uncompressed VCF gets no .idx). --create-output-variant-md5 and --create-output-bam-md5 write\n\
-  <file>.md5, --sites-only-vcf-output drops the genotype columns.");
+  <file>.md5, --sites-only-vcf-output drops the genotype columns, --max-variants-per-shard N writes\n\
+  <output base>.shard_NNNNN.vcf.gz files of at most N records, --add-output-vcf-command-line false omits the\n\
+  command-line and ##source header lines.");
     s.push_str("\n\nInputs: BAM or CRAM reads, plain or bgzip-compressed FASTA.\n\
-Not ported (rejected with an error): the linked de Bruijn graph, pileup detection, flow-based and DRAGEN options, Mutect3 dataset output.\n");
+-L / -XL take chr, chr:pos, chr:start-end, chr:start+, unmapped, .list / .intervals / .interval_list / .bed / .vcf files.\n\
+Not ported (rejected with an error): the linked de Bruijn graph, read error correction, legacy trimming and\n\
+  --padding-around-*, pileup detection, PDHMM, flow-based and DRAGEN options, Mutect3 dataset output, assembly\n\
+  debug outputs, --dirichlet-* / --pseudo-count-weight-decay-rate / --flow-order-for-annotations.\n");
     s
 }
 
@@ -330,7 +367,7 @@ impl Args {
             reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], exclude_intervals: vec![], interval_padding: 0,
             interval_exclusion_padding: 0, output: String::new(), germline: None, pon: None, alleles: None, force_call_filtered: false,
             threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm,
-            quiet: false, timing_json: None, assembly_region_out: None, mitochondria: false, original_alignment_annotation: false,
+            quiet: false, timing_json: None, assembly_region_out: None, interval_rules: Default::default(), sequence_dictionary: None, mitochondria: false, original_alignment_annotation: false,
             active: ActiveParams::default(), assembly: AssemblyParams::default(), likelihood: LikelihoodParams::default(),
             genotyping: GenotypingParams::default(), ext: crate::ext::ExtArgs::default(), f1r2_tar_gz: None, f1r2: m2_active::F1r2Params::default(),
             gvcf_lod_bands: Vec::new(), annotation_args: Default::default(), read_filters: Default::default(), keep_intervals: Vec::new(), read_filter_chain: false, warnings: Vec::new(), set: HashSet::new(),
@@ -351,6 +388,12 @@ impl Args {
             "exclude-intervals" => self.exclude_intervals.push(v.to_string()),
             "interval-padding" => self.interval_padding = num(long, v)?,
             "interval-exclusion-padding" => self.interval_exclusion_padding = num(long, v)?,
+            "interval-set-rule" => self.interval_rules.intersection = match v { "UNION" => false, "INTERSECTION" => true, _ => return Err(format!("A USER ERROR has occurred: Argument interval-set-rule has a bad value: {v}. '{v}' is not a valid value for IntervalSetRule. Allowed values are [UNION, INTERSECTION]").into()) },
+            "interval-merging-rule" => self.interval_rules.overlapping_only = match v { "ALL" => false, "OVERLAPPING_ONLY" => true, _ => return Err(format!("A USER ERROR has occurred: Argument interval-merging-rule has a bad value: {v}. '{v}' is not a valid value for IntervalMergingRule. Allowed values are [ALL, OVERLAPPING_ONLY]").into()) },
+            "sequence-dictionary" => self.sequence_dictionary = Some(v.to_string()),
+            "disable-sequence-dictionary-validation" => self.active.skip_dictionary_validation = flag()?,
+            "arguments_file" => {} // expanded before parsing
+            "version" => { println!("mutect2-rs {} (Rust port of GATK Mutect2 4.6.1.0)", env!("CARGO_PKG_VERSION")); std::process::exit(0) }
             "germline-resource" => self.germline = Some(v.to_string()),
             "panel-of-normals" => self.pon = Some(v.to_string()),
             "alleles" => self.alleles = Some(v.to_string()),
@@ -548,9 +591,27 @@ impl Args {
 }
 
 /// Parses `argv` (without the program name).
+/// Barclay's `--arguments_file`: the whitespace-separated tokens of the file (lines starting with `#` are
+/// comments) are parsed after the command line; such files do not nest.
+pub(crate) fn expand_arguments_files(argv: Vec<String>) -> Res<Vec<String>> {
+    let mut out = Vec::with_capacity(argv.len());
+    let mut files = Vec::new();
+    let mut it = argv.into_iter();
+    while let Some(tok) = it.next() {
+        if tok == "--arguments_file" { files.push(it.next().ok_or("missing value for --arguments_file")?); }
+        else if let Some(f) = tok.strip_prefix("--arguments_file=") { files.push(f.to_string()); }
+        else { out.push(tok); }
+    }
+    for f in files {
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("A USER ERROR has occurred: I/O error loading arguments file: '{f}' ({e})"))?;
+        for line in text.lines().filter(|l| !l.starts_with('#')) { out.extend(line.split_whitespace().map(str::to_string)); }
+    }
+    Ok(out)
+}
+
 pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
     let mut args = Args::defaults();
-    let mut it = argv.into_iter().peekable();
+    let mut it = expand_arguments_files(argv.into_iter().collect())?.into_iter().peekable();
     while let Some(tok) = it.next() {
         let (name, inline) = match tok.split_once('=') { Some((n, v)) if n.starts_with('-') => (n.to_string(), Some(v.to_string())), _ => (tok.clone(), None) };
         let bare = name.trim_start_matches('-');
@@ -664,9 +725,9 @@ mod tests {
             assert!(seen.insert(d.long.to_string()), "duplicate {}", d.long);
             for al in d.aliases { assert!(seen.insert(al.to_string()), "duplicate {al}"); }
             assert!(!GATK_UNSUPPORTED.contains(&d.long), "{} is both supported and unsupported", d.long);
-            if d.long == "help" { continue; }
+            if d.long == "help" || d.long == "version" { continue; }
             let v = match d.kind { Flag => "true", Val => match d.long {
-                "pair-hmm-implementation" => "LOGLESS_CACHING", "pcr-indel-model" => "NONE", "annotation" => "OriginalAlignment", "annotations-to-exclude" => "Coverage", "pedigree" => "/dev/null",
+                "pair-hmm-implementation" => "LOGLESS_CACHING", "pcr-indel-model" => "NONE", "annotation" => "OriginalAlignment", "interval-set-rule" => "UNION", "interval-merging-rule" => "ALL", "annotations-to-exclude" => "Coverage", "pedigree" => "/dev/null",
                 "annotation-group" => "StandardMutectAnnotation", "disable-read-filter" => "NotDuplicateReadFilter",
                 "emit-ref-confidence" => "GVCF", "read-filter" | "inverted-read-filter" => "PairedReadFilter", "read-filter-tag-op" => "LESS", "keep-reverse-strand-only" => "true", "bam-writer-type" => "NO_HAPLOTYPES", "create-output-bam-index" => "true", "minimum-allele-fraction" => "0.1", _ => "1" } };
             let mut a = Args::defaults();

@@ -120,6 +120,40 @@ fn read_filters_on_tags() {
 }
 
 #[test]
+fn engine_interval_arguments() {
+    // --arguments_file (-L literal + -L VCF file, INTERSECTION, padding, OVERLAPPING_ONLY), -XL, accepted no-ops
+    check("eng_rules_oa", &["-I", "oa.bam", "--arguments_file", "engine.args", "-XL", "21:2470", "--tumor-sample", "x", "--lenient",
+        "--disable-sequence-dictionary-validation", "--sequence-dictionary", "mini.dict"]);
+    // abutting intervals kept apart, chr:start+, unmapped
+    check("eng_abut_oa", &["-I", "oa.bam", "-L", "21:1-2470", "-L", "21:2471-4300", "-L", "21:6000+", "-L", "unmapped", "-imr", "OVERLAPPING_ONLY"]);
+}
+
+#[test]
+fn sharded_output_without_command_line() {
+    let dir = std::env::temp_dir().join(format!("mutect2-rs-shard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("out.vcf");
+    let status = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).current_dir(data())
+        .args(["-R", "mini.fasta", "--quiet", "-I", "oa.bam", "-L", "21", "--max-variants-per-shard", "20", "--add-output-vcf-command-line", "false", "-O"]).arg(&out)
+        .status().unwrap();
+    assert!(status.success());
+    assert!(!out.exists(), "ShardingVCFWriter leaves no unsharded file");
+    let mut records = 0;
+    for i in 0.. {
+        let shard = dir.join(format!("out.shard_{i:05}.vcf.gz"));
+        if !shard.exists() { assert!(i >= 3, "46 records in shards of 20"); break; }
+        assert!(dir.join(format!("out.shard_{i:05}.vcf.gz.tbi")).exists());
+        let text = String::from_utf8(Command::new("gzip").arg("-dc").arg(&shard).output().unwrap().stdout).unwrap();
+        assert!(text.starts_with("##fileformat=VCF") && !text.contains("CommandLine") && !text.contains("##source="));
+        let n = text.lines().filter(|l| !l.starts_with('#')).count();
+        assert!(n <= 20 && n > 0);
+        records += n;
+    }
+    assert_eq!(records, 46);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn unsupported_arguments_are_rejected() {
     for bad in [&["--pileup-detection"][..], &["--no-such-argument"], &["--flow-mode", "STANDARD"]] {
         let out = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).current_dir(data())

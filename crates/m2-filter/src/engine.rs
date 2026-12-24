@@ -604,6 +604,9 @@ fn build_filters_list(args: &FilterArgs) -> Res<Vec<Filter>> {
     Ok(filters)
 }
 
+/// `--add-output-vcf-command-line false`: GATK then writes neither the command-line line nor `##source`.
+pub static OMIT_SOURCE_LINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Everything `FilterMutectCalls` does between reading the input and closing the outputs.
 /// `extra_header_lines`: additional `##` lines (e.g. the command line) merged into the sorted header.
 pub fn run_filter_mutect_calls(input: &VcfFile, args: &FilterArgs, callable_sites: Option<f64>, mut reference: Option<&mut dyn RefSource>, extra_header_lines: &[String], out_vcf: &Path, out_stats: &Path) -> Res<FilterSummary> {
@@ -647,7 +650,7 @@ pub fn run_filter_mutect_calls(input: &VcfFile, args: &FilterArgs, callable_site
     add.push(AS_FILTER_STATUS_LINE.to_string());
     add.push(STRQ_LINE.to_string());
     add.push(FILTERING_STATUS_LINE.to_string());
-    add.push("##source=FilterMutectCalls".to_string());
+    if !OMIT_SOURCE_LINE.load(std::sync::atomic::Ordering::Relaxed) { add.push("##source=FilterMutectCalls".to_string()); }
     add.extend(extra_header_lines.iter().cloned());
     let header_lines = vcf::merged_sorted_header(&input.header.meta_lines, &["filtering_status"], &add);
     // INFO keys this tool may add are Number=A / Integer, never flags

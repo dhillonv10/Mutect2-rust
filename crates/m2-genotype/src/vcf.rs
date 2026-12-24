@@ -65,10 +65,14 @@ pub fn header_lines(seq_dict: &SeqDict, contig_assemblies: Option<&[Option<Strin
     header_lines_with(STATIC_HEADER_LINES, seq_dict, contig_assemblies, samples, is_normal, extra_lines)
 }
 
+/// `--add-output-vcf-command-line false`: GATK then writes neither the command-line line nor `##source`.
+pub static OMIT_SOURCE_LINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// [`header_lines`] with another set of `##FORMAT` / `##INFO` / ... lines (a non-default annotation set).
 pub fn header_lines_with(static_lines: &[&str], seq_dict: &SeqDict, contig_assemblies: Option<&[Option<String>]>, samples: &[String], is_normal: &[bool], extra_lines: &[String]) -> Vec<String> {
     enum L { Plain(String), Contig(usize, String) }
-    let mut lines: Vec<L> = static_lines.iter().map(|s| L::Plain(s.to_string())).collect();
+    let omit_source = OMIT_SOURCE_LINE.load(std::sync::atomic::Ordering::Relaxed);
+    let mut lines: Vec<L> = static_lines.iter().filter(|s| !(omit_source && s.starts_with("##source="))).map(|s| L::Plain(s.to_string())).collect();
     for (i, name) in seq_dict.names.iter().enumerate() {
         let mut s = format!("##contig=<ID={},length={}", name, seq_dict.lengths[i]);
         if let Some(Some(a)) = contig_assemblies.map(|c| c.get(i).cloned().flatten()) {

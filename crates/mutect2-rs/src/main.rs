@@ -53,6 +53,41 @@ pub(crate) struct Pipeline {
 
 /// Opens the inputs and resources and builds the parameter structs. `erc`: reference-confidence mode
 /// (`MTAC.emitReferenceConfidence != NONE`).
+/// `--sequence-dictionary`: GATK validates the master dictionary against the reads and the reference
+/// (`GATKTool.validateSequenceDictionaries`: an error without common contigs or with a common contig of another
+/// length) and then parses the intervals against it. The VCF header keeps the contigs of the reads (verified
+/// against GATK), so apart from the validation the argument changes nothing here.
+fn check_master_dictionary(path: &str, reads: &m2_active::SeqDict, skip_validation: bool, intervals: &[String]) -> Res<()> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("A USER ERROR has occurred: Couldn't read file {path}. Error was: {e}"))?;
+    let mut master: Vec<(String, i64)> = Vec::new();
+    for line in text.lines().filter(|l| l.starts_with("@SQ")) {
+        let field = |k: &str| line.split('\t').find_map(|f| f.strip_prefix(k));
+        let (Some(n), Some(l)) = (field("SN:"), field("LN:").and_then(|l| l.parse::<i64>().ok())) else { return Err(format!("A USER ERROR has occurred: bad @SQ line in {path}: {line}").into()) };
+        master.push((n.to_string(), l));
+    }
+    if master.is_empty() { return Err(format!("A USER ERROR has occurred: {path} has no @SQ lines (--sequence-dictionary needs a .dict file)").into()); }
+    // the intervals are parsed against the master dictionary first
+    for spec in intervals {
+        for iv in intervals::expand_interval(spec)? {
+            if iv.eq_ignore_ascii_case("unmapped") { continue; }
+            let len_of = |name: &str| master.iter().find(|m| m.0 == name).map(|m| m.1);
+            let ok = len_of(&iv).is_some() || iv.rsplit_once(':').is_some_and(|(c, range)| len_of(c).is_some_and(|len| {
+                let nums: Vec<i64> = range.trim_end_matches('+').split('-').filter_map(|x| x.replace(',', "").parse().ok()).collect();
+                !nums.is_empty() && nums.iter().all(|&x| x >= 1 && x <= len)
+            }));
+            if !ok { return Err(format!("A USER ERROR has occurred: Badly formed genome unclippedLoc: Query interval \"{iv}\" is not valid for this input.").into()); }
+        }
+    }
+    if !skip_validation {
+        let common: Vec<(&(String, i64), i64)> = master.iter().filter_map(|m| reads.tid(&m.0).map(|t| (m, reads.len(t)))).collect();
+        if common.is_empty() { return Err("A USER ERROR has occurred: Input files master sequence dictionary and reads have incompatible contigs: No overlapping contigs found.".into()); }
+        if let Some((m, len)) = common.iter().find(|(m, len)| m.1 != *len) {
+            return Err(format!("A USER ERROR has occurred: Input files master sequence dictionary and reads have incompatible contigs: Found contigs with the same name but different lengths:\n  contig master sequence dictionary = {} / {}\n  contig reads = {} / {}.", m.0, m.1, m.0, len).into());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pipeline> {
     // the header is needed to resolve intervals; open once without intervals, then for real
     let probe = Traversal::new(&args.bams, &args.reference, &[], &args.normals, ActiveParams::default())?;
@@ -63,10 +98,15 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
         // ReferenceConfidenceModel.calculateRefConfidence: Utils.validateArg(readLikelihoods.numberOfSamples() == 1, ...)
         return Err(format!("readLikelihoods must contain exactly one sample but it contained {} (--emit-ref-confidence supports a single sample)", probe.header().samples.len()).into());
     }
-    let locs: Vec<Loc> = intervals::resolve(&args.intervals, &args.exclude_intervals, args.interval_padding, args.interval_exclusion_padding, probe.header())?;
+    if let Some(d) = &args.sequence_dictionary { check_master_dictionary(d, &probe.header().seq_dict, args.active.skip_dictionary_validation, &[&args.intervals[..], &args.exclude_intervals[..]].concat())?; }
+    let resolved = intervals::resolve_with(&args.intervals, &args.exclude_intervals, args.interval_padding, args.interval_exclusion_padding, probe.header(), args.interval_rules)?;
+    let locs: Vec<Loc> = resolved.locs;
     drop(probe);
     if args.original_alignment_annotation { m2_active::bam_input::original_alignment::enable_tracking(); }
     let mut active_params = ActiveParams { threads: args.threads, ..args.active.clone() };
+    active_params.traverse_nothing = resolved.nothing;
+    // with a non-default merging rule the list is already sorted and merged the way GATK does it
+    active_params.keep_abutting_intervals = args.interval_rules.overlapping_only;
     if erc {
         // getInitialLogOdds(): DEFAULT_GVCF_LOG_10_ODDS; reference-confidence mode also looks at inactive regions
         active_params.initial_tumor_log10_odds = f64::NEG_INFINITY;
@@ -115,7 +155,10 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     if args.germline.is_some() || args.pon.is_some() || args.alleles.is_some() { traversal.set_locus_resources(Some(Box::new(active_res))); }
 
     let cmdline = format!("##Mutect2RsCommandLine=<ID=mutect2-rs,Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'"));
-    let mut extra_header_lines = vec![cmdline];
+    let mut extra_header_lines = if out_cmd::OutOpts::from_env().vcf_command_line { vec![cmdline] } else {
+        m2_genotype::vcf::OMIT_SOURCE_LINE.store(true, Ordering::Relaxed);
+        Vec::new()
+    };
     if args.original_alignment_annotation {
         extra_header_lines.push("##INFO=<ID=OCM,Number=1,Type=Integer,Description=\"Number of alt reads whose original alignment doesn't match the current contig.\">".to_string());
     }

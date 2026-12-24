@@ -1,6 +1,6 @@
 //! [tools] Output plumbing of the caller and of FilterMutectCalls: block-gzipped VCF output with its tabix index,
 //! `--create-output-variant-index`, `--create-output-variant-md5`, `--create-output-bam-md5`,
-//! `--sites-only-vcf-output`, and the `assembly=` attribute of the `##contig` lines.
+//! `--sites-only-vcf-output`, `--max-variants-per-shard`, and the `assembly=` attribute of the `##contig` lines.
 //!
 //! The four arguments are read straight from the command line (the argument tables only have to accept them).
 
@@ -15,6 +15,10 @@ pub struct OutOpts {
     pub variant_index: bool,
     pub variant_md5: bool,
     pub bam_md5: bool,
+    /// `--max-variants-per-shard` (0 = one output file)
+    pub max_variants_per_shard: usize,
+    /// `--add-output-vcf-command-line` (default true): write the command-line header line
+    pub vcf_command_line: bool,
 }
 
 fn parse_bool(v: &str) -> Option<bool> {
@@ -28,18 +32,25 @@ fn parse_bool(v: &str) -> Option<bool> {
 impl OutOpts {
     /// GATK defaults: index on, the rest off. A flag takes an optional true/false (also as `--flag=value`).
     pub fn from_args(argv: &[String]) -> OutOpts {
-        let mut o = OutOpts { sites_only: false, variant_index: true, variant_md5: false, bam_md5: false };
+        let mut o = OutOpts { sites_only: false, variant_index: true, variant_md5: false, bam_md5: false, max_variants_per_shard: 0, vcf_command_line: true };
         let mut i = 0;
         while i < argv.len() {
             let (name, inline) = match argv[i].split_once('=') {
                 Some((n, v)) if n.starts_with('-') => (n, Some(v)),
                 _ => (argv[i].as_str(), None),
             };
+            if name == "--max-variants-per-shard" {
+                let v = match inline { Some(v) => Some(v.to_string()), None => { i += 1; argv.get(i).cloned() } };
+                o.max_variants_per_shard = v.and_then(|v| v.parse().ok()).unwrap_or(0);
+                i += 1;
+                continue;
+            }
             let slot = match name {
                 "--sites-only-vcf-output" => Some(&mut o.sites_only),
                 "--create-output-variant-index" | "-OVI" => Some(&mut o.variant_index),
                 "--create-output-variant-md5" | "-OVM" => Some(&mut o.variant_md5),
                 "--create-output-bam-md5" | "-OBM" => Some(&mut o.bam_md5),
+                "--add-output-vcf-command-line" => Some(&mut o.vcf_command_line),
                 _ => None,
             };
             if let Some(slot) = slot {
@@ -70,7 +81,44 @@ impl OutOpts {
 
     /// After the VCF is closed: index and md5.
     pub fn finish_vcf(&self, path: &str) -> Res<()> {
+        if self.max_variants_per_shard > 0 { return self.shard_vcf(path); }
         m2_tools::vcf_index::finish_vcf_output(Path::new(path), self.variant_index, self.variant_md5).map_err(|e| e.to_string().into())
+    }
+
+    /// `ShardingVCFWriter`: the finished VCF is rewritten as `<base>.shard_NNNNN.vcf.gz` files (block-gzipped, each
+    /// with the header and at most `--max-variants-per-shard` records; index and md5 as for a single output), where
+    /// `<base>` is the output path without `.vcf` / `.vcf.gz` / `.bcf`. The unsharded file does not remain.
+    fn shard_vcf(&self, path: &str) -> Res<()> {
+        use std::io::BufRead;
+        let base = [".vcf.gz", ".vcf", ".bcf"].iter().find_map(|e| path.strip_suffix(e)).unwrap_or(path);
+        let (mut header, mut shard, mut n, mut w): (Vec<String>, usize, usize, Option<Box<dyn Write + Send>>) = (Vec::new(), 0, 0, None);
+        let name = |i: usize| format!("{base}.shard_{i:05}.vcf.gz");
+        let open = |i: usize, header: &[String]| -> Res<Box<dyn Write + Send>> {
+            let mut w = m2_tools::vcf_index::create_vcf(Path::new(&name(i)), false)?;
+            for h in header { writeln!(w, "{h}")?; }
+            Ok(w)
+        };
+        let close = |i: usize, w: Option<Box<dyn Write + Send>>| -> Res<()> {
+            if let Some(mut w) = w { w.flush()?; drop(w); m2_tools::vcf_index::finish_vcf_output(Path::new(&name(i)), self.variant_index, self.variant_md5).map_err(|e| e.to_string())?; }
+            Ok(())
+        };
+        for line in m2_tools::vcfio::open_text(Path::new(path)).map_err(|e| e.to_string())?.lines() {
+            let line = line?;
+            if line.starts_with('#') { header.push(line); continue; }
+            if w.is_none() { w = Some(open(shard, &header)?); }
+            if n + 1 > self.max_variants_per_shard {
+                close(shard, w.take())?;
+                shard += 1;
+                n = 0;
+                w = Some(open(shard, &header)?);
+            }
+            writeln!(w.as_mut().unwrap(), "{line}")?;
+            n += 1;
+        }
+        if w.is_none() { w = Some(open(shard, &header)?); }
+        close(shard, w.take())?;
+        std::fs::remove_file(path)?;
+        Ok(())
     }
 
     /// After the `--bam-output` file is closed: md5.
@@ -114,6 +162,9 @@ mod tests {
         let o = p("--sites-only-vcf-output -OVI false --create-output-variant-md5 true -OBM");
         assert!(o.sites_only && !o.variant_index && o.variant_md5 && o.bam_md5);
         let o = p("--create-output-variant-index=false --sites-only-vcf-output -I a.bam");
-        assert!(o.sites_only && !o.variant_index);
+        assert!(o.sites_only && !o.variant_index && o.max_variants_per_shard == 0);
+        assert_eq!(p("--max-variants-per-shard 10 -OVM").max_variants_per_shard, 10);
+        assert_eq!(p("--max-variants-per-shard=7").max_variants_per_shard, 7);
+        assert!(p("-O x").vcf_command_line && !p("--add-output-vcf-command-line false").vcf_command_line);
     }
 }

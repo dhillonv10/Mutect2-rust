@@ -469,7 +469,7 @@ impl Traversal {
             }
         }
         let dict = &header.seq_dict;
-        let mut ivs: Vec<Loc> = if intervals.is_empty() {
+        let mut ivs: Vec<Loc> = if params.traverse_nothing { Vec::new() } else if intervals.is_empty() {
             (0..dict.names.len()).map(|i| Loc::new(i as i32, 1, dict.lengths[i])).collect()
         } else { intervals.to_vec() };
         for l in &ivs {
@@ -477,7 +477,7 @@ impl Traversal {
                 return Err(Error::msg(format!("interval {} is outside the sequence dictionary", l)));
             }
         }
-        ivs = sort_and_merge(ivs);
+        if !params.keep_abutting_intervals { ivs = sort_and_merge(ivs); }
         let mut shards: Vec<ShardPlan> = Vec::new();
         for l in ivs {
             match shards.last_mut() { Some(s) if s.tid == l.tid => s.intervals.push(l), _ => shards.push(ShardPlan { tid: l.tid, intervals: vec![l], padded: Vec::new() }) }
@@ -487,7 +487,7 @@ impl Traversal {
             s.padded = sort_and_merge(s.intervals.iter().map(|l| l.expand_within_contig(params.assembly_region_padding, len)).collect());
         }
         // contigs that are only in the reads are an error when (and if) the traversal reaches them
-        reference.check_compatible(dict, &[])?;
+        if !params.skip_dictionary_validation { reference.check_compatible(dict, &[])?; }
         let mut evaluator = MutectActivityEvaluator::new(is_normal.clone(), &params);
         let f1r2 = match &params.f1r2 {
             Some(f) => {
