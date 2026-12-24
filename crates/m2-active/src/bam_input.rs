@@ -197,6 +197,12 @@ pub fn open_indexed(path: &Path, reference: Option<&Path>) -> Result<bam::Indexe
     let is_remote = path.to_str().is_some_and(|s| s.contains("://"));
     if !is_remote {
         if !path.is_file() { return Err(Error::msg(format!("input file {} does not exist or is not a file", path.display()))); }
+        // a SAM text file cannot be indexed, whatever .bai lies next to it (htslib aborts when it seeks in one)
+        let mut magic = [0u8; 4];
+        let n = std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut magic)).map_err(|e| Error::msg(format!("cannot read {}: {}", path.display(), e)))?;
+        if !(n >= 2 && magic[..2] == [0x1f, 0x8b]) && !(n == 4 && &magic == b"CRAM") {
+            return Err(Error::msg(format!("{} is not a BAM or CRAM file (a SAM text file cannot be indexed): traversal by intervals needs indexed inputs (samtools view -b, samtools index)", path.display())));
+        }
         if !index_candidates(path).iter().any(|p| p.is_file()) {
             let sort_order = bam::Reader::from_path(path).ok().and_then(|r| {
                 let text = String::from_utf8_lossy(r.header().as_bytes()).into_owned();
@@ -446,5 +452,21 @@ pub mod original_alignment {
     pub fn has_oa_with_other_contig(name: &str, flags: u16) -> bool {
         if !tracking() { return false; }
         table().read().unwrap().get(&(name.to_string(), flags & MASK)).copied().unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod sam_text_tests {
+    /// A SAM text file next to a BAM index used to abort inside htslib (`free(): invalid pointer`).
+    #[test]
+    fn sam_text_with_a_bam_index_is_a_clean_error() {
+        let dir = std::env::temp_dir().join(format!("m2rs_samtext_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sam = dir.join("x.sam");
+        std::fs::write(&sam, "@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:1\tLN:1000\n@RG\tID:a\tSM:s\nr1\t0\t1\t10\t60\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:a\n").unwrap();
+        std::fs::write(dir.join("x.bai"), b"BAI\x01\x01\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        let e = super::open_indexed(&sam, None).err().expect("must fail").to_string();
+        assert!(e.contains("not a BAM or CRAM file"), "{e}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
