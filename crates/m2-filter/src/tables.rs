@@ -76,6 +76,8 @@ impl Table {
 /// `MutectStats.readFromFile`: the value of the `callable` statistic, if present.
 pub fn read_callable_sites(path: &Path) -> Res<Option<f64>> {
     let t = Table::read(path)?;
+    // TableReader only looks the columns up when a record is read
+    if t.rows.is_empty() { return Ok(None); }
     let (s, v) = (t.col("statistic")?, t.col("value")?);
     for r in 0..t.rows.len() {
         if t.rows[r][s] == "callable" {
@@ -115,4 +117,20 @@ pub fn read_segments(path: &Path) -> Res<(String, Vec<MafSegment>)> {
         v.push(MafSegment { contig: t.rows[r][c].clone(), start: t.int(r, s)?, end: t.int(r, e)?, minor_allele_fraction: t.double(r, m)? });
     }
     Ok((sample, v))
+}
+
+#[cfg(test)]
+mod stats_tests {
+    /// GATK reads a stats file without records as "no callable statistic", whatever its header says.
+    #[test]
+    fn stats_without_records_has_no_callable_count() {
+        let p = std::env::temp_dir().join(format!("m2rs_stats_{}.stats", std::process::id()));
+        std::fs::write(&p, "garbage\n").unwrap();
+        assert_eq!(super::read_callable_sites(&p).unwrap(), None);
+        std::fs::write(&p, "foo\tbar\n1\t2\n").unwrap();
+        assert!(super::read_callable_sites(&p).is_err());
+        std::fs::write(&p, "statistic\tvalue\ncallable\t12.0\n").unwrap();
+        assert_eq!(super::read_callable_sites(&p).unwrap(), Some(12.0));
+        std::fs::remove_file(&p).ok();
+    }
 }

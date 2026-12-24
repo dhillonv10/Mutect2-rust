@@ -42,7 +42,7 @@ fn tar_round_trip_and_tool_output() {
     let files = m2_filter::tar::read_tar_gz(&out).unwrap();
     std::fs::remove_file(&out).ok();
     assert_eq!(files.len(), 1);
-    assert_eq!(files[0].0, "HCC1143.orientation_priors");
+    assert_eq!(files[0].0, "./HCC1143.orientation_priors"); // IOUtils.writeTarGz member naming
     // what FilterMutectCalls reads back is what was learned
     let c = m2_filter::orientation::ArtifactPriorCollection::parse(&String::from_utf8_lossy(&files[0].1), "t").unwrap();
     assert_eq!(c.to_table_text().into_bytes(), files[0].1);

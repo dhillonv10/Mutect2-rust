@@ -5,17 +5,16 @@ use crate::vcf::Res;
 use std::io::{Read, Write};
 use std::path::Path;
 
-/// Reads all regular files of a `.tar.gz` (or plain `.tar`): `(name, contents)` in archive order.
+/// Reads all regular files of a `.tar.gz`: `(name, contents)` in archive order.
 pub fn read_tar_gz(path: &Path) -> Res<Vec<(String, Vec<u8>)>> {
     let mut raw = Vec::new();
     std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?.read_to_end(&mut raw)?;
-    let data = if raw.len() >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
-        let mut d = Vec::new();
-        flate2::read::MultiGzDecoder::new(&raw[..]).read_to_end(&mut d).map_err(|e| format!("{}: {e}", path.display()))?;
-        d
-    } else {
-        raw
-    };
+    // IOUtils.extractTarGz: anything GzipCompressorInputStream refuses is a user error
+    if !(raw.len() >= 2 && raw[0] == 0x1f && raw[1] == 0x8b) {
+        return Err(format!("A USER ERROR has occurred: Could not extract data from: {} (Input is not in the .gz format)", path.display()).into());
+    }
+    let mut data = Vec::new();
+    flate2::read::MultiGzDecoder::new(&raw[..]).read_to_end(&mut data).map_err(|e| format!("A USER ERROR has occurred: Could not extract data from: {} ({e})", path.display()))?;
     let mut out = Vec::new();
     let mut off = 0usize;
     let mut long_name: Option<String> = None;
