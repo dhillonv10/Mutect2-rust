@@ -3,6 +3,7 @@
 //! See NOTES.md.
 
 pub mod allele;
+pub mod allele_filter;
 pub mod ann_config;
 pub mod ann_ext;
 pub mod ann_header;

@@ -119,6 +119,17 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
     let lik = compute_read_likelihoods_with(&mut w.scratch, &asm.haplotypes, asm.ref_haplotype, asm.padded_reference_loc, asm.reads, n_samples, lp);
     stage_ns[1].fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
     let t = Instant::now();
+    // [engine-b] flow mode: haplotype uncollapsing and allele filtering; the bamout lists the haplotypes before the filter
+    let region_input = m2_genotype::RegionInput {
+        padded_reference_loc: asm.padded_reference_loc,
+        full_reference_with_padding: &asm.full_reference_with_padding,
+        genotyping_span: asm.genotyping_span,
+        reference_context_window: original_padded,
+        contig_reference: &contig,
+    };
+    let (lik, flow_haplotypes) = crate::flow_cmd::after_likelihoods(lik, &region_input, ap, ctx);
+    let bam_haplotypes: &[m2_core::haplotype::Haplotype] = flow_haplotypes.as_deref().unwrap_or(&asm.haplotypes);
+    let bam_haplotype_index: Option<Vec<usize>> = (w.bam.is_some() && flow_haplotypes.is_some()).then(|| crate::flow_cmd::haplotype_indices(bam_haplotypes, lik.alleles()));
 
     // what the bamout needs from the likelihoods before the genotyping engine consumes them
     let mut bam_reads: Option<(Vec<Vec<Read>>, Vec<Vec<ReadAnnotation>>)> = None;
@@ -128,7 +139,7 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
         // realignReadsToTheirBestHaplotype (HC of informative reads) and annotateReadLikelihoodsWithRegions (AR)
         // look at the same best haplotypes: the realignment does not change the likelihoods
         for best in lik.best_alleles_breaking_ties_with(haplotype_alignment_tiebreaking_priority) {
-            let h = &asm.haplotypes[best.allele_index.expect("best haplotype")];
+            let h = &lik.alleles()[best.allele_index.expect("best haplotype")];
             annos[best.sample_index].push(ReadAnnotation {
                 haplotype_hash: best.is_informative().then(|| h.java_hash_code()),
                 alignment_region: h.genome_location.unwrap_or(asm.genotyping_padded_span),
@@ -140,13 +151,6 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
     // readLikelihoods.sampleEvidence(0) for the pileups of calculateRefConfidence
     let likelihood_reads: Vec<Read> = if erc { lik.sample_evidence(0).to_vec() } else { Vec::new() };
 
-    let region_input = m2_genotype::RegionInput {
-        padded_reference_loc: asm.padded_reference_loc,
-        full_reference_with_padding: &asm.full_reference_with_padding,
-        genotyping_span: asm.genotyping_span,
-        reference_context_window: original_padded,
-        contig_reference: &contig,
-    };
     let mut extras = CallExtras::default();
     let called = call_mutations_full(lik, &region_input, ctx, w.bam.is_some().then_some(&mut extras), &given_alleles);
 
@@ -159,7 +163,8 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
             }
         }
         bam.source.contig_reference = Some(contig.clone()); // [graph] MZ of reads without NM
-        out.bam = Some(region_records(bam.writer_type, bam.jdk19_or_later, &asm.haplotypes, &extras.called_haplotypes_in_order, asm.padded_reference_loc, asm.genotyping_span, &reads, &annos,
+        if let Some(index) = &bam_haplotype_index { for c in extras.called_haplotypes_in_order.iter_mut() { *c = index[*c]; } } // [engine-b]
+        out.bam = Some(region_records(bam.writer_type, bam.jdk19_or_later, bam_haplotypes, &extras.called_haplotypes_in_order, asm.padded_reference_loc, asm.genotyping_span, &reads, &annos,
                                       original_padded, &bam.header, &bam.bam_header, &mut bam.source)?);
     }
 

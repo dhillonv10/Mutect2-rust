@@ -175,8 +175,8 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     if args.original_alignment_annotation {
         extra_header_lines.push("##INFO=<ID=OCM,Number=1,Type=Integer,Description=\"Number of alt reads whose original alignment doesn't match the current contig.\">".to_string());
     }
-    let lik_params = Arc::new(flow_cmd::lik_params(args, &header)?); // [engine-b]
-    Ok(Pipeline { traversal, header, ctx: Arc::new(ctx), given, assembly_params: Arc::new(args.assembly.clone()), lik_params, extra_header_lines })
+    let (lik_params, assembly_params) = (Arc::new(flow_cmd::lik_params(args, &header)?), Arc::new(flow_cmd::assembly_params(args, &header)?)); // [engine-b]
+    Ok(Pipeline { traversal, header, ctx: Arc::new(ctx), given, assembly_params, lik_params, extra_header_lines })
 }
 
 /// The traversal parameters of the run, for the read-filter summary.
@@ -321,6 +321,7 @@ fn call_region(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Assembl
     let t = Instant::now();
     let region_input = m2_genotype::RegionInput { padded_reference_loc: asm.padded_reference_loc, full_reference_with_padding: &asm.full_reference_with_padding,
         genotyping_span: asm.genotyping_span, reference_context_window: original_padded, contig_reference: &contig };
+    let lik = flow_cmd::after_likelihoods(lik, &region_input, ap, ctx).0; // [engine-b]
     let calls = call_mutations_given(lik, &region_input, ctx, &given_alleles).calls;
     stage_ns[2].fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
     calls
