@@ -252,7 +252,9 @@ const DEFAULT_ANNOTATIONS: &[&str] = &["Coverage", "DepthPerAlleleBySample", "De
 pub fn usage() -> String {
     let mut s = String::from("mutect2-rs - Rust port of GATK Mutect2 (4.6.1.0)\n\n\
 usage: mutect2-rs [Mutect2] -R ref.fasta -I tumor.bam [-I normal.bam ...] [-normal SAMPLE ...] -O out.vcf [options]\n\
-       mutect2-rs FilterMutectCalls --help | mutect2-rs LearnReadOrientationModel --help\n\n\
+       mutect2-rs FilterMutectCalls --help | mutect2-rs LearnReadOrientationModel --help\n\
+       mutect2-rs <Tool> --help for GetPileupSummaries, GatherPileupSummaries, CalculateContamination, CollectF1R2Counts,\n\
+         GetNormalArtifactData, GatherNormalArtifactData, MergeMutectStats, CreateSomaticPanelOfNormals, IndexFeatureFile\n\n\
 Arguments have GATK's names, short names, meaning and defaults ([default] in brackets). Boolean flags take an\n\
 optional true/false. A GATK Mutect2 argument that is not listed here is rejected, never ignored.\n");
     for (title, defs) in SECTIONS {

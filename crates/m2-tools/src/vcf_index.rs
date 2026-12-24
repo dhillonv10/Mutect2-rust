@@ -196,6 +196,11 @@ fn read_bgzf_blocks(path: &Path) -> Res<Vec<(u64, Vec<u8>)>> {
     Ok(blocks)
 }
 
+/// The decompressed content of a BGZF file.
+pub fn read_bgzf(path: &Path) -> Res<Vec<u8>> {
+    Ok(read_bgzf_blocks(path)?.into_iter().flat_map(|b| b.1).collect())
+}
+
 /// UCSC binning scheme of tabix / BAI (`[beg, end)`, 0-based)
 fn reg2bin(beg: i64, end: i64) -> u32 {
     let end = end - 1;
