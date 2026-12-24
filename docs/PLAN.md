@@ -14,8 +14,8 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 3 | Caller engine A: linked de Bruijn graph, pileup detection, small and hidden assembly/likelihood arguments | `p3/graph` | done, merged |
 | 4 | FilterAlignmentArtifacts and mitochondria tools; first run on real chrM data | `p3/faa` | done, merged |
 | 5 | Realism campaign (no new features; find and fix bugs) | `p3/realism` | done, merged (see docs/realism.md) |
-| 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/engine-b` | in progress |
-| 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `main` | not started |
+| 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/engine-b` | done, merged |
+| 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `p3/final` | in progress |
 
 Update this table at the end of every stage.
 
@@ -52,7 +52,8 @@ Update this table at the end of every stage.
 ## Open items carried forward
 
 - FIXED in stage 5: `--alleles` on NA12878 WGS 20:10036000-10039000 with `very-small-gnomad.vcf`: last digit of AF differs from GATK in an STR (16 lines). Present on `main` before stage 3. Fix in stage 5.
-- `--pileup-detection-bad-read-tolerance` > 0 and `--pileup-detection-active-region-phred-threshold` != 0 are rejected (stage 6).
+- DONE in stage 6: pileup-detection bad-read tolerance and phred threshold.
+- Mutect3 dataset downsampling cannot match GATK (unseeded RNG in GATK). CalibrateDragstrModel / ComposeSTRTableFile not ported.
 - `--graph-output` is structurally equal to GATK, not byte-identical (GATK names vertices by JVM identity hash).
 
 - FilterAlignmentArtifacts: `--bam-output`, read-filter arguments and multiple `-V` not ported; 2 of 14,594 records differ where GATK itself is order-dependent.
