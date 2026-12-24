@@ -12,6 +12,7 @@ usage: mutect2-rs FilterMutectCalls -R ref.fasta -V unfiltered.vcf -O filtered.v
   -V, --variant FILE                       unfiltered Mutect2 VCF (plain or .gz)\n\
   -O, --output FILE                        filtered VCF (.gz for gzip)\n\
   --stats FILE                             Mutect2 stats file (default: <variant>.stats)\n\
+  --sites-only-vcf-output, --create-output-variant-index BOOL (.tbi of a .vcf.gz), --create-output-variant-md5\n\
   --filtering-stats FILE                   output stats table (default: <output>.filteringStats.tsv)\n\
   --contamination-table FILE               CalculateContamination table (repeatable)\n\
   --tumor-segmentation FILE                CalculateContamination segmentation (repeatable)\n\
@@ -98,6 +99,12 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
             "--pcr-slippage-rate" => a.slippage_rate = num(&k, val()?)?,
             "--distance-on-haplotype" => a.max_distance_to_filtered_call_on_same_haplotype = num(&k, val()?)?,
             "--long-indel-length" => a.long_indel_length = num(&k, val()?)?,
+            // [tools] acted on by out_cmd.rs
+            "--sites-only-vcf-output" | "--create-output-variant-index" | "-OVI" | "--create-output-variant-md5" | "-OVM" => {
+                if it.clone().next().is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "false" | "t" | "f")) {
+                    it.next();
+                }
+            }
             "--quiet" => quiet = true,
             "-h" | "--help" => {
                 print!("{FILTER_USAGE}");
@@ -128,6 +135,11 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
     let cmdline = format!("##Mutect2RsCommandLine=<ID=FilterMutectCalls,Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'"));
     let stats_out = PathBuf::from(filtering_stats.unwrap_or_else(|| format!("{output}.filteringStats.tsv")));
     let summary = run_filter_mutect_calls(&input, &a, callable, reference_handle.as_mut().map(|r| r as &mut dyn RefSource), &[cmdline], std::path::Path::new(&output), &stats_out).map_err(|e| e.to_string())?;
+    let out_opts = crate::out_cmd::OutOpts::from_env();
+    if out_opts.sites_only {
+        crate::out_cmd::make_sites_only(&output)?;
+    }
+    out_opts.finish_vcf(&output)?;
     if !quiet {
         for w in &summary.warnings {
             eprintln!("mutect2-rs: warning: {w}");

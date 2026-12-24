@@ -183,9 +183,11 @@ fn sum_histograms_from_files(files: Vec<Vec<Histogram>>, is_ref: bool, max_depth
             }
         }
     }
-    for h in &list {
-        if h.values.len() != max_depth {
-            return Err(format!("histogram {} has {} depth bins but --max-depth is {max_depth}", h.label, h.values.len()).into());
+    // [tools] an archive collected with another --f1r2-max-depth: GATK adds the bins it finds to histograms
+    // prefilled with --max-depth bins; the EM reads the first --max-depth bins, the example counts all of them
+    for h in &mut list {
+        if h.values.len() < max_depth {
+            h.values.resize(max_depth, 0.0);
         }
     }
     Ok(list)
@@ -215,11 +217,12 @@ fn combine_alt_depth_one_histogram_with_rc(ref_context: &str, alt: &[&Histogram]
             let other = 1 - orientation;
             let label = triplet_to_label(ref_context, alt_allele, orientation);
             let label_rc = triplet_to_label(&rc_context, alt_allele_rc, other);
-            let mut combined = Histogram::empty(&label, max_depth);
             let h = alt.iter().find(|h| h.label == label);
             let h_rc = alt_rc.iter().find(|h| h.label == label_rc);
-            for d in 0..max_depth {
-                let new_count = h.map_or(0.0, |h| h.values[d]) + h_rc.map_or(0.0, |h| h.values[d]);
+            let bins = max_depth.max(h.map_or(0, |h| h.values.len())).max(h_rc.map_or(0, |h| h.values.len()));
+            let mut combined = Histogram::empty(&label, bins);
+            for d in 0..bins {
+                let new_count = h.map_or(0.0, |h| h.values.get(d).copied().unwrap_or(0.0)) + h_rc.map_or(0.0, |h| h.values.get(d).copied().unwrap_or(0.0));
                 combined.values[d] += new_count;
             }
             out.push((alt_allele, orientation, combined));
@@ -472,9 +475,10 @@ pub fn learn_read_orientation_model(inputs: &[Vec<(String, Vec<u8>)>], p: &Learn
             let h = ref_histograms.iter().find(|h| h.label == ref_context).unwrap_or(&zero);
             let h_rc = ref_histograms.iter().find(|h| h.label == rc).unwrap_or(&zero);
             // combineRefHistogramWithRC
-            let mut combined_ref = Histogram::empty(&ref_context, p.max_depth);
-            for d in 0..p.max_depth {
-                let new_count = h.values[d] + h_rc.values[d];
+            let bins = p.max_depth.max(h.values.len()).max(h_rc.values.len());
+            let mut combined_ref = Histogram::empty(&ref_context, bins);
+            for d in 0..bins {
+                let new_count = h.values.get(d).copied().unwrap_or(0.0) + h_rc.values.get(d).copied().unwrap_or(0.0);
                 combined_ref.values[d] += new_count;
             }
             let alt_for_context: Vec<&Histogram> = alt_histograms.iter().filter(|h| h.label.starts_with(&ref_context)).collect();

@@ -1,0 +1,17 @@
+##fileformat=VCFv4.2
+##INFO=<ID=BETA,Number=2,Type=Float,Description="Beta distribution parameters to fit artifact allele fractions">
+##INFO=<ID=FRACTION,Number=1,Type=Float,Description="Fraction of samples exhibiting artifact">
+##contig=<ID=20,length=63025520,assembly=human_g1k_v37.20.21.fasta>
+##contig=<ID=21,length=48129895,assembly=human_g1k_v37.20.21.fasta>
+##normal_sample=sample1
+##normal_sample=sample2
+##normal_sample=sample3
+##normal_sample=sample4
+##source=CreateSomaticPanelOfNormals
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+20	577114	.	G	A	.	.	BETA=0.244,3.84;FRACTION=0.750
+20	577180	.	G	GAAAACA	.	.	BETA=3.53,3.27;FRACTION=1.00
+20	577548	.	C	G,T	.	.	BETA=97.89,9598.28;FRACTION=1.00
+20	38245275	.	TAC	T,TACAC	.	.	BETA=134.60,97.89;FRACTION=1.00
+20	48530567	.	GAAAA	G,GA	.	.	BETA=0.989,0.141;FRACTION=1.00
+20	57364651	.	GC	G,GCC	.	.	BETA=1184.33,98.69;FRACTION=1.00

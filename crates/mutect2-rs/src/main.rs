@@ -20,6 +20,10 @@ use std::time::Instant;
 mod cli;
 mod intervals;
 mod filter_cmd;
+// companion tools (GetPileupSummaries, CalculateContamination, ...)
+mod tools_cmd;
+// [tools] bgzip/tabix/md5/sites-only output plumbing
+mod out_cmd;
 // [gvcf/bamout] reference-confidence output (-ERC) and --bam-output live in their own module
 mod ext;
 
@@ -118,6 +122,7 @@ impl Given {
 
 fn run() -> Res<()> {
     if let Some(r) = filter_cmd::dispatch() { return r; }
+    if let Some(r) = tools_cmd::dispatch() { return r; }
     let args = cli::parse_args()?;
     let t0 = Instant::now();
     // [gvcf/bamout] reference-confidence mode and --bam-output run their own (streaming) pipeline
@@ -195,10 +200,12 @@ fn run() -> Res<()> {
     if results.len() as u64 != seq { return Err("lost region results".into()); }
     results.sort_by_key(|r| r.0);
 
-    let mut w = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, None, &extra_header_lines)?;
+    let out_opts = out_cmd::OutOpts::from_env();
+    let mut w = VcfWriter::new(out_opts.create_vcf(&args.output)?, &ctx, out_cmd::contig_assemblies(&args.bams, &header.seq_dict.names).as_deref(), &extra_header_lines)?;
     let mut n = 0usize;
     for (_, recs) in &results { n += recs.len(); w.write_records(recs.iter())?; }
-    w.finish()?;
+    drop(w.finish()?);
+    out_opts.finish_vcf(&args.output)?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
 
