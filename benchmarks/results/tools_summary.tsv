@@ -1,0 +1,24 @@
+label	group	name	dataset	records	rust_threads	reps_gatk	reps_rust	gatk_wall	gatk_wall_min	gatk_wall_max	rust_wall	rust_wall_min	rust_wall_max	rust1_wall	gatk_cpu	rust_cpu	gatk_rss	rust_rss	compared	identical	n_compared
+wgs_default	mode	default	NA12878 WGS, tumor-only, 231 kb	472	4	3	3	13.02	13.0	13.29	0.96	0.96	0.99	1.75	36.9	2.8	551.0	260.0	vcf+bytes	True	6
+wgs_gvcf	mode	-ERC GVCF	NA12878 WGS, tumor-only, 231 kb	29787	4	3	3	23.1	22.66	24.9	2.0	1.98	2.02	4.89	52.6	6.78	725.0	293.0	vcf+bytes	True	6
+wgs_linked	mode	--linked-de-bruijn-graph	NA12878 WGS, tumor-only, 231 kb	462	4	3	3	11.85	11.21	12.13	0.85	0.83	0.88	1.34	32.15	2.18	536.0	258.0	vcf+bytes	True	6
+wgs_pileup	mode	--pileup-detection	NA12878 WGS, tumor-only, 231 kb	477	4	3	3	14.05	13.81	14.86	1.06	1.02	1.16	2.26	38.24	3.18	636.0	259.0	vcf+bytes	True	6
+wgs_mito	mode	--mitochondria-mode	NA12878 WGS, tumor-only, 231 kb	1332	4	3	3	35.06	33.73	36.41	9.21	9.17	9.9	24.34	89.02	35.18	563.0	270.0	vcf+bytes	True	6
+hccto_default	mode	default	HCC1143 exome, tumor-only, 15 Mb	1698	4	3	3	37.58	36.08	39.78	2.02	1.85	2.05	4.91	86.95	7.59	822.0	333.0	vcf+bytes	True	6
+hccto_bamout	mode	--bam-output	HCC1143 exome, tumor-only, 15 Mb	1698	4	3	3	39.21	37.5	39.33	2.89	2.78	3.03	6.92	92.71	9.52	1640.0	408.0	vcf+bytes+bam	True	6
+hcctn_default	mode	default	HCC1143 exome, tumor-normal, chr20+21	249	4	3	3	139.62	134.51	139.85	8.9	8.34	9.23	30.93	292.45	34.58	1131.0	529.0	vcf+bytes	True	6
+hcctn_f1r2	mode	--f1r2-tar-gz	HCC1143 exome, tumor-normal, chr20+21	249	4	3	3	182.81	165.7	184.33	16.11	15.98	16.29	35.84	337.78	62.09	1200.0	571.0	vcf+bytes+tar	True	6
+chrm_mito	mode	--mitochondria-mode	chrM, GATK test BAM (11,135 reads)	4	4	3	3	5.28	5.22	5.73	1.08	0.8	1.08	0.98	15.1	1.21	479.0	60.0	vcf+bytes	True	6
+flow_default	mode	default	Ultima test BAM, hg38 chr9, 28 kb	95	4	3	3	5.75	5.21	5.95	0.72	0.72	0.8	1.04	17.47	1.16	512.0	174.0	vcf+bytes	True	6
+flow_standard	mode	--flow-mode STANDARD	Ultima test BAM, hg38 chr9, 28 kb	75	4	3	3	6.46	6.44	6.89	0.74	0.73	0.78	1.23	18.99	1.44	584.0	187.0	vcf+bytes	True	6
+flow_advanced	mode	--flow-mode ADVANCED	Ultima test BAM, hg38 chr9, 28 kb	75	4	3	3	6.01	5.6	6.35	0.78	0.76	0.8	1.0	17.61	1.32	600.0	185.0	vcf+bytes	True	6
+gps_hcc_t	tool	GetPileupSummaries	HCC1143 tumor exome, chr20+21	166	default	3	3	3.04	2.9	3.3	0.12	0.12	0.12		7.99	0.11	553.0	17.0	bytes	True	3
+gps_wex	tool	GetPileupSummaries	NA12878 exome, chr20+21	146	default	3	3	2.71	2.65	3.02	0.11	0.08	0.11		7.27	0.11	587.0	16.0	bytes	True	3
+cc_hcc	tool	CalculateContamination	HCC1143 tumor + matched normal	1	default	3	3	1.72	1.68	1.81	0.0	0.0	0.0		3.99	0.0	277.0	13.0	bytes+bytes	True	3
+lrom_hcc	tool	LearnReadOrientationModel	HCC1143 T/N F1R2 counts		default	3	3	6.38	6.26	6.39	2.14	2.08	2.24		10.3	2.13	633.0	13.0	tar	True	3
+pon_dream	tool	CreateSomaticPanelOfNormals	8 DREAM samples, 5,396 sites	1384	default	3	3	2.25	2.22	2.26	0.02	0.02	0.02		5.59	0.02	281.0	13.0	vcf	True	3
+fmc_hcc	tool	FilterMutectCalls	HCC1143 T/N, priors + contamination	249	default	3	3	3.02	3.01	3.19	0.3	0.25	0.31		8.17	0.3	360.0	159.0	vcf+bytes	True	3
+fmc_wex	tool	FilterMutectCalls	NA12878 exome tumor-only, 9,086 records	9086	default	3	3	8.24	7.96	8.53	5.16	4.89	6.47		18.61	5.15	632.0	41.0	vcf+bytes	True	3
+bwa_image	tool	BwaMemIndexImageCreator	b37 chr20+21 (111 Mb)		default	1	1	263.66	263.66	263.66	247.65	247.65	247.65		265.95	247.23	687.0	423.0			0
+faa_hcc	tool	FilterAlignmentArtifacts	HCC1143 T/N filtered calls	19	default	3	3	3.33	3.22	3.56	0.06	0.06	0.07		9.26	0.07	553.0	193.0	vcf	True	3
+faa_wex	tool	FilterAlignmentArtifacts	NA12878 exome filtered calls	6888	default	3	3	63.04	62.72	64.78	6.88	6.84	6.93		162.16	6.72	851.0	229.0	vcf	False	3
