@@ -74,7 +74,7 @@ const WALKER_NO_EFFECT: &[(&str, bool)] = &[
 ];
 
 /// Expands `--arguments_file`, answers `--version` and drops the engine arguments without effect.
-fn engine_args(argv: &[String], walker: bool) -> Res<Vec<String>> {
+pub(crate) fn engine_args(argv: &[String], walker: bool) -> Res<Vec<String>> {
     let argv = crate::cli::expand_arguments_files(argv.to_vec())?;
     let mut out = Vec::with_capacity(argv.len());
     let mut it = argv.into_iter().peekable();
@@ -100,28 +100,55 @@ fn engine_args(argv: &[String], walker: bool) -> Res<Vec<String>> {
 
 /// `-L` / `-XL` / padding / rules and `--variant-output-filtering` of a VariantWalker.
 #[derive(Default)]
-struct VariantIntervals {
-    include: Vec<String>,
-    exclude: Vec<String>,
-    padding: i64,
-    exclusion_padding: i64,
-    rules: crate::intervals::IntervalRules,
-    output_mode: Option<String>,
+pub(crate) struct VariantIntervals {
+    pub(crate) include: Vec<String>,
+    pub(crate) exclude: Vec<String>,
+    pub(crate) padding: i64,
+    pub(crate) exclusion_padding: i64,
+    pub(crate) rules: crate::intervals::IntervalRules,
+    pub(crate) output_mode: Option<String>,
 }
 
 impl VariantIntervals {
-    fn given(&self) -> bool { !self.include.is_empty() || !self.exclude.is_empty() }
+    pub(crate) fn given(&self) -> bool { !self.include.is_empty() || !self.exclude.is_empty() }
+
+    /// Takes the argument if it is one of the interval arguments of a VariantWalker.
+    pub(crate) fn parse_arg(&mut self, k: &str, val: &mut dyn FnMut() -> Result<String, String>) -> Res<bool> {
+        match k {
+            "-L" | "--intervals" => self.include.push(val()?),
+            "-XL" | "--exclude-intervals" => self.exclude.push(val()?),
+            "-ip" | "--interval-padding" => self.padding = num(k, val()?)?,
+            "-ixp" | "--interval-exclusion-padding" => self.exclusion_padding = num(k, val()?)?,
+            "-isr" | "--interval-set-rule" => self.rules.intersection = match val()?.as_str() { "UNION" => false, "INTERSECTION" => true, o => return Err(format!("bad value '{o}' for --interval-set-rule (UNION, INTERSECTION)").into()) },
+            "-imr" | "--interval-merging-rule" => self.rules.overlapping_only = match val()?.as_str() { "ALL" => false, "OVERLAPPING_ONLY" => true, o => return Err(format!("bad value '{o}' for --interval-merging-rule (ALL, OVERLAPPING_ONLY)").into()) },
+            "--variant-output-filtering" => self.output_mode = Some(val()?),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
 
     /// Keeps the records GATK traverses: those overlapping a traversal interval (`FeatureDataSource` queries).
     /// Returns the predicate of `--variant-output-filtering` (`IntervalFilteringVcfWriter`: applied to the written
     /// records only, after both passes), if a mode other than ANYWHERE is set. The dictionary is the one of
     /// the VCF header, else the reference's (`VariantWalkerBase.getBestAvailableSequenceDictionary`).
-    fn apply(&self, input: &mut m2_filter::vcf::VcfFile, reference: Option<&str>) -> Res<Option<Box<dyn Fn(&str, i64, i64) -> bool>>> {
+    pub(crate) fn apply(&self, input: &mut m2_filter::vcf::VcfFile, reference: Option<&str>) -> Res<Option<Box<dyn Fn(&str, i64, i64) -> bool>>> {
+        let (traversed, output_filter) = self.select(input, reference)?;
+        if let Some(keep) = traversed {
+            let mut it = keep.into_iter();
+            input.records.retain(|_| it.next().unwrap_or(false));
+        }
+        Ok(output_filter)
+    }
+
+    /// [`Self::apply`] without changing the input: which records are traversed (`None`: all of them), and the
+    /// predicate of `--variant-output-filtering`.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn select(&self, input: &m2_filter::vcf::VcfFile, reference: Option<&str>) -> Res<(Option<Vec<bool>>, Option<Box<dyn Fn(&str, i64, i64) -> bool>>)> {
         if !self.given() {
             if self.output_mode.as_deref().is_some_and(|m| m != "ANYWHERE") {
                 return Err("A USER ERROR has occurred: Argument -L or -XL was missing: Intervals are required if --variant-output-filtering was specified or if the tool uses interval filtering.".into());
             }
-            return Ok(None);
+            return Ok((None, None));
         }
         let mut dict = m2_active::SeqDict { names: Vec::new(), lengths: Vec::new() };
         // VariantWalkerBase.getBestAvailableSequenceDictionary: the driving VCF's own dictionary (its ##contig
@@ -138,17 +165,17 @@ impl VariantIntervals {
         let header = m2_active::MergedHeader::from_headers(&[("@HD\tVN:1.6\n".to_string(), dict)]).map_err(|e| e.to_string())?;
         let resolved = crate::intervals::resolve_with(&self.include, &self.exclude, self.padding, self.exclusion_padding, &header, self.rules)?;
         let mut locs = resolved.locs;
-        if !resolved.nothing && locs.is_empty() { return Ok(None); }
+        if !resolved.nothing && locs.is_empty() { return Ok((None, None)); }
         locs.sort();
         let dict = header.seq_dict.clone();
-        input.records.retain(|r| {
+        let traversed: Vec<bool> = input.records.iter().map(|r| {
             let Some(tid) = dict.tid(&r.contig) else { return false };
             let (start, end) = (r.pos, m2_tools::vcfio::record_end(r.pos, r.reference(), &r.cols[7]));
             locs.iter().any(|l| l.tid == tid && l.start <= end && start <= l.end)
-        });
+        }).collect();
         let mode = self.output_mode.clone().unwrap_or_else(|| "ANYWHERE".to_string());
-        if mode == "ANYWHERE" { return Ok(None); }
-        Ok(Some(Box::new(move |contig: &str, start: i64, end: i64| {
+        if mode == "ANYWHERE" { return Ok((Some(traversed), None)); }
+        Ok((Some(traversed), Some(Box::new(move |contig: &str, start: i64, end: i64| {
             let Some(tid) = dict.tid(contig) else { return false };
             let over = |s: i64, e: i64| locs.iter().any(|l| l.tid == tid && l.start <= e && s <= l.end);
             match mode.as_str() {
@@ -157,7 +184,7 @@ impl VariantIntervals {
                 "CONTAINED" => locs.iter().any(|l| l.tid == tid && l.start <= start && end <= l.end),
                 _ => over(start, end),
             }
-        })))
+        }))))
     }
 }
 

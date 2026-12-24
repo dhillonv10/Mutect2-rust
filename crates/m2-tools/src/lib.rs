@@ -18,9 +18,11 @@ pub mod segmenter;
 pub mod split_intervals;
 pub mod str_table;
 pub mod tribble_index;
+pub mod variant_filtration;
 pub mod vcf_index;
 pub mod vcfio;
 pub mod vcfrt;
+pub mod vjexl;
 pub mod walkers;
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;

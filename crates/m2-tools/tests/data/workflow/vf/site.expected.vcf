@@ -1,0 +1,243 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=add,Description="DP + 1 == 446">
+##FILTER=<ID=arith,Description="DP * 2 > 1000">
+##FILTER=<ID=asdbl,Description="vc.getAttributeAsDouble(\"TLOD\", 0.0) > 100.5">
+##FILTER=<ID=asint,Description="vc.getAttributeAsInt(\"DP\", 0) > 430">
+##FILTER=<ID=asstr,Description="vc.getAttributeAsString(\"PON\", \"x\") == \"x\"">
+##FILTER=<ID=bial,Description="vc.isBiallelic()">
+##FILTER=<ID=called,Description="vc.getCalledChrCount() == 4">
+##FILTER=<ID=chrom,Description="CHROM == \"20\"">
+##FILTER=<ID=chromn,Description="CHROM == 20">
+##FILTER=<ID=cmpstr,Description="RU < \"C\"">
+##FILTER=<ID=complex,Description="vc.isComplexIndel()">
+##FILTER=<ID=contig,Description="vc.getContig() == \"21\"">
+##FILTER=<ID=ddiv,Description="DP / 4.0 > 100">
+##FILTER=<ID=div,Description="DP / 2 == 222">
+##FILTER=<ID=dp,Description="DP > 445">
+##FILTER=<ID=dpmul,Description="DP * 1.5 > 600">
+##FILTER=<ID=dpstr,Description="DP == \"445\"">
+##FILTER=<ID=ecnt,Description="ECNT == 7.0">
+##FILTER=<ID=endm,Description="vc.getEnd() - vc.getStart() > 0">
+##FILTER=<ID=fdiv,Description="TLOD / 2 > 8.0">
+##FILTER=<ID=filt,Description="FILTER == 0">
+##FILTER=<ID=filtname,Description="FILTER == 1">
+##FILTER=<ID=fmod,Description="TLOD % 2 < 1">
+##FILTER=<ID=gad,Description="vc.getGenotype(\"HCC1143\").getAD().1 > 20">
+##FILTER=<ID=gdp,Description="vc.getGenotype(\"HCC1143_BL\").getDP() > 200">
+##FILTER=<ID=getattr,Description="vc.getAttribute(\"ECNT\") == 7">
+##FILTER=<ID=ghet,Description="vc.getGenotype(\"HCC1143\").isHet()">
+##FILTER=<ID=ghom,Description="vc.getGenotype(\"HCC1143_BL\").isHomRef()">
+##FILTER=<ID=gstr,Description="vc.getGenotype(\"HCC1143\").getGenotypeString() == \"C/T\"">
+##FILTER=<ID=gtype,Description="vc.getGenotype(\"HCC1143\").getType() == \"HET\"">
+##FILTER=<ID=hasattr,Description="vc.hasAttribute(\"NALOD\")">
+##FILTER=<ID=hasid,Description="vc.hasID()">
+##FILTER=<ID=hetc,Description="hetCount == 1">
+##FILTER=<ID=homref,Description="homRefCount == 1">
+##FILTER=<ID=homvar,Description="homVarCount > 0">
+##FILTER=<ID=idiv,Description="7 / 2 == 3">
+##FILTER=<ID=isfilt,Description="vc.isFiltered()">
+##FILTER=<ID=isindel,Description="vc.isIndel()">
+##FILTER=<ID=mbq,Description="MBQ[1] > 30">
+##FILTER=<ID=mbq0,Description="MBQ.0 >= 30">
+##FILTER=<ID=mfrl,Description="MFRL[0] - MFRL[1] > 50">
+##FILTER=<ID=missing_or,Description="XYZ > 3 || DP > 0">
+##FILTER=<ID=mnp,Description="vc.isMNP()">
+##FILTER=<ID=mod,Description="DP % 2 == 1">
+##FILTER=<ID=nall,Description="N_ALLELES > 2">
+##FILTER=<ID=nalleles,Description="vc.getNAlleles() == 3">
+##FILTER=<ID=ne,Description="ECNT != 1">
+##FILTER=<ID=neg,Description="-DP < -400">
+##FILTER=<ID=nev,Description="ECNT ne 1">
+##FILTER=<ID=nopon,Description="!PON">
+##FILTER=<ID=notfilt,Description="vc.isNotFiltered()">
+##FILTER=<ID=notsnp,Description="!vc.isSNP()">
+##FILTER=<ID=notstr,Description="!STR">
+##FILTER=<ID=nsamp,Description="vc.getNSamples() == 2">
+##FILTER=<ID=or_missing,Description="DP > 0 || XYZ > 3">
+##FILTER=<ID=paren,Description="(DP > 400 || ECNT > 3) && !(TLOD < 20.5)">
+##FILTER=<ID=pon,Description="PON">
+##FILTER=<ID=popafs,Description="POPAF == \"6.00\"">
+##FILTER=<ID=pos,Description="POS < 29623200">
+##FILTER=<ID=qual,Description="QUAL < 0">
+##FILTER=<ID=qualm,Description="QUAL == -10">
+##FILTER=<ID=qualp,Description="vc.getPhredScaledQual() < 0">
+##FILTER=<ID=rpa,Description="RPA[0] > 10">
+##FILTER=<ID=ru,Description="RU == \"A\"">
+##FILTER=<ID=ruT,Description="RU == \"T\" || RU == \"TG\"">
+##FILTER=<ID=simpledel,Description="vc.isSimpleDeletion()">
+##FILTER=<ID=simpleins,Description="vc.isSimpleInsertion()">
+##FILTER=<ID=start,Description="vc.getStart() % 2 == 0">
+##FILTER=<ID=strfalse,Description="STR == true">
+##FILTER=<ID=strlt,Description="CHROM < \"21\"">
+##FILTER=<ID=strpres,Description="STR">
+##FILTER=<ID=sub,Description="DP - 45 == 400">
+##FILTER=<ID=tlod,Description="TLOD > 13.71">
+##FILTER=<ID=tlodeq,Description="TLOD == 13.71">
+##FILTER=<ID=tlodge,Description="TLOD >= 13.71">
+##FILTER=<ID=typeSNP,Description="TYPE == \"SNP\"">
+##FILTER=<ID=vtype,Description="vc.getType() == \"INDEL\"">
+##FILTER=<ID=wordops,Description="DP gt 400 and ECNT le 2 or MPOS eq 30">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed">
+##FORMAT=<ID=AF,Number=A,Type=Float,Description="Allele fractions of alternate alleles in the tumor">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth (reads with MQ=255 or with bad mates are filtered)">
+##FORMAT=<ID=F1R2,Number=R,Type=Integer,Description="Count of reads in F1R2 pair orientation supporting each allele">
+##FORMAT=<ID=F2R1,Number=R,Type=Integer,Description="Count of reads in F2R1 pair orientation supporting each allele">
+##FORMAT=<ID=FAD,Number=R,Type=Integer,Description="Count of fragments supporting each allele.">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=PGT,Number=1,Type=String,Description="Physical phasing haplotype information, describing how the alternate alleles are phased in relation to one another; will always be heterozygous and is not intended to describe called alleles">
+##FORMAT=<ID=PID,Number=1,Type=String,Description="Physical phasing ID information, where each unique ID within a given sample (but not across samples) connects records within a phasing group">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phasing set (typically the position of the first variant in the set)">
+##FORMAT=<ID=SB,Number=4,Type=Integer,Description="Per-sample component statistics which comprise the Fisher's Exact Test to detect strand bias.">
+##INFO=<ID=AS_SB_TABLE,Number=1,Type=String,Description="Allele-specific forward/reverse read counts for strand bias tests. Includes the reference and alleles separated by |.">
+##INFO=<ID=AS_UNIQ_ALT_READ_COUNT,Number=A,Type=Integer,Description="Number of reads with unique start and mate end positions for each alt at a variant site">
+##INFO=<ID=CONTQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to contamination">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth; some reads may have been filtered">
+##INFO=<ID=ECNT,Number=1,Type=Integer,Description="Number of potential somatic events in the assembly region">
+##INFO=<ID=ECNTH,Number=A,Type=Integer,Description="Number of somatic events in best supporting haplotype for each alt allele">
+##INFO=<ID=GERMQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles are not germline variants">
+##INFO=<ID=MBQ,Number=R,Type=Integer,Description="median base quality by allele">
+##INFO=<ID=MFRL,Number=R,Type=Integer,Description="median fragment length by allele">
+##INFO=<ID=MMQ,Number=R,Type=Integer,Description="median mapping quality by allele">
+##INFO=<ID=MPOS,Number=A,Type=Integer,Description="median distance from end of read">
+##INFO=<ID=NALOD,Number=A,Type=Float,Description="Log 10 odds of artifact in normal with same allele fraction as tumor">
+##INFO=<ID=NCount,Number=1,Type=Integer,Description="Count of N bases in the pileup">
+##INFO=<ID=NLOD,Number=A,Type=Float,Description="Normal log 10 likelihood ratio of diploid het or hom alt genotypes">
+##INFO=<ID=OCM,Number=1,Type=Integer,Description="Number of alt reads whose original alignment doesn't match the current contig.">
+##INFO=<ID=PON,Number=0,Type=Flag,Description="site found in panel of normals">
+##INFO=<ID=POPAF,Number=A,Type=Float,Description="negative log 10 population allele frequencies of alt alleles">
+##INFO=<ID=ROQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to read orientation artifact">
+##INFO=<ID=RPA,Number=R,Type=Integer,Description="Number of times tandem repeat unit is repeated, for each allele (including reference)">
+##INFO=<ID=RU,Number=1,Type=String,Description="Tandem repeat unit (bases)">
+##INFO=<ID=SEQQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles are not sequencing errors">
+##INFO=<ID=STR,Number=0,Type=Flag,Description="Variant is a short tandem repeat">
+##INFO=<ID=STRANDQ,Number=1,Type=Integer,Description="Phred-scaled quality of strand bias artifact">
+##INFO=<ID=STRQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles in STRs are not polymerase slippage errors">
+##INFO=<ID=TLOD,Number=A,Type=Float,Description="Log 10 likelihood ratio score of variant existing versus not existing">
+##Mutect2RsCommandLine=<ID=mutect2-rs,Version="0.1.0",CommandLine="/home/user/wt/wdl/target/release/mutect2-rs -R /home/user/data/human_g1k_v37.20.21.fasta -I /home/user/data/hcc/HCC1143.20_21.bam -I /home/user/data/hcc/HCC1143_normal.20_21.bam -normal HCC1143_BL -L lists/0001-scattered.interval_list --germline-resource /home/user/data/very-small-gnomad.vcf -O shard1.vcf --bam-output shard1.bam --f1r2-tar-gz shard1.f1r2.tar.gz --threads 4 --quiet">
+##MutectVersion=2.2
+##contig=<ID=1,length=249250621,assembly=GRCh37>
+##contig=<ID=2,length=243199373,assembly=GRCh37>
+##contig=<ID=3,length=198022430,assembly=GRCh37>
+##contig=<ID=4,length=191154276,assembly=GRCh37>
+##contig=<ID=5,length=180915260,assembly=GRCh37>
+##contig=<ID=6,length=171115067,assembly=GRCh37>
+##contig=<ID=7,length=159138663,assembly=GRCh37>
+##contig=<ID=8,length=146364022,assembly=GRCh37>
+##contig=<ID=9,length=141213431,assembly=GRCh37>
+##contig=<ID=10,length=135534747,assembly=GRCh37>
+##contig=<ID=11,length=135006516,assembly=GRCh37>
+##contig=<ID=12,length=133851895,assembly=GRCh37>
+##contig=<ID=13,length=115169878,assembly=GRCh37>
+##contig=<ID=14,length=107349540,assembly=GRCh37>
+##contig=<ID=15,length=102531392,assembly=GRCh37>
+##contig=<ID=16,length=90354753,assembly=GRCh37>
+##contig=<ID=17,length=81195210,assembly=GRCh37>
+##contig=<ID=18,length=78077248,assembly=GRCh37>
+##contig=<ID=19,length=59128983,assembly=GRCh37>
+##contig=<ID=20,length=63025520,assembly=GRCh37>
+##contig=<ID=21,length=48129895,assembly=GRCh37>
+##contig=<ID=22,length=51304566,assembly=GRCh37>
+##contig=<ID=X,length=155270560,assembly=GRCh37>
+##contig=<ID=Y,length=59373566,assembly=GRCh37>
+##contig=<ID=MT,length=16569,assembly=GRCh37>
+##contig=<ID=GL000207.1,length=4262,assembly=GRCh37>
+##contig=<ID=GL000226.1,length=15008,assembly=GRCh37>
+##contig=<ID=GL000229.1,length=19913,assembly=GRCh37>
+##contig=<ID=GL000231.1,length=27386,assembly=GRCh37>
+##contig=<ID=GL000210.1,length=27682,assembly=GRCh37>
+##contig=<ID=GL000239.1,length=33824,assembly=GRCh37>
+##contig=<ID=GL000235.1,length=34474,assembly=GRCh37>
+##contig=<ID=GL000201.1,length=36148,assembly=GRCh37>
+##contig=<ID=GL000247.1,length=36422,assembly=GRCh37>
+##contig=<ID=GL000245.1,length=36651,assembly=GRCh37>
+##contig=<ID=GL000197.1,length=37175,assembly=GRCh37>
+##contig=<ID=GL000203.1,length=37498,assembly=GRCh37>
+##contig=<ID=GL000246.1,length=38154,assembly=GRCh37>
+##contig=<ID=GL000249.1,length=38502,assembly=GRCh37>
+##contig=<ID=GL000196.1,length=38914,assembly=GRCh37>
+##contig=<ID=GL000248.1,length=39786,assembly=GRCh37>
+##contig=<ID=GL000244.1,length=39929,assembly=GRCh37>
+##contig=<ID=GL000238.1,length=39939,assembly=GRCh37>
+##contig=<ID=GL000202.1,length=40103,assembly=GRCh37>
+##contig=<ID=GL000234.1,length=40531,assembly=GRCh37>
+##contig=<ID=GL000232.1,length=40652,assembly=GRCh37>
+##contig=<ID=GL000206.1,length=41001,assembly=GRCh37>
+##contig=<ID=GL000240.1,length=41933,assembly=GRCh37>
+##contig=<ID=GL000236.1,length=41934,assembly=GRCh37>
+##contig=<ID=GL000241.1,length=42152,assembly=GRCh37>
+##contig=<ID=GL000243.1,length=43341,assembly=GRCh37>
+##contig=<ID=GL000242.1,length=43523,assembly=GRCh37>
+##contig=<ID=GL000230.1,length=43691,assembly=GRCh37>
+##contig=<ID=GL000237.1,length=45867,assembly=GRCh37>
+##contig=<ID=GL000233.1,length=45941,assembly=GRCh37>
+##contig=<ID=GL000204.1,length=81310,assembly=GRCh37>
+##contig=<ID=GL000198.1,length=90085,assembly=GRCh37>
+##contig=<ID=GL000208.1,length=92689,assembly=GRCh37>
+##contig=<ID=GL000191.1,length=106433,assembly=GRCh37>
+##contig=<ID=GL000227.1,length=128374,assembly=GRCh37>
+##contig=<ID=GL000228.1,length=129120,assembly=GRCh37>
+##contig=<ID=GL000214.1,length=137718,assembly=GRCh37>
+##contig=<ID=GL000221.1,length=155397,assembly=GRCh37>
+##contig=<ID=GL000209.1,length=159169,assembly=GRCh37>
+##contig=<ID=GL000218.1,length=161147,assembly=GRCh37>
+##contig=<ID=GL000220.1,length=161802,assembly=GRCh37>
+##contig=<ID=GL000213.1,length=164239,assembly=GRCh37>
+##contig=<ID=GL000211.1,length=166566,assembly=GRCh37>
+##contig=<ID=GL000199.1,length=169874,assembly=GRCh37>
+##contig=<ID=GL000217.1,length=172149,assembly=GRCh37>
+##contig=<ID=GL000216.1,length=172294,assembly=GRCh37>
+##contig=<ID=GL000215.1,length=172545,assembly=GRCh37>
+##contig=<ID=GL000205.1,length=174588,assembly=GRCh37>
+##contig=<ID=GL000219.1,length=179198,assembly=GRCh37>
+##contig=<ID=GL000224.1,length=179693,assembly=GRCh37>
+##contig=<ID=GL000223.1,length=180455,assembly=GRCh37>
+##contig=<ID=GL000195.1,length=182896,assembly=GRCh37>
+##contig=<ID=GL000212.1,length=186858,assembly=GRCh37>
+##contig=<ID=GL000222.1,length=186861,assembly=GRCh37>
+##contig=<ID=GL000200.1,length=187035,assembly=GRCh37>
+##contig=<ID=GL000193.1,length=189789,assembly=GRCh37>
+##contig=<ID=GL000194.1,length=191469,assembly=GRCh37>
+##contig=<ID=GL000225.1,length=211173,assembly=GRCh37>
+##contig=<ID=GL000192.1,length=547496,assembly=GRCh37>
+##contig=<ID=NC_007605,length=171823,assembly=NC_007605.1>
+##filtering_status=Warning: unfiltered Mutect 2 calls.  Please run FilterMutectCalls to remove false positives.
+##normal_sample=HCC1143_BL
+##source=Mutect2
+##source=VariantFiltration
+##tumor_sample=HCC1143
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	HCC1143	HCC1143_BL
+20	29623139	.	A	G	.	add;asint;asstr;bial;called;chrom;chromn;ddiv;div;dpmul;dpstr;ecnt;filt;gad;getattr;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;pos;qual;qualm;qualp;strlt;sub;tlodeq;tlodge;typeSNP	AS_SB_TABLE=301,89|37,1;DP=445;ECNT=7;ECNTH=2;MBQ=32,35;MFRL=107,156;MMQ=33,23;MPOS=18;NALOD=5.61;NLOD=28.46;POPAF=6.00;TLOD=13.71	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:221,25:0.059:246:90,7:92,6:204,15:174,47,25,0	0/0:169,13:0.038:182:66,3:66,1:147,6:127,42,12,1
+20	29623147	.	C	T	.	arith;asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;ecnt;fdiv;filt;gdp;getattr;ghet;ghom;gstr;gtype;hasattr;hetc;homref;idiv;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;pos;qual;qualm;qualp;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=352,130|31,2;DP=517;ECNT=7;ECNTH=2;MBQ=34,30;MFRL=105,147;MMQ=34,23;MPOS=5;NALOD=14.67;NLOD=19.11;POPAF=6.00;TLOD=17.57	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:269,20:0.080:289:89,12:99,10:220,22:196,73,19,1	0/0:213,13:0.070:226:71,8:78,5:170,13:156,57,12,1
+20	29623214	.	C	T	.	arith;asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;ecnt;filt;fmod;gdp;getattr;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=287,453|6,20;DP=793;ECNT=7;ECNTH=3;MBQ=30,31;MFRL=115,123;MMQ=34,25;MPOS=16;NALOD=11.47;NLOD=55.09;POPAF=6.00;TLOD=14.25	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:418,15:0.025:433:89,3:86,3:341,9:0|1:29623214_C_T:29623214:159,259,3,12	0|0:322,11:0.022:333:70,1:81,4:257,5:0|1:29623214_C_T:29623214:128,194,3,8
+20	29623217	.	C	T	.	arith;asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;ecnt;fdiv;filt;gad;gdp;getattr;ghet;ghom;gstr;gtype;hasattr;hetc;homref;idiv;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;paren;popafs;qual;qualm;qualp;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=268,434|21,26;DP=765;ECNT=7;ECNTH=1;MBQ=34,20;MFRL=116,109;MMQ=34,35;MPOS=12;NALOD=25.77;NLOD=27.13;POPAF=6.00;TLOD=31.59	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:403,27:0.054:430:85,7:84,5:332,19:150,253,12,15	0/0:299,20:0.052:319:61,3:76,7:241,13:118,181,9,11
+20	29623218	.	A	G	.	arith;asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;ecnt;fdiv;filt;gad;gdp;getattr;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;paren;popafs;qual;qualm;qualp;start;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=271,433|13,21;DP=751;ECNT=7;ECNTH=1;MBQ=31,28;MFRL=116,118;MMQ=34,20;MPOS=13;NALOD=6.00;NLOD=55.44;POPAF=6.00;TLOD=29.75	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:398,26:0.058:424:78,10:75,10:327,20:148,250,10,16	0/0:306,8:0.026:314:60,2:80,4:244,6:123,183,3,5
+20	29623233	.	C	G	.	arith;asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;ecnt;fdiv;filt;fmod;gdp;getattr;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=201,354|6,23;DP=586;ECNT=7;ECNTH=3;MBQ=35,31;MFRL=118,130;MMQ=34,25;MPOS=16;NALOD=12.00;NLOD=40.32;POPAF=6.00;TLOD=18.15	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:319,17:0.035:336:70,3:63,2:271,10:0|1:29623214_C_T:29623214:116,203,3,14	0|0:236,12:0.027:248:50,0:50,4:208,5:0|1:29623214_C_T:29623214:85,151,3,9
+20	29623251	.	G	GA	.	asstr;bial;called;chrom;chromn;cmpstr;ecnt;fdiv;filt;fmod;getattr;ghet;ghom;gtype;hasattr;hetc;homref;idiv;isindel;mbq;mbq0;mod;ne;nev;notfilt;notsnp;nsamp;or_missing;popafs;qual;qualm;qualp;ru;simpleins;strfalse;strlt;strpres;tlod;tlodge;vtype	AS_SB_TABLE=103,155|0,17;DP=357;ECNT=7;ECNTH=3;MBQ=36,35;MFRL=120,146;MMQ=27,20;MPOS=29;NALOD=8.93;NLOD=18.38;POPAF=6.00;RPA=2,3;RU=A;STR;TLOD=18.99	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:141,11:0.060:152:37,1:23,0:135,8:0|1:29623214_C_T:29623214:56,85,0,11	0|0:117,6:0.033:123:25,0:26,0:113,3:0|1:29623214_C_T:29623214:47,70,0,6
+20	29625845	.	A	C	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;typeSNP	AS_SB_TABLE=121,4|3,0;DP=128;ECNT=5;ECNTH=3;MBQ=30,33;MFRL=208,275;MMQ=37,29;MPOS=16;NALOD=-1.808e+00;NLOD=18.66;POPAF=6.00;TLOD=5.92	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:63,3:0.059:66:26,0:30,3:62,3:0|1:29625845_A_C:29625845:59,4,3,0	0|0:62,0:0.015:62:28,0:28,0:62,0:0|1:29625845_A_C:29625845:62,0,0,0
+20	29625865	.	A	C	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=188,8|7,0;DP=203;ECNT=5;ECNTH=3;MBQ=33,35;MFRL=188,155;MMQ=37,29;MPOS=14;NALOD=0.588;NLOD=22.29;POPAF=6.00;TLOD=15.41	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:112,6:0.058:118:48,2:56,4:112,6:0|1:29625845_A_C:29625845:105,7,6,0	0|0:84,1:0.022:85:45,1:36,0:88,1:0|1:29625845_A_C:29625845:83,1,1,0
+20	29625875	.	T	C	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=208,8|7,0;DP=229;ECNT=5;ECNTH=3;MBQ=32,34;MFRL=185,155;MMQ=37,29;MPOS=23;NALOD=0.486;NLOD=25.60;POPAF=6.00;TLOD=15.01	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:125,6:0.051:131:52,2:67,4:128,6:0|1:29625845_A_C:29625845:118,7,6,0	0|0:91,1:0.019:92:49,1:39,0:99,1:0|1:29625845_A_C:29625845:90,1,1,0
+20	29625895	.	G	A	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq0;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;typeSNP	AS_SB_TABLE=236,9|8,1;DP=262;ECNT=5;ECNTH=1;MBQ=36,30;MFRL=177,206;MMQ=29,46;MPOS=23;NALOD=2.43;NLOD=23.58;POPAF=6.00;TLOD=5.13	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:146,6:0.030:152:60,2:76,2:157,4:138,8,5,1	0/0:99,3:0.034:102:54,2:43,1:108,3:98,1,3,0
+20	29625947	.	T	C	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;typeSNP	AS_SB_TABLE=133,90|10,4;DP=239;ECNT=5;ECNTH=1;MBQ=32,38;MFRL=160,166;MMQ=29,29;MPOS=12;NALOD=4.42;NLOD=24.14;POPAF=6.00;TLOD=7.52	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:138,7:0.040:145:42,2:42,4:165,6:85,53,6,1	0/0:85,7:0.039:92:25,1:24,3:121,4:48,37,4,3
+20	29628226	.	G	A	.	asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;fdiv;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;paren;popafs;qual;qualm;qualp;start;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=321,90|22,9;DP=451;ECNT=6;ECNTH=1;MBQ=36,29;MFRL=129,98;MMQ=37,37;MPOS=25;NALOD=16.58;NLOD=13.68;POPAF=6.00;TLOD=27.71	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:255,19:0.062:274:88,9:110,5:223,14:195,60,13,6	0/0:156,12:0.059:168:58,6:66,2:144,8:126,30,9,3
+20	29628229	.	G	GA	.	asint;asstr;bial;called;chrom;chromn;cmpstr;ddiv;dp;dpmul;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;isindel;mbq;mbq0;mod;ne;nev;notfilt;notsnp;nsamp;or_missing;popafs;qual;qualm;qualp;ru;simpleins;strfalse;strlt;strpres;vtype	AS_SB_TABLE=314,110|19,3;DP=459;ECNT=6;ECNTH=1;MBQ=34,34;MFRL=126,132;MMQ=37,26;MPOS=28;NALOD=12.58;NLOD=17.27;POPAF=6.00;RPA=4,5;RU=A;STR;TLOD=11.45	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:266,12:0.045:278:91,4:109,6:228,10:193,73,10,2	0/0:158,10:0.064:168:59,6:67,3:144,9:121,37,9,1
+20	29628251	.	A	G	.	asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;fdiv;filt;fmod;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;paren;popafs;qual;qualm;qualp;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=266,190|20,11;DP=497;ECNT=6;ECNTH=1;MBQ=31,35;MFRL=126,123;MMQ=29,37;MPOS=28;NALOD=20.81;NLOD=7.38;POPAF=6.00;TLOD=24.29	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:282,18:0.055:300:77,5:89,7:213,14:157,125,12,6	0/0:174,13:0.072:187:57,3:58,5:144,11:109,65,8,5
+20	29628261	.	T	C	.	asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;fdiv;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=231,222|10,10;DP=483;ECNT=6;ECNTH=1;MBQ=26,36;MFRL=126,153;MMQ=36,36;MPOS=17;NALOD=16.42;NLOD=12.74;POPAF=6.00;TLOD=17.56	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:287,10:0.048:297:70,3:81,2:215,10:141,146,5,5	0/0:166,10:0.060:176:47,3:46,2:138,8:90,76,5,5
+20	29628278	.	G	A	.	asstr;bial;called;chrom;chromn;ddiv;dpmul;filt;fmod;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=121,261|2,8;DP=407;ECNT=6;ECNTH=2;MBQ=35,31;MFRL=130,126;MMQ=29,36;MPOS=23;NALOD=5.12;NLOD=31.24;POPAF=6.00;TLOD=14.02	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:232,7:0.032:239:27,2:38,4:208,6:0|1:29628278_G_A:29628278:69,163,1,6	0|0:150,3:0.027:153:23,1:22,2:144,3:0|1:29628278_G_A:29628278:52,98,1,2
+20	29628299	.	A	G	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;typeSNP	AS_SB_TABLE=13,230|0,7;DP=251;ECNT=6;ECNTH=2;MBQ=35,29;MFRL=140,129;MMQ=29,29;MPOS=26;NALOD=2.95;NLOD=28.10;POPAF=6.00;TLOD=13.68	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:147,5:0.035:152:1,1:4,3:164,5:0|1:29628278_G_A:29628278:6,141,0,5	0|0:96,2:0.024:98:4,0:6,1:121,2:0|1:29628278_G_A:29628278:7,89,0,2
+20	29632593	.	A	T,G	.	arith;asint;asstr;chrom;chromn;ddiv;dp;dpmul;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;nall;nalleles;ne;nev;notfilt;nsamp;or_missing;qual;qualm;qualp;strlt;typeSNP	AS_SB_TABLE=350,12|7,0|118,3;DP=522;ECNT=4;ECNTH=3,0;MBQ=33,31,34;MFRL=160,180,132;MMQ=29,29,29;MPOS=23,14;NALOD=5.29,106.96;NLOD=47.03,-9.267e+01;POPAF=6.00,6.00;TLOD=7.31,223.98	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2:208,4,81:0.016,0.275:293:103,2,38:97,2,40:203,4,79:201,7,83,2	0/0:154,3,40:0.019,0.205:197:77,0,25:73,3,14:151,3,39:149,5,42,1
+20	29632605	.	T	C	.	arith;asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;filt;fmod;gdp;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;typeSNP	AS_SB_TABLE=676,71|7,0;DP=754;ECNT=4;ECNTH=3;MBQ=32,36;MFRL=142,180;MMQ=36,29;MPOS=27;NALOD=4.53;NLOD=69.28;POPAF=6.00;TLOD=6.21	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:460,4:0.011:464:190,2:200,2:429,4:0|1:29632605_T_C:29632605:414,46,4,0	0|0:287,3:0.014:290:129,0:126,3:272,3:0|1:29632605_T_C:29632605:262,25,3,0
+20	29632611	.	AAAG	A	.	arith;asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;endm;filt;gdp;ghet;ghom;gtype;hasattr;hetc;homref;idiv;isindel;mbq;mbq0;mod;ne;nev;notfilt;notsnp;nsamp;or_missing;popafs;qual;qualm;qualp;simpledel;strlt;vtype;wordops	AS_SB_TABLE=768,100|7,0;DP=897;ECNT=4;ECNTH=3;MBQ=32,33;MFRL=138,180;MMQ=36,29;MPOS=30;NALOD=4.30;NLOD=80.70;POPAF=6.00;TLOD=5.89	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:541,4:9.903e-03:545:213,2:236,2:497,4:0|1:29632605_T_C:29632605:472,69,4,0	0|0:327,3:0.013:330:139,0:137,3:310,3:0|1:29632605_T_C:29632605:296,31,3,0
+20	29632662	.	G	T,C	.	arith;asint;asstr;chrom;chromn;ddiv;dp;dpmul;filt;gad;gdp;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq0;mod;nall;nalleles;ne;nev;notfilt;nsamp;or_missing;qual;qualm;qualp;start;strlt;typeSNP	AS_SB_TABLE=854,540|119,82|70,12;DP=1717;ECNT=4;ECNTH=0,1;MBQ=35,29,35;MFRL=128,127,171;MMQ=55,38,25;MPOS=17,20;NALOD=263.29,73.46;NLOD=-2.055e+02,5.46;POPAF=6.00,6.00;TLOD=318.42,88.54	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2:887,110,45:0.103,0.056:1042:237,37,17:301,35,22:706,87,47:537,350,103,52	0/0:507,91,37:0.143,0.069:635:155,34,13:161,34,17:412,75,36:317,190,86,42
+20	29632759	.	G	A	.	arith;asint;asstr;bial;called;chrom;chromn;ddiv;dp;dpmul;filt;gdp;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;strlt;typeSNP	AS_SB_TABLE=31,458|0,21;DP=549;ECNT=5;ECNTH=1;MBQ=36,32;MFRL=160,205;MMQ=36,20;MPOS=16;NALOD=1.10;NLOD=62.91;POPAF=6.00;TLOD=7.22	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:293,15:0.035:308:16,6:12,8:375,14:18,275,0,15	0/0:196,6:0.024:202:5,2:13,3:252,6:13,183,0,6
+20	29632772	.	G	A	.	add;asint;asstr;bial;called;chrom;chromn;ddiv;div;dpmul;dpstr;filt;fmod;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt;sub;typeSNP	AS_SB_TABLE=3,416|0,16;DP=445;ECNT=5;ECNTH=1;MBQ=36,32;MFRL=174,163;MMQ=36,38;MPOS=29;NALOD=1.91;NLOD=53.55;POPAF=6.00;TLOD=6.17	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:257,10:0.021:267:12,1:15,0:329,8:3,254,0,10	0/0:162,6:0.018:168:5,0:7,0:210,4:0,162,0,6
+20	29632784	.	C	G	.	asstr;bial;called;chrom;chromn;fdiv;filt;fmod;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;paren;popafs;qual;qualm;qualp;start;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=0,365|0,24;DP=399;ECNT=5;ECNTH=2;MBQ=34,36;MFRL=180,212;MMQ=37,37;MPOS=29;NALOD=19.61;NLOD=17.16;POPAF=6.00;TLOD=22.15	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:222,13:0.047:235:14,0:17,0:281,13:0,222,0,13	0/0:143,11:0.063:154:5,0:13,0:176,11:0,143,0,11
+20	29632806	.	T	C	.	asstr;bial;called;chrom;chromn;fdiv;filt;fmod;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt;tlod;tlodge;typeSNP	AS_SB_TABLE=0,334|0,25;DP=370;ECNT=5;ECNTH=2;MBQ=30,37;MFRL=198,213;MMQ=38,46;MPOS=17;NALOD=20.99;NLOD=6.62;POPAF=6.00;TLOD=20.12	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:210,13:0.049:223:13,0:21,0:231,13:0,210,0,13	0/0:124,12:0.077:136:6,0:16,0:143,12:0,124,0,12
+20	29632831	.	TA	GC	.	asstr;bial;called;chrom;chromn;endm;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mnp;mod;ne;nev;notfilt;notsnp;nsamp;or_missing;popafs;qual;qualm;qualp;strlt	AS_SB_TABLE=0,222|0,12;DP=245;ECNT=5;ECNTH=1;MBQ=32,38;MFRL=221,216;MMQ=43,33;MPOS=26;NALOD=12.61;NLOD=3.72;POPAF=6.00;TLOD=7.44	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:137,5:0.040:142:6,0:13,1:139,5:0,137,0,5	0/0:85,7:0.082:92:3,1:9,2:87,7:0,85,0,7
+20	29632890	.	TG	CA	.	asstr;bial;called;chrom;chromn;endm;filt;fmod;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mnp;notfilt;notsnp;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt	AS_SB_TABLE=0,56|0,4;DP=60;ECNT=1;ECNTH=1;MBQ=33,36;MFRL=262,251;MMQ=29,37;MPOS=5;NALOD=1.62;NLOD=3.63;POPAF=6.00;TLOD=8.23	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:30,3:0.114:33:17,2:12,1:30,3:0,30,0,3	0/0:26,1:0.069:27:11,1:15,0:26,1:0,26,0,1
+20	29633816	.	G	A	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mfrl;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt;typeSNP	AS_SB_TABLE=16,0|2,0;DP=20;ECNT=4;ECNTH=1;MBQ=37,31;MFRL=178,108;MMQ=33,29;MPOS=7;NALOD=-9.999e-01;NLOD=2.71;POPAF=6.00;TLOD=3.52	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:8,2:0.229:10:7,1:2,1:9,2:8,0,2,0	0/0:8,0:0.091:8:5,0:3,0:9,0:8,0,0,0
+20	29633894	.	C	A	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt;typeSNP	AS_SB_TABLE=115,48|11,2;DP=179;ECNT=4;ECNTH=1;MBQ=34,33;MFRL=136,164;MMQ=45,37;MPOS=25;NALOD=0.257;NLOD=11.12;POPAF=6.00;TLOD=5.53	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:104,9:0.046:113:44,1:36,3:85,4:74,30,7,2	0/0:59,4:0.051:63:18,0:26,2:52,2:41,18,4,0
+20	29633900	.	A	G	.	asstr;bial;called;chrom;chromn;filt;fmod;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;ne;nev;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt;typeSNP	AS_SB_TABLE=117,64|10,0;DP=200;ECNT=4;ECNTH=1;MBQ=32,35;MFRL=132,168;MMQ=45,29;MPOS=20;NALOD=3.81;NLOD=6.84;POPAF=6.00;TLOD=8.72	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:110,6:0.078:116:41,2:34,4:81,6:73,37,6,0	0/0:71,4:0.078:75:20,3:29,1:56,4:44,27,4,0
+20	29633966	.	GTTT	G,GT,GTTTT	.	asstr;chrom;chromn;complex;endm;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;isindel;mbq;mbq0;mod;nall;ne;nev;notfilt;notsnp;nsamp;or_missing;qual;qualm;qualp;ruT;start;strfalse;strlt;strpres;vtype	AS_SB_TABLE=0,13|0,24|4,23|0,3;DP=107;ECNT=4;ECNTH=1,1,1;MBQ=34,35,35,32;MFRL=123,145,145,114;MMQ=60,29,37,37;MPOS=26,10,33;NALOD=26.45,45.66,-1.208e+00;NLOD=-5.276e+01,-6.949e+01,12.72;POPAF=6.00,6.00,6.00;RPA=10,7,8,11;RU=T;STR;TLOD=53.45,33.19,4.02	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1/2/3:9,15,10,3:0.416,0.292,0.057:37:2,0,1,2:0,0,1,0:9,18,12,3:0,9,1,27	0/0:4,9,17,0:0.296,0.509,0.020:30:2,0,3,0:1,0,2,0:4,10,14,0:0,4,3,23
+20	29637938	.	A	G	.	asstr;bial;called;chrom;chromn;filt;ghet;ghom;gtype;hasattr;hetc;homref;idiv;mbq;mbq0;mod;notfilt;nsamp;or_missing;popafs;qual;qualm;qualp;start;strlt;typeSNP	AS_SB_TABLE=29,39|1,4;DP=77;ECNT=1;ECNTH=1;MBQ=31,36;MFRL=147,142;MMQ=36,23;MPOS=20;NALOD=-1.494e+00;NLOD=8.42;POPAF=6.00;TLOD=5.01	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:41,5:0.117:46:14,0:6,0:36,4:19,22,1,4	0/0:27,0:0.031:27:3,0:10,0:28,0:10,17,0,0

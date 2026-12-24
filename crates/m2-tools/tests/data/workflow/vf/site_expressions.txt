@@ -1,0 +1,78 @@
+add=DP + 1 == 446
+arith=DP * 2 > 1000
+chrom=CHROM == "20"
+chromn=CHROM == 20
+div=DP / 2 == 222
+dp=DP > 445
+ecnt=ECNT == 7.0
+fdiv=TLOD / 2 > 8.0
+filt=FILTER == 0
+gdp=vc.getGenotype("HCC1143_BL").getDP() > 200
+getattr=vc.getAttribute("ECNT") == 7
+hasattr=vc.hasAttribute("NALOD")
+hetc=hetCount == 1
+isindel=vc.isIndel()
+missing_or=XYZ > 3 || DP > 0
+mod=DP % 2 == 1
+nall=N_ALLELES > 2
+notsnp=!vc.isSNP()
+or_missing=DP > 0 || XYZ > 3
+popafs=POPAF == "6.00"
+pos=POS < 29623200
+qual=QUAL < 0
+strlt=CHROM < "21"
+sub=DP - 45 == 400
+tlod=TLOD > 13.71
+tlodge=TLOD >= 13.71
+typeSNP=TYPE == "SNP"
+mbq=MBQ[1] > 30
+mbq0=MBQ.0 >= 30
+mfrl=MFRL[0] - MFRL[1] > 50
+strpres=STR
+strfalse=STR == true
+notstr=!STR
+rpa=RPA[0] > 10
+ru=RU == "A"
+ruT=RU == "T" || RU == "TG"
+neg=-DP < -400
+paren=(DP > 400 || ECNT > 3) && !(TLOD < 20.5)
+wordops=DP gt 400 and ECNT le 2 or MPOS eq 30
+ne=ECNT != 1
+nev=ECNT ne 1
+isfilt=vc.isFiltered()
+notfilt=vc.isNotFiltered()
+hasid=vc.hasID()
+start=vc.getStart() % 2 == 0
+endm=vc.getEnd() - vc.getStart() > 0
+nalleles=vc.getNAlleles() == 3
+bial=vc.isBiallelic()
+simpledel=vc.isSimpleDeletion()
+simpleins=vc.isSimpleInsertion()
+complex=vc.isComplexIndel()
+mnp=vc.isMNP()
+vtype=vc.getType() == "INDEL"
+asint=vc.getAttributeAsInt("DP", 0) > 430
+asdbl=vc.getAttributeAsDouble("TLOD", 0.0) > 100.5
+asstr=vc.getAttributeAsString("PON", "x") == "x"
+homvar=homVarCount > 0
+homref=homRefCount == 1
+called=vc.getCalledChrCount() == 4
+nsamp=vc.getNSamples() == 2
+ghet=vc.getGenotype("HCC1143").isHet()
+ghom=vc.getGenotype("HCC1143_BL").isHomRef()
+gtype=vc.getGenotype("HCC1143").getType() == "HET"
+gad=vc.getGenotype("HCC1143").getAD().1 > 20
+gstr=vc.getGenotype("HCC1143").getGenotypeString() == "C/T"
+contig=vc.getContig() == "21"
+filtname=FILTER == 1
+pon=PON
+nopon=!PON
+dpmul=DP * 1.5 > 600
+ddiv=DP / 4.0 > 100
+idiv=7 / 2 == 3
+fmod=TLOD % 2 < 1
+qualm=QUAL == -10
+qualp=vc.getPhredScaledQual() < 0
+cmpstr=RU < "C"
+dpstr=DP == "445"
+tlodeq=TLOD == 13.71

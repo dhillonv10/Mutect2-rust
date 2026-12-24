@@ -19,6 +19,7 @@ pub fn dispatch() -> Option<Res<()>> {
     let tool = crate::argv::args().nth(1)?;
     let run: fn(&[String]) -> Res<()> = match tool.as_str() {
         "SplitIntervals" => split_intervals,
+        "VariantFiltration" => return Some(variant_filtration(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "MergeVcfs" => return Some(merge_vcfs(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         _ => return None,
     };
@@ -249,6 +250,249 @@ pub fn split_intervals(argv: &[String]) -> Res<()> {
     let files = write_interval_lists(&a, &intervals, &sq_lines, &dict.names).map_err(boxed)?;
     if !quiet {
         eprintln!("SplitIntervals: {} intervals -> {} lists in {}", intervals.len(), files.len(), a.output_dir.display());
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------------------------------------------------
+// GATK variant walkers
+// ------------------------------------------------------------------------------------------------------------
+
+/// The arguments of a tool, one name at a time. GATK takes a name with one or two dashes; names are matched without
+/// them.
+struct Args {
+    it: std::iter::Peekable<std::vec::IntoIter<String>>,
+    name: String,
+}
+
+impl Args {
+    fn new(argv: Vec<String>) -> Args {
+        Args { it: argv.into_iter().peekable(), name: String::new() }
+    }
+    /// The next argument name without its dashes; `Err` for a token that is not an argument name.
+    fn next_name(&mut self) -> Option<Res<String>> {
+        let tok = self.it.next()?;
+        let bare = tok.trim_start_matches('-');
+        if !tok.starts_with('-') || tok.len() - bare.len() > 2 || bare.is_empty() {
+            return Some(Err(format!("A USER ERROR has occurred: Invalid argument '{tok}'.").into()));
+        }
+        let bare = bare.to_string();
+        self.name = tok;
+        Some(Ok(bare))
+    }
+    fn val(&mut self) -> Result<String, String> {
+        self.it.next().ok_or_else(|| format!("missing value for {}", self.name))
+    }
+    fn num<T: std::str::FromStr>(&mut self) -> Res<T> {
+        let v = self.val()?;
+        v.parse::<T>().map_err(|_| format!("bad value '{v}' for {}", self.name).into())
+    }
+    /// A flag: an optional `true` / `false` follows.
+    fn flag(&mut self) -> bool {
+        match self.it.next_if(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "false" | "t" | "f")) {
+            Some(v) => v.to_ascii_lowercase().starts_with('t'),
+            None => true,
+        }
+    }
+}
+
+/// What every VariantWalker of this module takes: `-V`, `-O`, `-R`, the interval arguments.
+#[derive(Default)]
+struct Walker {
+    variant: Option<String>,
+    output: Option<String>,
+    reference: Option<String>,
+    ivs: crate::filter_cmd::VariantIntervals,
+    quiet: bool,
+}
+
+impl Walker {
+    /// Takes the argument if it is one of the walker's.
+    fn parse(&mut self, name: &str, args: &mut Args) -> Res<bool> {
+        match name {
+            "V" | "variant" => self.variant = Some(args.val()?),
+            "O" | "output" => self.output = Some(args.val()?),
+            "R" | "reference" => self.reference = Some(args.val()?),
+            "quiet" => self.quiet = true,
+            "L" | "intervals" | "XL" | "exclude-intervals" | "ip" | "interval-padding" | "ixp" | "interval-exclusion-padding" | "isr" | "interval-set-rule" | "imr" | "interval-merging-rule"
+            | "variant-output-filtering" => {
+                let k = if name.len() <= 3 { format!("-{name}") } else { format!("--{name}") };
+                let mut val = || args.val();
+                self.ivs.parse_arg(&k, &mut val)?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// The input VCF and which of its records are traversed (`-L`).
+    #[allow(clippy::type_complexity)]
+    fn read(&self, usage: &str) -> Res<(m2_filter::vcf::VcfFile, Option<Vec<bool>>, Option<Box<dyn Fn(&str, i64, i64) -> bool>>)> {
+        let variant = self.variant.as_ref().ok_or_else(|| format!("A USER ERROR has occurred: Argument variant was missing: Argument 'variant' is required\n\n{usage}"))?;
+        if self.output.is_none() {
+            return Err(format!("A USER ERROR has occurred: Argument output was missing: Argument 'output' is required\n\n{usage}").into());
+        }
+        if !Path::new(variant).is_file() {
+            return Err(format!("A USER ERROR has occurred: Couldn't read file {variant}. Error was: It doesn't exist.").into());
+        }
+        let input = m2_filter::vcf::read_vcf(Path::new(variant)).map_err(|e| e.to_string())?;
+        let (traversed, output_filter) = self.ivs.select(&input, self.reference.as_deref())?;
+        Ok((input, traversed, output_filter))
+    }
+
+    /// After the output VCF is closed: `--variant-output-filtering`, `--sites-only-vcf-output`, index and md5.
+    fn finish(&self, output_filter: Option<Box<dyn Fn(&str, i64, i64) -> bool>>) -> Res<()> {
+        let output = self.output.as_ref().unwrap();
+        if let Some(keep) = output_filter {
+            use std::io::{BufRead, Write};
+            let tmp = format!("{output}.unfiltered.tmp");
+            std::fs::rename(output, &tmp)?;
+            {
+                let r = m2_tools::vcfio::open_text(Path::new(&tmp)).map_err(|e| e.to_string())?;
+                let mut w = m2_tools::vcf_index::create_vcf(Path::new(output), false)?;
+                for line in r.lines() {
+                    let line = line?;
+                    let ok = line.starts_with('#') || {
+                        let f: Vec<&str> = line.splitn(9, '\t').collect();
+                        let start: i64 = f[1].parse()?;
+                        keep(f[0], start, m2_tools::vcfio::record_end(start, f[3], f[7]))
+                    };
+                    if ok {
+                        writeln!(w, "{line}")?;
+                    }
+                }
+                w.flush()?;
+            }
+            std::fs::remove_file(&tmp)?;
+        }
+        let out_opts = crate::out_cmd::OutOpts::from_env();
+        if out_opts.sites_only {
+            crate::out_cmd::make_sites_only(output)?;
+        }
+        out_opts.finish_vcf_with_dict(output, None, crate::out_cmd::best_available_dictionary(None, self.reference.as_deref()).as_deref())
+    }
+}
+
+/// `GATKTool.getDefaultToolVCFHeaderLines`: the command line and `##source`, unless `--add-output-vcf-command-line false`.
+fn tool_header_lines(tool: &str) -> Vec<String> {
+    if !crate::out_cmd::OutOpts::from_env().vcf_command_line {
+        return Vec::new();
+    }
+    vec![
+        format!("##Mutect2RsCommandLine=<ID={tool},Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'")),
+        format!("##source={tool}"),
+    ]
+}
+
+/// The arguments of a walker without the engine and output arguments that are read elsewhere or change nothing.
+fn walker_args(argv: &[String]) -> Res<Args> {
+    let argv = crate::filter_cmd::engine_args(argv, true)?;
+    let mut out = Vec::with_capacity(argv.len());
+    let mut it = argv.into_iter().peekable();
+    while let Some(k) = it.next() {
+        let bare = k.trim_start_matches('-');
+        let dashed = k.starts_with('-') && k.len() - bare.len() <= 2;
+        if dashed && matches!(bare, "sites-only-vcf-output" | "create-output-variant-index" | "OVI" | "create-output-variant-md5" | "OVM" | "add-output-vcf-command-line" | "disable-sequence-dictionary-validation" | "lenient" | "LE") {
+            it.next_if(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "false" | "t" | "f"));
+        } else if dashed && matches!(bare, "verbosity" | "tmp-dir" | "max-variants-per-shard" | "seconds-between-progress-updates" | "gcs-project-for-requester-pays" | "gatk-config-file" | "sequence-dictionary") {
+            it.next();
+        } else if dashed && bare == "QUIET" {
+            it.next_if(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "false" | "t" | "f"));
+        } else {
+            out.push(k);
+        }
+    }
+    Ok(Args::new(out))
+}
+
+const WALKER_USAGE: &str = "  -V, --variant FILE                 input VCF (plain or .gz)\n\
+  -O, --output FILE                  output VCF (.gz for block gzip; .idx / .tbi index as GATK writes it)\n\
+  -R, --reference FILE               its dictionary is used for -L when the VCF header has no contig lines\n\
+  -L, --intervals X  -XL, --exclude-intervals X  -ip N  -ixp N  -isr RULE  -imr RULE\n\
+                                     only the variants overlapping the intervals are read\n\
+  --variant-output-filtering MODE    STARTS_IN, ENDS_IN, OVERLAPS, CONTAINED, ANYWHERE\n\
+  --sites-only-vcf-output, --create-output-variant-index BOOL, --create-output-variant-md5,\n\
+  --add-output-vcf-command-line BOOL, --arguments_file FILE, --quiet\n";
+
+const VARIANT_FILTRATION_USAGE: &str = "mutect2-rs VariantFiltration - port of GATK VariantFiltration\n\n\
+usage: mutect2-rs VariantFiltration -V in.vcf -O out.vcf [--filter-name N --filter-expression E ...] [--mask FILE --mask-name N]\n\n\
+  -filter, --filter-expression E     JEXL expression on the variant; one --filter-name per expression\n\
+  --filter-name NAME                 the filter a matching variant gets\n\
+  -G-filter, --genotype-filter-expression E   JEXL expression on a genotype (FORMAT keys, isHet, ...)\n\
+  -G-filter-name, --genotype-filter-name NAME the FT value a matching genotype gets\n\
+  -mask, --mask FILE                 BED or VCF; variants overlapping a mask record get --mask-name\n\
+  --mask-name NAME (Mask)  --mask-extension N (0)  --mask-description TEXT  --filter-not-in-mask\n\
+  -cluster, --cluster-size N (3)  -window, --cluster-window-size N (0: off)   the SnpCluster filter\n\
+  --apply-allele-specific-filters    the mask (and the expressions) per alternate allele: AS_FilterStatus is\n\
+                                     updated and a filter every allele got becomes a site filter\n\
+  --invalidate-previous-filters      drop the filters of the input\n\
+  -invfilter, --invert-filter-expression  -invG-filter, --invert-genotype-filter-expression\n\
+  --missing-values-evaluate-as-failing    an expression on a missing value filters (default: it does not)\n\
+  --set-filtered-genotype-to-no-call      ./. for filtered genotypes; AC, AN, AF are recomputed\n\
+JEXL: INFO keys, CHROM POS TYPE QUAL N_ALLELES FILTER homRefCount hetCount homVarCount, filter names; for genotypes\n\
+FORMAT keys, GT GQ FT isHom isHomRef isHet isHomVar isCalled isNoCall isMixed isAvailable isPassFT; literals;\n\
+== != < <= > >= (eq ne lt le gt ge), + - * / % (div mod), && || ! (and or not), parentheses, X[i] / X.i,\n\
+and methods of vc, g and vc.getGenotype(sample): isSNP isIndel isMNP isMixed isSymbolic isBiallelic isVariant\n\
+isFiltered isNotFiltered isSimpleInsertion isSimpleDeletion isComplexIndel getStart getEnd getContig getID hasID\n\
+getNAlleles getNSamples getType getPhredScaledQual getAttribute hasAttribute getAttributeAsInt/Double/String\n\
+getHomRefCount getHetCount getHomVarCount getNoCallCount getCalledChrCount; getDP getGQ getAD getPL hasDP hasGQ\n\
+hasAD hasPL isHet isHom isHomRef isHomVar isCalled isNoCall isMixed isFiltered isPhased getPloidy getType\n\
+getFilters getSampleName getGenotypeString getAnyAttribute getExtendedAttribute hasAnyAttribute.\n\
+Not supported (an error names the construct): =~ and !~, the ternary operator, empty() / size(), bitwise\n\
+operators, ALLELES, any other method.\n";
+
+/// `mutect2-rs VariantFiltration <args>`
+pub fn variant_filtration(argv: &[String]) -> Res<()> {
+    use m2_tools::variant_filtration::{run_variant_filtration, VfArgs};
+    let mut a = VfArgs::default();
+    let mut w = Walker::default();
+    let (mut names, mut exprs, mut g_names, mut g_exprs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut args = walker_args(argv)?;
+    while let Some(name) = args.next_name() {
+        let name = name?;
+        if w.parse(&name, &mut args)? {
+            continue;
+        }
+        match name.as_str() {
+            "filter" | "filter-expression" => exprs.push(args.val()?),
+            "filter-name" => names.push(args.val()?),
+            "G-filter" | "genotype-filter-expression" => g_exprs.push(args.val()?),
+            "G-filter-name" | "genotype-filter-name" => g_names.push(args.val()?),
+            "mask" => a.mask = Some(PathBuf::from(args.val()?)),
+            "mask-name" => a.mask_name = args.val()?,
+            "mask-extension" => a.mask_extension = args.num()?,
+            "mask-description" => a.mask_description = Some(args.val()?),
+            "filter-not-in-mask" => a.filter_not_in_mask = args.flag(),
+            "cluster" | "cluster-size" => a.cluster_size = args.num()?,
+            "window" | "cluster-window-size" => a.cluster_window = args.num()?,
+            "missing-values-evaluate-as-failing" => a.missing_values_evaluate_as_failing = args.flag(),
+            "invalidate-previous-filters" => a.invalidate_previous_filters = args.flag(),
+            "invfilter" | "invert-filter-expression" => a.invert_filter_expression = args.flag(),
+            "invG-filter" | "invert-genotype-filter-expression" => a.invert_genotype_filter_expression = args.flag(),
+            "set-filtered-genotype-to-no-call" => a.set_filtered_genotype_to_no_call = args.flag(),
+            "apply-allele-specific-filters" => a.apply_allele_specific_filters = args.flag(),
+            "h" | "help" => {
+                print!("{VARIANT_FILTRATION_USAGE}{WALKER_USAGE}");
+                return Ok(());
+            }
+            o => return Err(format!("A USER ERROR has occurred: {o} is not a recognized option\n\n{VARIANT_FILTRATION_USAGE}{WALKER_USAGE}").into()),
+        }
+    }
+    let pairs = |names: Vec<String>, exprs: Vec<String>| -> Res<Vec<(String, String)>> {
+        if names.len() != exprs.len() {
+            return Err(format!("java.lang.IllegalArgumentException: Inconsistent number of provided filter names and expressions: names=[{}] exps=[{}]", names.join(", "), exprs.join(", ")).into());
+        }
+        Ok(names.into_iter().zip(exprs).collect())
+    };
+    a.filters = pairs(names, exprs)?;
+    a.genotype_filters = pairs(g_names, g_exprs)?;
+    a.tool_header_lines = tool_header_lines("VariantFiltration");
+    let (input, traversed, output_filter) = w.read(VARIANT_FILTRATION_USAGE)?;
+    let output = w.output.clone().unwrap();
+    let summary = run_variant_filtration(&input, &|i| traversed.as_ref().is_none_or(|t| t[i]), &a, Path::new(&output)).map_err(boxed)?;
+    w.finish(output_filter)?;
+    if !w.quiet {
+        eprintln!("VariantFiltration: {} records, {} filtered -> {output}", summary.records, summary.filtered);
     }
     Ok(())
 }

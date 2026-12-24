@@ -111,3 +111,44 @@ fn merge_vcfs() {
     std::fs::write(&other, std::fs::read_to_string(shard(0)).unwrap().replace("\tHCC1143_BL", "\tsomeone_else")).unwrap();
     assert!(run_err(&["MergeVcfs", "-I", &shard(1), "-I", &other, "-O", &p(&d, "bad.vcf")]).contains("has sample entries that don't match the other files"));
 }
+
+/// `name=expression` lines of a fixture as `--filter-name N --filter-expression E` arguments
+fn expressions(file: &str, name_arg: &str, expr_arg: &str) -> Vec<String> {
+    std::fs::read_to_string(fx(file)).unwrap().lines().filter(|l| !l.is_empty()).flat_map(|l| { let (n, e) = l.split_once('=').unwrap(); [name_arg.to_string(), n.to_string(), expr_arg.to_string(), e.to_string()] }).collect()
+}
+
+#[test]
+fn variant_filtration() {
+    let d = scratch("vf");
+    // the command of the mitochondria pipeline (Filter task of AlignAndCall.wdl)
+    let (mito, blacklist) = (fx("workflow/vf/mito.filtered.vcf"), fx("workflow/vf/blacklist.bed"));
+    run(&["VariantFiltration", "-V", &mito, "-O", &p(&d, "mito.vcf"), "--apply-allele-specific-filters", "--mask", &blacklist, "--mask-name", "blacklisted_site"]);
+    same_vcf(&p(&d, "mito.vcf"), &fx("workflow/vf/mito.blacklist.expected.vcf"));
+    assert!(Path::new(&p(&d, "mito.vcf.idx")).is_file());
+    run(&["VariantFiltration", "-V", &mito, "-O", &p(&d, "mito2.vcf"), "--apply-allele-specific-filters", "--mask", &blacklist, "--mask-name", "blacklisted_site", "--invalidate-previous-filters", "--mask-extension", "3000"]);
+    same_vcf(&p(&d, "mito2.vcf"), &fx("workflow/vf/mito.invalidate.expected.vcf"));
+
+    // 78 site expressions (INFO keys, arithmetic, strings, methods of vc and of a genotype, missing values)
+    let shard = fx("workflow/merge/shard1.vcf");
+    let site = expressions("workflow/vf/site_expressions.txt", "--filter-name", "--filter-expression");
+    let site: Vec<&str> = site.iter().map(String::as_str).collect();
+    run(&[&["VariantFiltration", "-V", &shard, "-O", &p(&d, "site.vcf")], &site[..]].concat());
+    same_vcf(&p(&d, "site.vcf"), &fx("workflow/vf/site.expected.vcf"));
+    run(&[&["VariantFiltration", "-V", &shard, "-O", &p(&d, "site2.vcf.gz"), "--missing-values-evaluate-as-failing", "--invert-filter-expression"], &site[..]].concat());
+    same_vcf(&p(&d, "site2.vcf.gz"), &fx("workflow/vf/site.missing_inverted.expected.vcf"));
+    assert!(Path::new(&p(&d, "site2.vcf.gz.tbi")).is_file());
+
+    // genotype filters, no-calls with AC / AN / AF recomputed, SNP clusters, a BED mask with extension, -L
+    let geno = expressions("workflow/vf/genotype_expressions.txt", "-G-filter-name", "-G-filter");
+    let geno: Vec<&str> = geno.iter().map(String::as_str).collect();
+    let mask = fx("workflow/vf/mask.bed");
+    run(&[&["VariantFiltration", "-V", &shard, "-O", &p(&d, "geno.vcf"), "--set-filtered-genotype-to-no-call", "-window", "50", "-cluster", "2", "--mask", &mask, "--mask-name", "masked", "--mask-extension", "300", "-L", "20"], &geno[..]].concat());
+    same_vcf(&p(&d, "geno.vcf"), &fx("workflow/vf/genotype.expected.vcf"));
+
+    // GATK stops on these too
+    assert!(run_err(&["VariantFiltration", "-V", &shard, "-O", &p(&d, "e.vcf"), "--filter-name", "x", "--filter-expression", "NALOD < -1"]).contains("NumberFormatException"));
+    assert!(run_err(&["VariantFiltration", "-V", &shard, "-O", &p(&d, "e.vcf"), "--filter-name", "x", "--filter-expression", "TLOD > 1e2"]).contains("Invalid expression used"));
+    assert!(run_err(&["VariantFiltration", "-V", &shard, "-O", &p(&d, "e.vcf"), "--filter-name", "x", "--filter-expression", "TLOD =~ '1.*'"]).contains("unsupported JEXL"));
+    assert!(run_err(&["VariantFiltration", "-V", &shard, "-O", &p(&d, "e.vcf"), "--filter-name", "x"]).contains("Inconsistent number"));
+    let _ = std::fs::remove_dir_all(&d);
+}

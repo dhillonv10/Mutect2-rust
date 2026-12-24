@@ -1,0 +1,11 @@
+G_lowdp=DP < 100
+G_het=isHet == 1
+G_gt=GT == "0/1"
+G_homref=isHomRef == 1 && DP > 300
+G_ad=AD.1 > 10
+G_ad0=AD[0] > 400
+G_ft=FT == "PASS"
+G_gq=GQ > 0
+G_sb=SB.2 == 0
+G_meth=g.getDP() > 400
+G_called=isCalled == 1 && isAvailable == 1
