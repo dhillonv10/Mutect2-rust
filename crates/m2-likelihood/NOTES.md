@@ -119,8 +119,7 @@ The other key type of Java (`--independent-mates`: the read itself, identity-ish
 * `changeEvidence` / `realignReadsToTheirBestHaplotype`: Java goes through a `HashMap<GATKRead, GATKRead>` keyed by
   read equality; here reads are replaced by position. Identical unless two distinct reads of one region are
   field-for-field equal SAM records.
-* The vestigial flow matrix tag formats (`kr`, `ti` of `FlowBasedRead.readFlowMatrix`; only the `tp` format is
-  written by current Ultima software) are not ported: such a read fails like a read without `tp`.
+* The vestigial flow matrix tag formats are ported (stage 8, see below).
 * The `HMMQuals` transient attribute is not stored (its only use is its length = read length).
 * Java throws if a PairHMM result is > 0 / not a valid log10 probability; not checked here.
 * `Fragment` clones its reads (Java shares references).
@@ -259,3 +258,43 @@ m2-genotype notes for the verification status.
   orders reproduced for the collapsing / allele-filtering code. GATK does not clip `tp` when the read group has
   no `FO` (it then cannot be a flow read anyway).
 * Unit tests: `flow.rs`, `dragstr.rs`, `collapse.rs`; end to end in `crates/mutect2-rs/tests/engine_b.rs`.
+
+## Vestigial flow matrix formats (stage 8)
+
+A read without `tp` is read as `FlowBasedRead` does: `kr` first, then `ti`.
+
+* **`ti`** (`readVestigialFlowMatrixFromTI`): per base; the call probability comes from the base quality (twice
+  the error probability for hmers longer than one) and `ti` says whether the alternative hmer is one shorter (0)
+  or one longer. The tag is clipped with the bases like `tp`, so it travels in the same slot of `Read`
+  (`base_ins_quals`, with `m2_core::flow_tags::TI_FORMAT` in every element of `base_del_quals`). A base-format
+  read: nothing happens in `applyAlignment`.
+* **`kr`** with `kh`, `kf`, `kd` (`readVestigialFlowMatrixFromKR`): the key itself in synthesis direction plus
+  sparse matrix cells (hmer, flow, phred-like value). The arrays are not per base and GATK does not clip them, so
+  they are kept in the tag side table (`m2_core::read_tags`, user `FLOW_KR`, only for records that have `kr`).
+  `quantizeProbs` and `phredToProb` are reproduced with Java's `(byte)` casts and the float bin size.
+  `applyAlignment` then reverses key, matrix and flow order of a reverse-strand read and removes the flows of
+  the bases the cigar lists as hard clipped (`findLeftClippingFromCigar` / `findRightClippingFromCigar`).
+* In both, `perHmerMinErrorProb` is 0 (GATK sets it only on the `tp` path), which the later steps see.
+* `getAttributeAsIntArray`: `B` arrays of 8, 16 and 32 bit integers; `kf` bytes are taken unsigned; an absent
+  `kh` / `kf` / `kd` is an empty list; another tag type is GATK's `ReadAttributeTypeMismatch`. Tags of different
+  lengths or a flow index outside the key fail in both tools (`ArrayIndexOutOfBoundsException` in GATK).
+* `--bam-output` writes a `ti` read with its clipped `ti` tag.
+
+**Test data.** GATK's test resources contain no read with these tags (279 SAM/BAM files and the LFS flow BAMs
+were scanned), so the inputs are conversions: `tests/data/engb/make_vestigial_flow_bams.py` rewrites a `tp` BAM
+into a `ti` BAM and three `kr` BAMs (different array types; `kr` only). GATK and the port were run on the same
+converted files:
+
+| data | runs | result |
+|---|---|---|
+| 19 kb Ultima fixture (3,518 reads): `ti`, `kr`, `kr` with other array types, `kr` alone; FlowBased and FlowBasedHMM | 8 | identical (10 to 13 records) |
+| the same with three sets of non-default flow matrix arguments and `--flow-mode ADVANCED` (`ti`, `kr`, `kr` other types) | 12 | identical (12 to 31 records) |
+| GATK's `input_jukebox_for_test.bam`, hg38 chr9 28 kb (4,543 reads), converted: `ti`, `kr`, `kr` other types x 2 engines; `ti` and `kr` in ADVANCED mode | 8 | identical (60 to 76 records) |
+| `--bam-output` of the `ti` and the `kr` fixture | 2 | every record identical (448 / 453) |
+| `kr` reads with `kd` missing on some | 1 | both fail on the first such read |
+
+The outputs differ from those of the `tp` original, so the three readers are told apart.
+
+Not reproduced: if one of the `kr` / `kh` / `kf` / `kd` arrays happens to have exactly as many elements as the
+read has bases, GATK's hard clipping slices that array too (it clips every listed tag whose length equals the
+read length). The port never clips them.

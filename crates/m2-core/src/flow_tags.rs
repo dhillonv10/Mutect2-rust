@@ -10,6 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static ENABLED: AtomicBool = AtomicBool::new(false);
 /// marks an absent `t0` tag
 pub const NO_T0: u8 = 0xFF;
+/// marks a read of the vestigial `ti` format (no `tp` tag): `Read::base_ins_quals` holds the `ti` bytes and every
+/// element of `Read::base_del_quals` is this value. The sparse `kr` format is kept in `read_tags` instead, because
+/// its arrays are not per base and are not clipped with the read.
+pub const TI_FORMAT: u8 = 0xFE;
 pub fn enable() { ENABLED.store(true, Ordering::Relaxed); }
 #[inline] pub fn enabled() -> bool { ENABLED.load(Ordering::Relaxed) }
 

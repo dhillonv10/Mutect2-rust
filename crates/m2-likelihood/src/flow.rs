@@ -112,10 +112,22 @@ pub const NO_T0: u8 = 0xFF;
 /// the BI / BD qualities.
 pub mod flow_tags {
     use m2_core::types::Read;
+    use m2_core::flow_tags::TI_FORMAT;
+    use m2_core::read_tags::KrTags;
+    fn is_ti(read: &Read) -> bool { read.base_del_quals.as_deref().and_then(|q| q.first()) == Some(&TI_FORMAT) }
     /// the `tp` values of the read, `None` if the read has no flow matrix tag
-    pub fn tp(read: &Read) -> Option<&[u8]> { read.base_ins_quals.as_deref() }
+    pub fn tp(read: &Read) -> Option<&[u8]> { read.base_ins_quals.as_deref().filter(|_| !is_ti(read)) }
     /// the phred values of the `t0` tag
-    pub fn t0(read: &Read) -> Option<&[u8]> { read.base_del_quals.as_deref().filter(|q| q.first() != Some(&super::NO_T0)) }
+    pub fn t0(read: &Read) -> Option<&[u8]> { read.base_del_quals.as_deref().filter(|q| q.first() != Some(&super::NO_T0) && q.first() != Some(&TI_FORMAT)) }
+    /// the `ti` values of a read of the vestigial per-base format (no `tp`)
+    pub fn ti(read: &Read) -> Option<&[u8]> { read.base_ins_quals.as_deref().filter(|_| is_ti(read)) }
+    /// the tags of a read of the vestigial sparse format (`kr`, no `tp`)
+    pub fn kr(read: &Read) -> Option<std::sync::Arc<KrTags>> {
+        if m2_core::read_tags::wanted() & m2_core::read_tags::FLOW_KR == 0 { return None; }
+        m2_core::read_tags::get(&read.name, read.flags, read.tid, read.start).kr
+    }
+    /// `FlowBasedReadUtils.hasFlowTags`
+    pub fn has_flow_tags(read: &Read) -> bool { read.base_ins_quals.is_some() || kr(read).is_some() }
 }
 
 /// `FlowBasedKeyCodec.baseArrayToKey(bases, flowOrder)`; `Err` is GATK's exception text.
@@ -202,8 +214,8 @@ pub fn get_flow_matrix_mods_instructions(flow_matrix_mods: Option<&str>, max_hme
     Ok(Some(instructions))
 }
 
-/// `FlowBasedRead` built from a read with the production (`tp`) flow matrix format. The vestigial `kr` / `ti`
-/// formats are not supported.
+/// `FlowBasedRead`: built from the production (`tp`) flow matrix format, or from one of the vestigial formats
+/// (`kr` with `kh` / `kf` / `kd`, else `ti`) when the read has no `tp` tag.
 #[derive(Clone, Debug)]
 pub struct FlowRead {
     /// `seqLength()`: the number of bases of the read
@@ -222,10 +234,27 @@ pub struct FlowRead {
     pub trim_left_base: i32,
     pub trim_right_base: i32,
     per_hmer_min_error_prob: f64,
+    /// `direction == Direction.SYNTHESIS`: key and matrix are in the order of the flows (the vestigial `kr`
+    /// format until `applyAlignment`); the `tp` and `ti` formats are always in reference order
+    synthesis_direction: bool,
+    /// `isBaseFormat()`: the read has a `tp` or `ti` tag
+    base_format: bool,
+    /// `isReverseStrand()`
+    reverse_strand: bool,
+    /// lengths of the hard clips at the ends of the cigar (0 if none)
+    hard_clip: (i32, i32),
 }
 
 const MINIMAL_READ_LENGTH: i32 = 10;
 const MINIMAL_CALL_PROB: f64 = 0.1;
+
+/// Lengths of the hard clips at the start and end of the cigar (`findLeftClippingFromCigar`: 0 unless the first /
+/// last element is `H`).
+fn hard_clips(read: &Read) -> (i32, i32) {
+    let c = &read.cigar;
+    let len = |e: Option<&m2_core::types::CigarElement>| e.filter(|e| e.op == CigarOp::H).map_or(0, |e| e.len as i32);
+    (len(c.first()), len(c.last()))
+}
 
 fn find_first_non_zero(a: &[i32]) -> Option<usize> { a.iter().position(|&x| x != 0) }
 fn find_last_non_zero(a: &[i32]) -> Option<usize> { a.iter().rposition(|&x| x != 0) }
@@ -234,7 +263,16 @@ impl FlowRead {
     /// `new FlowBasedRead(read, flowOrder, maxHmer, fbargs)`; errors are GATK's exceptions.
     pub fn new(read: &Read, flow_order: &[u8], max_hmer: i32, fbargs: &FlowBasedArgs) -> Result<FlowRead, String> {
         let Some(tp) = flow_tags::tp(read) else {
-            return Err(format!("FlowBasedRead can only be used on flow reads. failing read: {}", read.name));
+            // the vestigial formats: `kr` first, then `ti`
+            let mut r = if let Some(kr) = flow_tags::kr(read) {
+                Self::from_kr(read, &kr, flow_order, max_hmer, fbargs)?
+            } else if let Some(ti) = flow_tags::ti(read) {
+                Self::from_ti(read, ti, flow_order, max_hmer, fbargs)?
+            } else {
+                return Err(format!("FlowBasedRead can only be used on flow reads. failing read: {}", read.name));
+            };
+            r.finish_construction(read, max_hmer, fbargs)?;
+            return Ok(r);
         };
         let max_hmer_u = max_hmer as usize;
         let mut per_hmer_min_error_prob = fbargs.filling_value;
@@ -262,7 +300,8 @@ impl FlowRead {
         let probs: Vec<f64> = quals.iter().map(|&q| 10f64.powf(-(q as i8 as f64) / 10.0)).collect();
         let t0probs: Vec<f64> = if special_treatment_for_zero_calls { (0..quals.len()).map(|i| 10f64.powf(-(t0.unwrap()[i] as i8 as f64) / 10.0)).collect() } else { vec![0.0; quals.len()] };
         let mut r = FlowRead { seq_length: read.bases.len(), start: read_utils::get_start(read), end: read_utils::get_end(read), key, flow2base, flow_order: flow_order_array,
-            flow_matrix: Vec::new(), max_hmer: max_hmer_u, valid_key: true, base_clipped: false, trim_left_base: 0, trim_right_base: 0, per_hmer_min_error_prob };
+            flow_matrix: Vec::new(), max_hmer: max_hmer_u, valid_key: true, base_clipped: false, trim_left_base: 0, trim_right_base: 0, per_hmer_min_error_prob,
+            synthesis_direction: false, base_format: true, reverse_strand: read.is_reverse(), hard_clip: hard_clips(read) };
         let mut qual_ofs = 0usize;
         for i in 0..r.key.len() {
             let run = r.key[i];
@@ -292,6 +331,14 @@ impl FlowRead {
         }
         r.flow_matrix = flow_matrix;
         r.apply_filtering_flow_matrix(fbargs);
+        r.finish_construction(read, max_hmer, fbargs)?;
+        Ok(r)
+    }
+
+    /// The end of the constructor, common to all formats: `implementMatrixMods` and the spreading of the boundary
+    /// flows.
+    fn finish_construction(&mut self, read: &Read, max_hmer: i32, fbargs: &FlowBasedArgs) -> Result<(), String> {
+        let r = self;
         // implementMatrixMods
         if let Some(instr) = get_flow_matrix_mods_instructions(fbargs.flow_matrix_mods.as_deref(), max_hmer)? {
             for hmer in 0..instr.len() {
@@ -311,6 +358,91 @@ impl FlowRead {
             if unmapped || count_clipped_bases_tail_op(&read.cigar, Tail::Left, CigarOp::H) == 0 { r.spread_flow_length_probs_across_counts_at_flow(find_first_non_zero(&r.key)); }
             if unmapped || count_clipped_bases_tail_op(&read.cigar, Tail::Right, CigarOp::H) == 0 { r.spread_flow_length_probs_across_counts_at_flow(find_last_non_zero(&r.key)); }
         }
+        Ok(())
+    }
+
+    fn empty(read: &Read, key: Vec<i32>, flow_order: &[u8], max_hmer: i32, synthesis_direction: bool, base_format: bool) -> FlowRead {
+        let max_hmer_u = max_hmer as usize;
+        let flow2base = get_key_to_base(&key);
+        let flow_order_array = get_flow_to_base(flow_order, key.len());
+        // perHmerMinErrorProb is only set on the `tp` path: the vestigial formats fill the matrix with 0
+        let flow_matrix = vec![vec![0.0; key.len()]; max_hmer_u + 1];
+        FlowRead { seq_length: read.bases.len(), start: read_utils::get_start(read), end: read_utils::get_end(read), key, flow2base, flow_order: flow_order_array,
+            flow_matrix, max_hmer: max_hmer_u, valid_key: true, base_clipped: false, trim_left_base: 0, trim_right_base: 0, per_hmer_min_error_prob: 0.0,
+            synthesis_direction, base_format, reverse_strand: read.is_reverse(), hard_clip: hard_clips(read) }
+    }
+
+    /// `readVestigialFlowMatrixFromTI`: base qualities plus a `ti` flag per base that says whether the alternative
+    /// to the called hmer is one base shorter (0) or longer.
+    fn from_ti(read: &Read, ti: &[u8], flow_order: &[u8], max_hmer: i32, fbargs: &FlowBasedArgs) -> Result<FlowRead, String> {
+        let key = base_array_to_key(&read.bases, flow_order)?;
+        let mut r = Self::empty(read, key, flow_order, max_hmer, false, true);
+        let quals = &read.quals;
+        // QualityUtils.qualToErrorProb((double) qual) * 2
+        let mut probs: Vec<f64> = quals.iter().map(|&q| 10f64.powf(q as i8 as f64 / -10.0) * 2.0).collect();
+        let mut qual_ofs = 0usize;
+        for i in 0..r.key.len() {
+            let run = r.key[i];
+            if run == 1 { probs[qual_ofs] /= 2.0; }
+            if run <= max_hmer {
+                let call = if run > 0 { 1.0 - probs[qual_ofs] } else { 1.0 };
+                r.flow_matrix[run as usize][i] = MINIMAL_CALL_PROB.max(call);
+            }
+            if run != 0 {
+                if quals[qual_ofs] != 40 {
+                    let run1 = if ti[qual_ofs] == 0 { run - 1 } else { run + 1 };
+                    if run1 <= max_hmer && run <= max_hmer { r.flow_matrix[run1 as usize][i] = probs[qual_ofs] / r.flow_matrix[run as usize][i]; }
+                    if run <= max_hmer { let v = r.flow_matrix[run as usize][i]; r.flow_matrix[run as usize][i] = v / v; }
+                }
+                qual_ofs += run as usize;
+            }
+        }
+        r.apply_filtering_flow_matrix(fbargs);
+        Ok(r)
+    }
+
+    /// `readVestigialFlowMatrixFromKR`: the key itself (`kr`) and a sparse list of matrix cells: hmer (`kh`), flow
+    /// (`kf`) and phred-like probability (`kd`).
+    fn from_kr(read: &Read, tags: &m2_core::read_tags::KrTags, flow_order: &[u8], max_hmer: i32, fbargs: &FlowBasedArgs) -> Result<FlowRead, String> {
+        use m2_core::read_tags::IntArrayTag;
+        // getAttributeAsIntArray(name, isSigned): only a byte[] is affected by isSigned
+        let ints = |t: &IntArrayTag, name: &str, signed: bool| -> Result<Option<Vec<i32>>, String> {
+            match t {
+                IntArrayTag::Absent => Ok(None),
+                IntArrayTag::Values { values, bytes } => Ok(Some(if *bytes && !signed { values.iter().map(|&v| v & 0xff).collect() } else { values.clone() })),
+                IntArrayTag::WrongType => Err(format!("Attribute {name} not of (or convertible to) type integer array")),
+            }
+        };
+        let key = ints(&tags.kr, "kr", true)?.ok_or_else(|| format!("read missing flow matrix attribute: tp ({})", read.name))?;
+        if let Some(&bad) = key.iter().find(|&&k| k < 0) { return Err(format!("{}: negative hmer length {bad} in the kr tag (GATK: NegativeArraySizeException or ArrayIndexOutOfBoundsException)", read.name)); }
+        let n_flows = key.len();
+        let mut r = Self::empty(read, key, flow_order, max_hmer, true, false);
+        // ArrayUtils.addAll(tag, key part): an absent tag is just the key part
+        let mut kh = ints(&tags.kh, "kh", true)?.unwrap_or_default();
+        let mut kf = ints(&tags.kf, "kf", false)?.unwrap_or_default();
+        let mut kd = ints(&tags.kd, "kd", true)?.unwrap_or_default();
+        kh.extend_from_slice(&r.key);
+        kf.extend(0..n_flows as i32);
+        kd.extend(std::iter::repeat(0).take(n_flows));
+        // quantizeProbs: 6 * int / (float) int is a float
+        let bin_size = ((6 * fbargs.probability_scaling_factor) as f32 / fbargs.probability_quantization as f32) as f64;
+        let java_byte = |x: f64| -> i32 { (x as i32) as i8 as i32 };  // (byte) of a double: to int (saturating), then the low 8 bits
+        for v in kd.iter_mut() {
+            if *v > 0 { *v = java_byte(bin_size * java_byte(*v as f64 / bin_size) as f64 + 1.0); }
+        }
+        // phredToProb, fillFlowMatrix
+        let max_hmer_u = max_hmer as usize;
+        for i in 0..kh.len() {
+            let (Some(&pos), Some(&d)) = (kf.get(i), kd.get(i)) else {
+                return Err(format!("{}: Index {i} out of bounds: the kh, kf and kd tags have different lengths (GATK: ArrayIndexOutOfBoundsException)", read.name));
+            };
+            let prob = 10f64.powf(-(d as f64) / fbargs.probability_scaling_factor as f64).max(r.per_hmer_min_error_prob);
+            let hmer = (kh[i] & 0xff) as usize;
+            if pos < 0 || pos as usize >= n_flows { return Err(format!("{}: Index {pos} out of bounds for length {n_flows} (kf tag; GATK: ArrayIndexOutOfBoundsException)", read.name)); }
+            let cell = &mut r.flow_matrix[hmer.min(max_hmer_u)][pos as usize];
+            *cell = cell.max(prob);
+        }
+        r.apply_filtering_flow_matrix(fbargs);
         Ok(r)
     }
 
@@ -401,8 +533,31 @@ impl FlowRead {
         if prob <= 1.0 { prob } else { 1.0 }
     }
 
-    /// `applyAlignment()` of a base-format (`tp`) read: `applyClipping(0, 0, 0, 0, false)`
-    pub fn apply_alignment(&mut self) { self.apply_clipping(0, 0, 0, 0, false); }
+    /// `applyAlignment()`. A base-format (`tp`, `ti`) read: `applyClipping(0, 0, 0, 0, false)`. A `kr` read is first
+    /// turned into reference order if it is on the reverse strand, and then loses the flows of the bases its
+    /// cigar says were hard clipped.
+    pub fn apply_alignment(&mut self) {
+        if self.synthesis_direction && self.reverse_strand {
+            for row in self.flow_matrix.iter_mut() { row.reverse(); }
+            self.key.reverse();
+            self.flow2base = get_key_to_base(&self.key);
+            // SequenceUtil.reverseComplement
+            self.flow_order.reverse();
+            for b in self.flow_order.iter_mut() {
+                *b = match *b { b'A' => b'T', b'T' => b'A', b'C' => b'G', b'G' => b'C', b'a' => b't', b't' => b'a', b'c' => b'g', b'g' => b'c', o => o };
+            }
+        }
+        let (mut l, mut r) = ([0, 0], [0, 0]);
+        if !self.base_format {
+            if self.hard_clip.0 > 0 { l = find_clipping(self.hard_clip.0, &self.flow2base, &self.key); }
+            if self.hard_clip.1 > 0 {
+                let rkey: Vec<i32> = self.key.iter().rev().copied().collect();
+                r = find_clipping(self.hard_clip.1, &get_key_to_base(&rkey), &rkey);
+            }
+        }
+        self.apply_clipping(l[0], l[1], r[0], r[1], false);
+        self.synthesis_direction = false;
+    }
 
     /// `applyBaseClipping(clipLeftBase, clipRightBase, spread)`; `read_length` is `getLength()`
     pub fn apply_base_clipping(&mut self, clip_left_base: i32, clip_right_base: i32, spread: bool) {
@@ -561,7 +716,7 @@ fn flow_likelihood_score(fh: &FlowHaplotype, read: &FlowRead, clip_left: usize, 
 /// The flow order and maximal hmer class of a sample's reads: `FlowBasedReadUtils.getReadGroupInfo(hdr, firstRead)`
 /// and `rgInfo.flowOrder.substring(0, fbargs.flowOrderCycleLength)`.
 fn sample_flow_order(first: &Read, params: &LikelihoodParams) -> Result<(Vec<u8>, i32), String> {
-    if flow_tags::tp(first).is_none() { return Err(format!("read must be flow based: {}", first.name)); }
+    if !flow_tags::has_flow_tags(first) { return Err(format!("read must be flow based: {}", first.name)); }
     let info = params.flow_read_groups.get(first.read_group as usize).ok_or_else(|| format!("read {} has no read group", first.name))?;
     let Some(fo) = &info.flow_order else { return Err(format!("the read group of read {} has no flow order (FO); cannot run a flow based likelihood engine", first.name)) };
     let n = params.flow.flow_order_cycle_length as usize;

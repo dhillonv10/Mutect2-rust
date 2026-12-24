@@ -418,8 +418,10 @@ pub fn region_records_with(writer_type: WriterType, jdk19_or_later: bool, haplot
             if m2_active::bam_input::flow_tags::enabled() {
                 // [engine-b] flow engines: the indel quality slots carry the tp / t0 tags, hard-clipped with the bases
                 // (SAMRecordToGATKReadAdapter.hardClipAttributes); the BI / BD attributes stay those of the input
-                if let Some(tp) = &read.base_ins_quals { rec.set_attribute(*b"tp", AuxValue::ArrayI8(tp.iter().map(|&v| v as i8).collect())); }
-                if let Some(t0) = read.base_del_quals.as_ref().filter(|q| q.first() != Some(&m2_active::bam_input::flow_tags::NO_T0)) {
+                // a read of the vestigial `ti` format carries that tag in the `tp` slot
+                let ti_format = read.base_del_quals.as_ref().and_then(|q| q.first()) == Some(&m2_active::bam_input::flow_tags::TI_FORMAT);
+                if let Some(tp) = &read.base_ins_quals { rec.set_attribute(if ti_format { *b"ti" } else { *b"tp" }, AuxValue::ArrayI8(tp.iter().map(|&v| v as i8).collect())); }
+                if let Some(t0) = read.base_del_quals.as_ref().filter(|q| !ti_format && q.first() != Some(&m2_active::bam_input::flow_tags::NO_T0)) {
                     rec.set_attribute(*b"t0", AuxValue::Str(t0.iter().map(|&v| v.wrapping_add(33) as char).collect()));
                 }
             } else {

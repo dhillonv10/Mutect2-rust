@@ -91,12 +91,31 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
     let mut xm_other: Option<String> = None;
     let flow = flow_tags::enabled();
     let (mut tp, mut t0): (Option<Vec<u8>>, Option<&str>) = (None, None);
+    // the vestigial flow matrix formats: `ti` (per base) and `kr` with `kh`, `kf`, `kd` (sparse)
+    let (mut has_tp, mut ti, mut kr): (bool, Option<Vec<u8>>, Option<read_tags::KrTags>) = (false, None, None);
     let extra = read_tags::wanted();
     let mut extra_tags = read_tags::Tags::default();
     for item in rec.aux_iter() {
         let Ok((tag, value)) = item else { break };
         if flow {
             // [engine-b] the flow matrix tags (see `flow_tags`)
+            if tag == b"tp" { has_tp = true; }
+            if tag == b"ti" { match &value { Aux::ArrayI8(a) => ti = Some(a.iter().map(|v| v as u8).collect()), Aux::ArrayU8(a) => ti = Some(a.iter().collect()), _ => {} } continue; }
+            if tag == b"kr" || tag == b"kh" || tag == b"kf" || tag == b"kd" {
+                use read_tags::IntArrayTag;
+                let v = match &value {
+                    Aux::ArrayI8(a) => IntArrayTag::Values { values: a.iter().map(|v| v as i32).collect(), bytes: true },
+                    Aux::ArrayU8(a) => IntArrayTag::Values { values: a.iter().map(|v| v as i8 as i32).collect(), bytes: true },
+                    Aux::ArrayI16(a) => IntArrayTag::Values { values: a.iter().map(|v| v as i32).collect(), bytes: false },
+                    Aux::ArrayU16(a) => IntArrayTag::Values { values: a.iter().map(|v| v as i16 as i32).collect(), bytes: false },
+                    Aux::ArrayI32(a) => IntArrayTag::Values { values: a.iter().collect(), bytes: false },
+                    Aux::ArrayU32(a) => IntArrayTag::Values { values: a.iter().map(|v| v as i32).collect(), bytes: false },
+                    _ => IntArrayTag::WrongType,
+                };
+                let k = kr.get_or_insert_with(Default::default);
+                match tag { b"kr" => k.kr = v, b"kh" => k.kh = v, b"kf" => k.kf = v, _ => k.kd = v }
+                continue;
+            }
             if tag == b"tp" { match &value { Aux::ArrayI8(a) => tp = Some(a.iter().map(|v| v as u8).collect()), Aux::ArrayU8(a) => tp = Some(a.iter().collect()), _ => {} } continue; }
             if tag == b"t0" { if let Aux::String(s) = value { t0 = Some(s); } continue; }
         }
@@ -150,7 +169,10 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
         }
     }
     if crate::read_filters::aux::wanted() { crate::read_filters::aux::capture(rec, read); }
-    if extra != 0 { read_tags::record(&read.name, read.flags, read.tid, read.start, extra_tags); }
+    // FlowBasedRead: `tp` wins, then `kr`, then `ti`
+    let kr = kr.filter(|k| !has_tp && k.kr != read_tags::IntArrayTag::Absent);
+    if kr.is_some() { extra_tags.kr = kr.map(std::sync::Arc::new); }
+    if extra & (read_tags::ULTIMA | read_tags::PILEUP) != 0 || extra_tags.kr.is_some() { read_tags::record(&read.name, read.flags, read.tid, read.start, extra_tags); }
     let indel_quals = |v: Option<&str>| v.map(|s| s.bytes().map(|b| b.saturating_sub(33)).collect::<Vec<u8>>());
     // NonChimericOriginalAlignmentReadFilter
     let non_chimeric = match (oa, xm) {
@@ -174,6 +196,13 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
         let n = read.bases.len();
         read.base_ins_quals = tp.filter(|t| t.len() == n);
         read.base_del_quals = read.base_ins_quals.as_ref().map(|_| match t0 { Some(s) if s.len() == n => s.bytes().map(|b| b.wrapping_sub(33)).collect(), _ => vec![flow_tags::NO_T0; n] });
+        if !has_tp {
+            if let Some(ti) = ti.filter(|t| t.len() == n && n > 0) {
+                // a `ti` read: the tag travels where `tp` would, marked in the `t0` slot
+                read.base_ins_quals = Some(ti);
+                read.base_del_quals = Some(vec![flow_tags::TI_FORMAT; n]);
+            }
+        }
     }
     Ok(RecordExtra { has_read_group: rg.is_some(), non_chimeric_original_alignment: non_chimeric })
 }

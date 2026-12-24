@@ -14,10 +14,37 @@ use std::sync::Mutex;
 
 pub const ULTIMA: u8 = 1;
 pub const PILEUP: u8 = 2;
+/// The vestigial sparse flow matrix tags (`kr`, `kh`, `kf`, `kd`) of reads without a `tp` tag, for the flow-based
+/// likelihood engines. Only records that have a `kr` tag are stored for this user.
+pub const FLOW_KR: u8 = 4;
+
+/// An array tag as `FlowBasedRead.getAttributeAsIntArray` sees it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum IntArrayTag {
+    /// Java `null`
+    #[default]
+    Absent,
+    /// the elements of a `B` array of 8, 16 or 32 bit integers, as htsjdk's `byte[]` / `short[]` / `int[]` hold
+    /// them (an unsigned BAM array keeps its bit pattern); `bytes`: it is a `byte[]`
+    Values { values: Vec<i32>, bytes: bool },
+    /// any other type: GATK throws `ReadAttributeTypeMismatch`
+    WrongType,
+}
+
+/// `kr`, `kh`, `kf`, `kd`
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KrTags {
+    pub kr: IntArrayTag,
+    pub kh: IntArrayTag,
+    pub kf: IntArrayTag,
+    pub kd: IntArrayTag,
+}
 
 /// The recorded tags of one record (`None` = the tag is absent, Java `null`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tags {
+    /// the vestigial flow matrix tags of a record with a `kr` tag
+    pub kr: Option<std::sync::Arc<KrTags>>,
     /// `getAttributeAsInteger("si")`
     pub si: Option<i32>,
     /// `getAttributeAsFloat("rq")`
@@ -60,7 +87,7 @@ pub fn record(name: &str, flags: u16, tid: i32, start: i64, tags: Tags) {
 pub fn get(name: &str, flags: u16, tid: i32, start: i64) -> Tags {
     let guard = TABLE.lock().unwrap();
     let Some(records) = guard.as_ref().and_then(|t| t.map.get(&(name.to_string(), flags))) else { return Tags::default() };
-    records.iter().find(|r| (r.0, r.1) == (tid, start)).or(records.first()).map(|r| r.2).unwrap_or_default()
+    records.iter().find(|r| (r.0, r.1) == (tid, start)).or(records.first()).map(|r| r.2.clone()).unwrap_or_default()
 }
 
 /// Forget the records read before `(tid, start)` (in reading order; unmapped records end the scan).

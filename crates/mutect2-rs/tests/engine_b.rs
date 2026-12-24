@@ -19,10 +19,11 @@ fn out_dir(test: &str) -> PathBuf {
 }
 
 #[derive(Clone, Copy)]
-enum Fixture { Illumina, Flow }
+enum Fixture { Illumina, Flow, FlowTi, FlowKr }
 
 fn run(fixture: Fixture, args: &[&str], out_vcf: &Path, threads: usize) -> (bool, String) {
-    let (reference, reads) = match fixture { Fixture::Illumina => (graph("ref.fasta"), graph("wgs.bam")), Fixture::Flow => (data("flow_ref.fasta"), data("flow.bam")) };
+    let (reference, reads) = match fixture { Fixture::Illumina => (graph("ref.fasta"), graph("wgs.bam")), Fixture::Flow => (data("flow_ref.fasta"), data("flow.bam")),
+        Fixture::FlowTi => (data("flow_ref.fasta"), data("flow_ti.bam")), Fixture::FlowKr => (data("flow_ref.fasta"), data("flow_kr.bam")) };
     let o = Command::new(env!("CARGO_BIN_EXE_mutect2-rs"))
         .arg("-R").arg(reference).arg("-I").arg(reads).arg("-O").arg(out_vcf).arg("--threads").arg(threads.to_string()).arg("--quiet")
         .args(args).output().unwrap();
@@ -175,6 +176,21 @@ fn flow_based_likelihood_engines() {
     let fb = check(Fixture::Flow, "flow_fb", &["--likelihood-calculation-engine", "FlowBased", "--flow-use-t0-tag"]);
     let hmm = check(Fixture::Flow, "flow_hmm", &["--likelihood-calculation-engine", "FlowBasedHMM", "--keep-boundary-flows"]);
     assert!(pair_hmm != fb && fb != hmm && pair_hmm != hmm);
+}
+
+/// The vestigial flow matrix formats (`FlowBasedRead.readVestigialFlowMatrixFromTI / FromKR`). GATK's test resources
+/// have no such reads, so `flow_ti.bam` and `flow_kr.bam` are `flow.bam` rewritten by
+/// `make_vestigial_flow_bams.py` (`tp` replaced by `ti`, or by the sparse `kr` / `kh` / `kf` / `kd` arrays in
+/// synthesis direction); the expected calls are GATK's on those files.
+#[test]
+fn vestigial_flow_matrix_formats() {
+    let tp = records(&data("gatk.flow_fb.vcf"));
+    let ti = check(Fixture::FlowTi, "flow_ti_fb", &["--likelihood-calculation-engine", "FlowBased"]);
+    let kr = check(Fixture::FlowKr, "flow_kr_fb", &["--likelihood-calculation-engine", "FlowBased"]);
+    check(Fixture::FlowTi, "flow_ti_hmm", &["--likelihood-calculation-engine", "FlowBasedHMM"]);
+    check(Fixture::FlowKr, "flow_kr_hmm", &["--likelihood-calculation-engine", "FlowBasedHMM"]);
+    // the three formats carry different probabilities
+    assert!(ti != tp && kr != tp && ti != kr);
 }
 
 #[test]

@@ -429,7 +429,7 @@ optional true/false. A GATK Mutect2 argument that is not listed here is rejected
 -L / -XL take chr, chr:pos, chr:start-end, chr:start+, unmapped, .list / .intervals / .interval_list / .bed / .vcf files.\n\
 Every argument of GATK 4.6.1.0 Mutect2 is recognised. Not reproducible: which reads --mutect3-dataset keeps\n\
   when an allele has more reads than its limit (GATK draws them with an unseeded random generator; here the\n\
-  choice is a fixed function of the site). Not ported: the vestigial flow matrix tag formats (kr, ti).\n");
+  choice is a fixed function of the site). Reads without tp are read in the vestigial formats (kr with kh/kf/kd, or ti).\n");
     s
 }
 

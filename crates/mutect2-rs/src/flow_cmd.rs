@@ -19,7 +19,11 @@ fn flow_engine(args: &Args) -> bool { args.likelihood.implementation != Likeliho
 
 /// Before the reads are opened: the flow engines need the `tp` / `t0` tags of the reads.
 pub fn init(args: &Args) {
-    if flow_engine(args) { m2_active::bam_input::flow_tags::enable(); }
+    if flow_engine(args) {
+        m2_active::bam_input::flow_tags::enable();
+        // the vestigial sparse matrix format (reads with `kr` and no `tp`)
+        m2_core::read_tags::want(m2_core::read_tags::FLOW_KR);
+    }
 }
 
 /// `FlowBasedReadUtils.ReadGroupInfo` of every read group of the merged header.
