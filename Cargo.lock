@@ -449,6 +449,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "m2-mito"
+version = "0.1.0"
+dependencies = [
+ "m2-filter",
+]
+
+[[package]]
+name = "m2-realign"
+version = "0.1.0"
+dependencies = [
+ "m2-active",
+ "m2-assembly",
+ "m2-bwa",
+ "m2-core",
+ "m2-filter",
+]
+
+[[package]]
 name = "m2-refconf"
 version = "0.1.0"
 dependencies = [
@@ -495,11 +513,14 @@ dependencies = [
  "m2-active",
  "m2-assembly",
  "m2-bamout",
+ "m2-bwa",
  "m2-core",
  "m2-filter",
  "m2-genotype",
  "m2-likelihood",
  "m2-math",
+ "m2-mito",
+ "m2-realign",
  "m2-refconf",
  "m2-tools",
  "rust-htslib",

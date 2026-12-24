@@ -21,6 +21,7 @@ mod cli;
 mod intervals;
 mod side;
 mod filter_cmd;
+mod faa_cmd;
 // companion tools (GetPileupSummaries, CalculateContamination, ...)
 mod tools_cmd;
 // [tools] bgzip/tabix/md5/sites-only output plumbing
@@ -188,6 +189,7 @@ impl Given {
 fn run() -> Res<()> {
     if let Some(r) = filter_cmd::dispatch() { return r; }
     if let Some(r) = tools_cmd::dispatch() { return r; }
+    if let Some(r) = faa_cmd::dispatch() { return r; }
     let args = cli::parse_args()?;
     let t0 = Instant::now();
     // [gvcf/bamout] reference-confidence mode and --bam-output run their own (streaming) pipeline

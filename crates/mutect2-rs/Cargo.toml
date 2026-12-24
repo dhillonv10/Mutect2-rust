@@ -19,6 +19,15 @@ m2-refconf = { path = "../m2-refconf" }
 m2-bamout = { path = "../m2-bamout" }
 m2-filter = { path = "../m2-filter" }
 m2-tools = { path = "../m2-tools" }
+# [faa] FilterAlignmentArtifacts / BwaMemIndexImageCreator
+m2-realign = { path = "../m2-realign", default-features = false }
+m2-bwa = { path = "../m2-bwa", default-features = false }
+m2-mito = { path = "../m2-mito" }
+
+[features]
+default = ["bwa"]
+# in-process BWA-MEM for FilterAlignmentArtifacts (compiles the vendored Apache-2.0 bwa C sources of crates/m2-bwa)
+bwa = ["m2-realign/bwa", "m2-bwa/vendored-bwa"]
 
 # [gvcf/bamout] decoding the BAM outputs in tests/erc_bamout_e2e.rs
 [dev-dependencies]
