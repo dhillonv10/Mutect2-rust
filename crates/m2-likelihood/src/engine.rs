@@ -482,16 +482,17 @@ impl PairHmmLikelihoodCalculationEngine {
         }
         assert!(out.quals.len() == n && out.ins.len() == n && out.del.len() == n,
             "Read bases and read quality arrays aren't the same size: Bases: {} vs Base Q's: {} vs Insert Q's: {} vs Delete Q's: {}.", n, out.quals.len(), out.ins.len(), out.del.len());
-        self.apply_pcr_error_model_fast(&out.bases, &mut out.ins, &mut out.del, repeat_scratch, lengths);
-        self.cap_minimum_read_qualities(read.mapq, &mut out.quals, &mut out.ins, &mut out.del);
         out.gcp.clear();
         out.gcp.resize(n, self.params.constant_gcp);
         if let Some(d) = &self.params.dragstr_params {
-            // DragstrPairHMMInputScoreImputator: one array serves as insertion and deletion open penalties
+            // DragstrPairHMMInputScoreImputator: one array serves as insertion and deletion open penalties (the
+            // PCR error model is NONE with DRAGstr parameters); the qualities are capped afterwards
             crate::dragstr::impute(d, &out.bases, &mut out.ins, &mut out.gcp);
             out.del.clear();
             out.del.extend_from_slice(&out.ins);
         }
+        self.apply_pcr_error_model_fast(&out.bases, &mut out.ins, &mut out.del, repeat_scratch, lengths);
+        self.cap_minimum_read_qualities(read.mapq, &mut out.quals, &mut out.ins, &mut out.del);
     }
 
     /// `ReadLikelihoodCalculationEngine.calculateLog10DynamicReadQualThreshold(read, dynamicReadQualConstant)`;

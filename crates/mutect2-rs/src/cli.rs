@@ -17,6 +17,9 @@ type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 /// Everything the command line configures.
 pub struct Args {
+    /// `--dragstr-params-path` / `--dont-use-dragstr-pair-hmm-scores` (resolved into `likelihood.dragstr_params` by `finish`)
+    pub dragstr_params_path: Option<String>,
+    pub dont_use_dragstr_pair_hmm_scores: bool,
     pub reference: String,
     pub bams: Vec<String>,
     pub normals: Vec<String>,
@@ -284,6 +287,9 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
     ("Read likelihoods", &[
         a("pair-hmm-implementation", &["-pairHMM"], Val, "X", "FASTEST_AVAILABLE (default; bit-identical to GATK's native kernel) | LOGLESS_CACHING"),
         a("pair-hmm-gap-continuation-penalty", &[], Val, "INT", "[10]"),
+        a("dragstr-params-path", &[], Val, "FILE", "DRAGstr model parameters: STR-aware gap penalties of the PairHMM (overrides the PCR indel model)"),
+        a("dont-use-dragstr-pair-hmm-scores", &[], Flag, "", "ignore --dragstr-params-path in the PairHMM"),
+        a("dragstr-het-hom-ratio", &[], Val, "INT", "accepted; without effect in Mutect2 [2]"),
         a("pcr-indel-model", &[], Val, "X", "NONE | HOSTILE | AGGRESSIVE | CONSERVATIVE [CONSERVATIVE]"),
         a("base-quality-score-threshold", &[], Val, "INT", "base qualities below this are reduced to the minimum (6) [18]"),
         a("disable-cap-base-qualities-to-map-quality", &[], Flag, "", ""),
@@ -339,7 +345,6 @@ const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater
 const GATK_UNSUPPORTED: &[&str] = &[
     // deferred engine features: flow-based mode, DRAGstr PairHMM scores, the Mutect3 dataset, the Dirichlet / decay
     // parameters of the artifact prior model
-    "dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
     "flow-assembly-collapse-hmer-size", "flow-assembly-collapse-partial-mode",
     "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
     "flow-filter-alleles-debug-graphs", "flow-filter-alleles-qual-threshold", "flow-filter-alleles-sor-threshold",
@@ -410,6 +415,7 @@ fn parse_bool(v: &str) -> Option<bool> {
 impl Args {
     fn defaults() -> Args {
         Args {
+            dragstr_params_path: None, dont_use_dragstr_pair_hmm_scores: false,
             reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], exclude_intervals: vec![], interval_padding: 0,
             interval_exclusion_padding: 0, output: String::new(), germline: None, pon: None, alleles: None, force_call_filtered: false,
             threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm,
@@ -574,6 +580,9 @@ impl Args {
                 }
             }
             "pair-hmm-gap-continuation-penalty" => self.likelihood.constant_gcp = num(long, v)?,
+            "dragstr-params-path" => self.dragstr_params_path = Some(v.to_string()),
+            "dont-use-dragstr-pair-hmm-scores" => self.dont_use_dragstr_pair_hmm_scores = flag()?,
+            "dragstr-het-hom-ratio" => { let _: i32 = num(long, v)?; }
             "pcr-indel-model" => {
                 use m2_likelihood::engine::PcrErrorModel as M;
                 self.likelihood.pcr_error_model = match v { "NONE" => M::None, "HOSTILE" => M::Hostile, "AGGRESSIVE" => M::Aggressive, "CONSERVATIVE" => M::Conservative,
@@ -769,6 +778,10 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
     if args.interval_padding < 0 || args.interval_exclusion_padding < 0 { return Err("interval padding must be >= 0".into()); }
     if args.active.max_reads_per_alignment_start < 0 { return Err("--max-reads-per-alignment-start must be >= 0".into()); }
     args.likelihood.pair_hmm = args.pair_hmm;
+    // [engine-b] AssemblyBasedCallerUtils.createLikelihoodCalculationEngine: dontUseDragstrPairHMMScores ? null : DragstrParamUtils.parse(path)
+    if let (Some(path), false) = (&args.dragstr_params_path, args.dont_use_dragstr_pair_hmm_scores) {
+        args.likelihood.dragstr_params = Some(std::sync::Arc::new(m2_likelihood::dragstr::DragstrParams::from_file(path).map_err(|e| format!("A USER ERROR has occurred: {e}"))?));
+    }
     args.finish_read_filters()?;
     args.finish_annotations()?;
     Ok(args)
