@@ -522,8 +522,11 @@ pub mod aux {
     static ACTIVE: AtomicBool = AtomicBool::new(false);
     static WANTED: RwLock<Vec<[u8; 2]>> = RwLock::new(Vec::new());
     type Key = (String, u16, i32, i64);
-    fn table() -> &'static Mutex<HashMap<Key, Vec<([u8; 2], AuxVal)>>> {
-        static T: OnceLock<Mutex<HashMap<Key, Vec<([u8; 2], AuxVal)>>>> = OnceLock::new();
+    /// per key the tags of the records with that name, flags and position, in reading order (a file can hold the
+    /// same record twice)
+    type Table = HashMap<Key, std::collections::VecDeque<Vec<([u8; 2], AuxVal)>>>;
+    fn table() -> &'static Mutex<Table> {
+        static T: OnceLock<Mutex<Table>> = OnceLock::new();
         T.get_or_init(|| Mutex::new(HashMap::new()))
     }
 
@@ -550,12 +553,17 @@ pub mod aux {
             };
             v.push(([tag[0], tag[1]], val));
         }
-        if !v.is_empty() { table().lock().unwrap().insert((read.name.clone(), read.flags, read.tid, read.start), v); }
+        table().lock().unwrap().entry((read.name.clone(), read.flags, read.tid, read.start)).or_default().push_back(v);
     }
 
     /// The recorded tags of a read (removed from the table: every read is filtered once).
     pub fn take(read: &Read) -> Vec<([u8; 2], AuxVal)> {
-        table().lock().unwrap().remove(&(read.name.clone(), read.flags, read.tid, read.start)).unwrap_or_default()
+        let mut t = table().lock().unwrap();
+        let key = (read.name.clone(), read.flags, read.tid, read.start);
+        let Some(q) = t.get_mut(&key) else { return Vec::new() };
+        let tags = q.pop_front().unwrap_or_default();
+        if q.is_empty() { t.remove(&key); }
+        tags
     }
 
     pub fn get<'a>(tags: &'a [([u8; 2], AuxVal)], tag: &[u8; 2]) -> Option<&'a AuxVal> { tags.iter().find(|t| &t.0 == tag).map(|t| &t.1) }

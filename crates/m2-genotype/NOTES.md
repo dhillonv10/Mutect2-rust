@@ -112,11 +112,9 @@ Findings worth knowing:
 
 ## Deviations / unported branches
 
-* Not ported (hard-coded default): given alleles / force calling (`--alleles`, `forcedAlleles` is empty), GVCF /
-  `emitRefConf` (`<NON_REF>`), Mutect3 dataset, bamout read annotation (`withBamOut`), `--independent-mates`,
-  allele filtering (`filterAlleles`, default false; `suspiciousLocations` unused),
-  haplotype uncollapsing, mitochondria mode, `variantOverlapAnnotator` (dbSNP ids), annotation expressions,
-  non-default annotation groups.
+* Not ported: `variantOverlapAnnotator` (dbSNP ids), annotation expressions. (Force calling, GVCF, bamout read
+  annotation, `--independent-mates`, mitochondria mode, the annotation plugin, allele filtering and the Mutect3
+  dataset came in later stages, see the sections below.)
 * `simpleMerge` is reduced to what event-derived contexts need (longest reference, padded alts in first-seen order).
 * Java exceptions not reproduced as panics: `getGermlineAltAlleleFrequencies` when an emitted alt equals the
   germline record's reference after re-padding (Java: index -1 exception; here the allele keeps the default AF);
@@ -245,3 +243,51 @@ and 12 groups of GATK 4.6.1.0.
   use `FlowAnnotatorBase`'s default flow order `TGCA`.
 * Pedigree annotations: `--pedigree` / `--founder-id` are validated (GATK's error without a pedigree annotation);
   the pedigree is not read, because none of the pedigree annotations emits anything on Mutect2 output.
+
+## Allele filtering, AllelePseudoDepth arguments, CycleSkipStatus, Mutect3 dataset (p3/engine-b)
+
+* `allele_filter.rs`: `AlleleFilteringMutect` / `AlleleFiltering` (`--flow-filter-alleles`,
+  `-qual-threshold`, `-sor-threshold`, `--flow-filter-lone-alleles`; the binary calls it between the likelihoods
+  and `callMutations`, like `Mutect2Engine.callRegion`). Java iterates a `HashSet<Haplotype>` copy, a two-key
+  `HashMap<Allele, ...>` (alt allele and its `InverseAllele`) and the `HashMap` of `removeAllelesToSubset`; the
+  three orders are reproduced from the hash codes (`Haplotype.hashCode = Arrays.hashCode(bases)`, htsjdk
+  `SimpleAllele.hashCode = 31 * Arrays.hashCode(bases) + Boolean.hashCode(isRef)`). `equalUpToHmerChange`
+  compares boxed `Integer`s by identity in Java, which is false above 127; kept.
+  `--flow-filter-alleles-debug-graphs` only warns (GATK writes `.dot` files of the allele graph).
+* `ann_ext.rs`: `--dirichlet-prior-pseudo-count`, `--dirichlet-keep-prior-in-count`,
+  `--pseudo-count-weight-decay-rate` (`AllelePseudoDepth`: DD / DF), `--flow-order-for-annotations` (repeatable,
+  `[read group:]order`) for `CycleSkipStatus` (`X_CSS`) and the other `FlowAnnotatorBase` annotations.
+  Verified: 3 argument sets each x NA12878 WGS (450 records) / HCC1143 T/N (9) / DREAM 4 T/N (118), identical.
+* `mutect3.rs`: `Mutect3DatasetEngine.addData` and `FeaturizedReadSets` (`--mutect3-dataset` and its six
+  arguments). One hook in `call_mutations_full` after the annotations collects a `Datum` per call in a
+  thread-local list (`take_pending`): reference bases, POPAF / TLOD / NALOD, summed ADs, truth flags
+  (`--mutect3-training-truth`: unfiltered records starting at the merged variant, alleles re-padded to the longest
+  reference), the `AssemblyComplexity` triple (`ann_ext::assembly_complexity`, shared with the annotation) and the
+  featurized tumor reads (read group index, MQ, base quality, strand, position, fragment ends or `si` / `rq` in
+  ULTIMA mode, Smith-Waterman against the best haplotype, mismatch / indel counts in four distance ranges).
+  `Writer` does what depends on the calls before: the training labels (the `unmatchedArtifactAltCounts` queues per
+  SNV / insertion / deletion), the final downsampling of alt reads and the text. The binary feeds it in region
+  order, so the file does not depend on `--threads`.
+  * Not reproducible: GATK downsamples with `Collections.shuffle(list)`, i.e. an unseeded `java.util.Random`;
+    two GATK runs differ. Here the kept reads are a fixed function of contig, position and allele (SplitMix64
+    Fisher-Yates). Reads are only dropped when an allele has more than `--mutect3-ref-downsample` (10) /
+    `--mutect3-alt-downsample` (20) reads, and in training mode for `VARIANT` data, which are cut to the alt count
+    of an earlier artifact.
+  * GATK's normal read vectors are computed and never written; not computed here.
+  * ILLUMINA mode calls `read.getMateStart()`, which throws for an unpaired read; here the region fails with the
+    same message ("Cannot get mate information for an unpaired read"). A symbolic alt (`<NON_REF>` with `-ERC`)
+    prints as the empty string (`Allele.getBaseString()`). The contig index is the index in the best available
+    dictionary (the reference's, or `--sequence-dictionary`), not in the reads' header.
+  * Verified against GATK 4.6.1.0 (VCF records, `.stats`, dataset, `contigs.table`, `read-groups.table`
+    byte-identical; limits of 100,000 where the choice of reads would otherwise be random): NA12878 WGS
+    20:10.0-10.2 Mb (484 data, 33,080 lines; also with `--bam-output`, with `--mutect3-training-truth` and with
+    `-ERC GVCF`: 1,178 data), NA12878 exome (250), HCC1143 T/N with `-RF PairedReadFilter` (10; training mode with
+    ratio 3 and a germline resource: 8), DREAM 4 T/N (118; training 113, with and without a germline resource),
+    DREAM 1 T/N (11; training: empty file in both), ULTIMA mode on two Ultima BAMs with the default engine and
+    `--flow-mode STANDARD / ADVANCED` (13 / 15 / 96 / 75 data; ADVANCED + training 39). With the default limits or
+    downsampled training data (6 runs) every datum has the same header, counts and tail lines as GATK's, and the
+    reads are a subset of the undownsampled run's reads for that site and allele (`cmpds.py`-style check; 431 of
+    484 data differ in the reads chosen on WGS). 1 and 4 threads give the same file.
+  * `--mutect3-training-mode` also makes every site that passes the tumor log odds active
+    (`m2-active`, `Params::mutect3_training_mode`): the `--assembly-region-out` file of a DREAM 4 T/N run is
+    byte-identical to GATK's (40,374 lines; 26,726 lines differ from the run without the flag).

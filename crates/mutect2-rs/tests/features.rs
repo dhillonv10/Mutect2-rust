@@ -155,11 +155,12 @@ fn sharded_output_without_command_line() {
 
 #[test]
 fn unsupported_arguments_are_rejected() {
-    for bad in [&["--mutect3-dataset", "x"][..], &["--no-such-argument"], &["--flow-mode", "STANDARD"]] {
+    // (every argument of GATK's Mutect2 is ported or accepted; what is left to reject are bad values and names)
+    for bad in [&["--mutect3-dataset-mode", "x"][..], &["--no-such-argument"], &["--flow-mode", "FAST"]] {
         let out = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).current_dir(data())
             .args(["-R", "mini.fasta", "-I", "tumor.bam", "-O", "/dev/null"]).args(bad).output().unwrap();
         assert!(!out.status.success(), "{bad:?} must fail");
         let err = String::from_utf8_lossy(&out.stderr);
-        assert!(err.contains("not supported") || err.contains("unknown argument"), "{bad:?}: {err}");
+        assert!(err.contains("bad value") || err.contains("unknown argument"), "{bad:?}: {err}");
     }
 }

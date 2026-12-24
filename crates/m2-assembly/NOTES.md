@@ -317,13 +317,21 @@ with `--allow-non-unique-kmers-in-ref --kmer-size 10`, with `--disable-adaptive-
     `removeHaplotypesWithBadAlleles`, which Mutect2 calls right after `trimTo`; the trimmed haplotypes are new
     objects without event maps, so the method removes nothing.
   * `--reference-model-deletion-quality`: `SomaticReferenceConfidenceModel` never reads it.
-* NOT ported (the binary rejects them):
-  * `--pileup-detection-bad-read-tolerance` > 0 (with `-proper-pair-read-badness`, `-chimeric-read-badness`,
-    `-edit-distance-read-badness-threshold`, `-template-mean/std-badness-threshold`, which only matter then): the
-    heuristics need the `NM` and `SA` tags of every read, which the caller does not keep. `is_bad_pileup_read` and
-    the `read_tags` hook exist but were never run against GATK.
-  * `--pileup-detection-active-region-phred-threshold` other than 0: needs the per-locus activity scores of the
-    traversal in the workers.
+* `--pileup-detection-bad-read-tolerance` > 0 (p3/engine-b; with `-proper-pair-read-badness`,
+  `-chimeric-read-badness`, `-edit-distance-read-badness-threshold`, `-template-mean/std-badness-threshold`,
+  which only matter then): `is_bad_pileup_read` gets the `NM` tag and the presence of `SA` of a read through
+  `PileupDetectionArgs::read_tags` (the binary reads them from `m2_core::read_tags`). Verified on NA12878 WGS /
+  HCC1143 T/N / DREAM 4 T/N / NA12878 exome with three argument sets (tolerance 0.3; 0.1 with edit distance
+  0.02; 0.5 without the pair / chimeric rules and with template mean 350, std 50): 12 runs identical (WGS 454 /
+  452 / 452 records, exome 270 / 263 / 250; 27-75 lines differ from the run without the heuristics), tolerance 1
+  (no effect, 455 / 279), and `--bam-output` with tolerance 0.3 (455 records, 37,219 BAM records identical).
+* `--pileup-detection-active-region-phred-threshold` (p3/engine-b): the score it is compared with
+  (`AlignmentAndReferenceContext.getActivityScore()`) is `ActivityProfileState.getOriginalActiveProb()`, which
+  only `HaplotypeCallerEngine` sets. In Mutect2 it is 0 at every locus, so a threshold above 0 skips every locus
+  (also the base before a deletion, whose exception needs a score above the threshold): no pileup event is
+  found, while the reads still get their `MZ` tag. A threshold <= 0 changes nothing. Verified: threshold 2 on
+  the four data sets (450 / 9 / 118 / 250 records = the runs without pileup detection), -1 (455 / 9 / 118 / 279),
+  0.5 with `--bam-output` (36,903 BAM records identical).
 * GATK side effect in the bamout: `isActive` tags every read of every pileup with `MZ` (mismatch percentage);
   see the m2-bamout notes.
 
@@ -381,3 +389,12 @@ four numbers are given, order WGS, HCC, DREAM, exome): paddings 30/5/40 (503, 11
   `<loc>-sequenceGraph.<k>.<n>.<m>.<name>.dot` files GATK drops into the working directory are NOT written (a
   warning says so).
 * `--debug-assembly-variants-out` (`AssemblyWorkspace::debug_events`): see the mutect2-rs notes.
+
+## Flow-mode additions (p3/engine-b)
+
+* `--min-base-quality-score 0` (set by `--flow-mode`): Java's tail-clipping quality is `(byte) (0 - 1) = -1`, below
+  every quality, so no tail is clipped: `prep::NO_TAIL_CLIP`.
+* Overlapping mates: the BI / BD capping of `FragmentUtils.adjustQualsOfOverlappingPairedFragments` is skipped
+  while `m2_core::flow_tags` is on (the two fields then hold `tp` / `t0`).
+* `AssemblyParams` carries the collapsing size (`flow_cmd::assembly_params` resolves `-1` from the read groups);
+  the assembler itself is unchanged, the collapsing runs on its result (`m2_likelihood::collapse`).

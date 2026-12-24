@@ -177,3 +177,17 @@ Not covered by a Java-derived test (straightforward ports, reviewed by eye only)
 `soft_clip_to_region_including_clipped_bases`), `hard_clip_soft_clipped_bases_extra` with a non-zero extra,
 `normalize_alleles` called directly (only through `left_align_indels`), `Haplotype::trim_ignore_ref_state(.., true)`,
 the collapsed-haplotype `XC` attribute, BI/BD decoding from a real BAM (the test BAM has none), and symbolic alleles.
+
+## Read tags without tag storage (p3/engine-b)
+
+`types.rs` is frozen and `Read` has no tag storage. Two side channels, both off by default:
+
+* `flow_tags`: with a flow-based likelihood engine the reader stores the `tp` bytes in `Read::base_ins_quals` and
+  the phred values of `t0` (or `NO_T0` for an absent tag) in `Read::base_del_quals` instead of the BI / BD
+  qualities, which no flow code path reads. They are clipped with the bases, as GATK clips these tags
+  (`SAMRecordToGATKReadAdapter.hardClipAttributes`); the code that caps BI / BD of overlapping mates and the bamout
+  check the switch.
+* `read_tags`: a table (read name, flags) -> the records' `si`, `rq` (`--mutect3-dataset-mode ULTIMA`) and `NM`,
+  `SA` presence (`--pileup-detection-bad-read-tolerance`), filled by the reader, read by position with a fallback
+  to the read's first record (a clipped or realigned read has moved). The binary trims it 100 kb behind the
+  regions that are done (`evict_before`), so it holds the reads in flight, not the file.

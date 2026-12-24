@@ -494,7 +494,9 @@ mod tests {
         assert_eq!(count_repeats(b, 1), 8);
         let b = b"ACGTACGTACACACACACGTT";
         assert_eq!(count_repeats(b, 2), 5);
-        assert_eq!(count_repeats(b"ACGTACGTACGTTGCATGCAT", 1), 2);
+        assert_eq!(count_repeats(b"ACGTACGTACGTTGCATGCAT", 1), 1);
+        // the example of the Java source
+        assert_eq!(count_repeats(b"GACTACTACTG", 3), 3);
     }
 
     #[test]
@@ -533,7 +535,8 @@ mod tests {
         assert_eq!(lines[6], "0 null");
         let second = lines.iter().position(|&l| l == "VARIANT").unwrap();
         assert_eq!(lines[second + 4], "1 3 0 0");
-        assert_eq!(lines[second + 8], "40 20 0 0");
+        // label, site, reference bases, features, counts, 1 ref read, 3 alt reads, then the depths
+        assert_eq!(lines[second + 9], "40 20 0 0");
         assert_eq!(lines.iter().filter(|&&l| l == "ARTIFACT" || l == "VARIANT" || l == "UNLABELED").count(), 2);
     }
 }

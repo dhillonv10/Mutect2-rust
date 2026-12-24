@@ -385,10 +385,9 @@ const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater
     ("-OVI", "create-output-variant-index"), ("-OVM", "create-output-variant-md5"), ("-OBM", "create-output-bam-md5"),
     ("-tumor", "tumor-sample"), ("-LE", "lenient"), ("-debug", "debug-assembly")];
 
-/// The remaining arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden true`: recognised, not ported. All of them
-/// select engine features (assembly, likelihood, flow-based and Mutect3 code), none is a command-line engine argument.
-const GATK_UNSUPPORTED: &[&str] = &[
-];
+/// Arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden true` that are recognised but not ported (rejected with
+/// their own error message). Empty: every argument is in `SECTIONS` or `NO_EFFECT`.
+const GATK_UNSUPPORTED: &[&str] = &[];
 
 pub fn usage() -> String {
     let mut s = String::from("mutect2-rs - Rust port of GATK Mutect2 (4.6.1.0)\n\n\
@@ -428,9 +427,9 @@ optional true/false. A GATK Mutect2 argument that is not listed here is rejected
   command-line and ##source header lines.");
     s.push_str("\n\nInputs: BAM or CRAM reads, plain or bgzip-compressed FASTA.\n\
 -L / -XL take chr, chr:pos, chr:start-end, chr:start+, unmapped, .list / .intervals / .interval_list / .bed / .vcf files.\n\
-Not ported (rejected with an error): the linked de Bruijn graph, read error correction, legacy trimming and\n\
-  --padding-around-*, pileup detection, PDHMM, flow-based and DRAGEN options, Mutect3 dataset output, assembly\n\
-  debug outputs, --dirichlet-* / --pseudo-count-weight-decay-rate / --flow-order-for-annotations.\n");
+Every argument of GATK 4.6.1.0 Mutect2 is recognised. Not reproducible: which reads --mutect3-dataset keeps\n\
+  when an allele has more reads than its limit (GATK draws them with an unseeded random generator; here the\n\
+  choice is a fixed function of the site). Not ported: the vestigial flow matrix tag formats (kr, ti).\n");
     s
 }
 
@@ -924,12 +923,17 @@ mod tests {
 
     #[test]
     fn unsupported_and_unknown_arguments_are_errors() {
-        for bad in ["--emit-ref-confidence FOO", "--f1r2-tar-gz x.tgz", "-RF NoSuchReadFilter", "-RF ReadNameReadFilter", "--read-name x", "-XRF MappedReadFilter", "--flow-mode STANDARD", "--minimum-allele-fraction 1", "--mutect3-dataset x", "--no-such-flag",
-                    "-A Coverage2", "-G NoSuchGroup", "-A CountNs -A CountNs", "-AX NoSuch", "-A CountNs -AX CountNs", "--founder-id x", "--assembly-complexity-reference-mode", "-DF PairedReadFilter -RF PairedReadFilter", "--pcr-indel-model FOO", "--min-base-quality-score 0"] {
+        for bad in ["--emit-ref-confidence FOO", "--f1r2-tar-gz x.tgz", "-RF NoSuchReadFilter", "-RF ReadNameReadFilter", "--read-name x", "-XRF MappedReadFilter", "--flow-mode FAST", "--minimum-allele-fraction 1", "--mutect3-dataset-mode x", "--likelihood-calculation-engine Foo", "--no-such-flag",
+                    "-A Coverage2", "-G NoSuchGroup", "-A CountNs -A CountNs", "-AX NoSuch", "-A CountNs -AX CountNs", "--founder-id x", "--assembly-complexity-reference-mode", "-DF PairedReadFilter -RF PairedReadFilter", "--pcr-indel-model FOO", "--min-base-quality-score -1"] {
             let e = p(&format!("{BASE} {bad}"));
             assert!(e.is_err(), "{bad} must be rejected");
         }
-        assert!(p(&format!("{BASE} --flow-mode STANDARD")).err().unwrap().to_string().contains("not supported"));
+        // every argument of GATK's Mutect2 is ported or accepted without effect
+        assert!(GATK_UNSUPPORTED.is_empty());
+        let a = p(&format!("{BASE} --flow-mode STANDARD --mutect3-dataset x --mutect3-training-mode --pileup-detection --pileup-detection-bad-read-tolerance 0.2 --pileup-detection-active-region-phred-threshold 3")).unwrap();
+        assert!(a.flow_mode == 1 && a.genotyping.filter_alleles && a.assembly.min_base_quality_score == 0);
+        assert!(a.m3.dataset.as_deref() == Some("x") && a.m3.training_mode && a.active.mutect3_training_mode && (a.m3.ref_downsample, a.m3.alt_downsample, a.m3.non_artifact_ratio) == (10, 20, 1));
+        assert!(a.assembly.pileup.bad_read_threshold == 0.2 && a.assembly.pileup.active_region_phred_threshold == 3.0 && a.assembly.pileup.read_tags.is_some());
         assert!(p(&format!("{BASE} --no-such-flag")).err().unwrap().to_string().contains("unknown argument"));
         let a = p("-R r.fa.gz -I t.cram -O o.g.vcf -ERC GVCF -LODB -1 -LODB 0.5 -bamout b.bam -OBI false --bam-writer-type NO_HAPLOTYPES --f1r2-tar-gz f.tar.gz --f1r2-min-bq 10").unwrap();
         assert!(a.ext.enabled() && a.ext.erc == m2_refconf::ReferenceConfidenceMode::Gvcf && a.ext.lod_bands == vec![-1.0, 0.5] && !a.ext.create_bam_index);
@@ -947,7 +951,7 @@ mod tests {
             let v = match d.kind { Flag => "true", Val => match d.long {
                 "pair-hmm-implementation" => "LOGLESS_CACHING", "pcr-indel-model" => "NONE", "annotation" => "OriginalAlignment", "interval-set-rule" => "UNION", "interval-merging-rule" => "ALL", "annotations-to-exclude" => "Coverage", "pedigree" => "/dev/null",
                 "annotation-group" => "StandardMutectAnnotation", "disable-read-filter" => "NotDuplicateReadFilter",
-                "emit-ref-confidence" => "GVCF", "read-filter" | "inverted-read-filter" => "PairedReadFilter", "read-filter-tag-op" => "LESS", "keep-reverse-strand-only" => "true", "bam-writer-type" => "NO_HAPLOTYPES", "create-output-bam-index" => "true", "minimum-allele-fraction" => "0.1", "pileup-detection-active-region-phred-threshold" => "0", _ => "1" } };
+                "emit-ref-confidence" => "GVCF", "read-filter" | "inverted-read-filter" => "PairedReadFilter", "read-filter-tag-op" => "LESS", "keep-reverse-strand-only" => "true", "bam-writer-type" => "NO_HAPLOTYPES", "create-output-bam-index" => "true", "minimum-allele-fraction" => "0.1", "flow-mode" => "STANDARD", "likelihood-calculation-engine" => "FlowBased", "mutect3-dataset-mode" => "ULTIMA", "flow-matrix-mods" => "1,2", _ => "1" } };
             let mut a = Args::defaults();
             a.apply(d.long, v).unwrap_or_else(|e| panic!("--{}: {e}", d.long));
         }

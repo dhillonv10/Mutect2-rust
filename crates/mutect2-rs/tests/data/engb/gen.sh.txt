@@ -1,0 +1,21 @@
+# The GATK 4.6.1.0 commands that made the expected files of this directory (run here).
+# flow.bam / flow_ref.fasta: the reads of chr1:13001-18000 of GATK's test resource
+# src/test/resources/large/add_flow_snvq/add_flow_snvq_input.bam (Ultima, tp / t0 / si / rq tags) on the first
+# 19 kb of hg38 chr1; the other runs use the fixture of ../graph.
+J="java -Xmx3g -XX:ActiveProcessorCount=1 -jar /home/user/ref/gatk-4.6.1.0/gatk-package-4.6.1.0-local.jar Mutect2"
+G="$J -R ../graph/ref.fasta -I ../graph/wgs.bam"
+F="$J -R flow_ref.fasta -I flow.bam"
+BIG="--mutect3-ref-downsample 100000 --mutect3-alt-downsample 100000"
+$G -O gatk.apd.vcf -A AllelePseudoDepth --dirichlet-prior-pseudo-count 3 --dirichlet-keep-prior-in-count true --pseudo-count-weight-decay-rate 0.5 -A CycleSkipStatus --flow-order-for-annotations TGCA > apd.log 2>&1
+$G -O gatk.dragstr.vcf --dragstr-params-path dragstr-params.txt --dragstr-het-hom-ratio 3 > dragstr.log 2>&1
+$G -O gatk.pdbad.vcf --pileup-detection --pileup-detection-enable-indel-pileup-calling --pileup-detection-snp-alt-threshold 0.05 --pileup-detection-bad-read-tolerance 0.5 --pileup-detection-edit-distance-read-badness-threshold 0.03 > pdbad.log 2>&1
+$G -O gatk.pdthr.vcf --pileup-detection --pileup-detection-enable-indel-pileup-calling --pileup-detection-snp-alt-threshold 0.05 --pileup-detection-active-region-phred-threshold 2 > pdthr.log 2>&1
+$G -O gatk.fa.vcf --flow-filter-alleles --flow-assembly-collapse-hmer-size 5 --flow-assembly-collapse-partial-mode > fa.log 2>&1
+mkdir -p m3 m3train m3ultima
+$G -O gatk.m3.vcf --mutect3-dataset m3/ds.txt $BIG > m3.log 2>&1
+$G -O gatk.m3train.vcf --mutect3-dataset m3train/ds.txt $BIG --mutect3-training-mode --mutect3-non-artifact-ratio 2 > m3train.log 2>&1
+$F -O gatk.flow_pairhmm.vcf > flow_pairhmm.log 2>&1
+$F -O gatk.flow_fb.vcf --likelihood-calculation-engine FlowBased --flow-use-t0-tag > flow_fb.log 2>&1
+$F -O gatk.flow_hmm.vcf --likelihood-calculation-engine FlowBasedHMM --keep-boundary-flows > flow_hmm.log 2>&1
+$F -O gatk.flow_adv.vcf --flow-mode ADVANCED --bam-output gatk.flow_adv.bamout.bam --mutect3-dataset m3ultima/ds.txt --mutect3-dataset-mode ULTIMA $BIG > flow_adv.log 2>&1
+rm -f *.log *.idx gatk.flow_adv.bamout.bai

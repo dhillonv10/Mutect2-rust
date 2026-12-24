@@ -81,3 +81,14 @@ Verified: 38,016 + 1,831 + 182 records identical to GATK, including two reads th
 and have no `MZ` (test `pileup_detection_with_indels_and_bamout`). Not verified: reads without an `NM` tag (no
 such input was run), and a read all of whose loci are force-called `--alleles` sites (GATK returns from `isActive`
 before the tagging there; ignored here).
+
+## Flow mode (p3/engine-b)
+
+* With a flow-based engine the reads are written with their (clipped) `tp` and `t0` tags, not BI / BD.
+* The `HC` tag is the hash of the best haplotype BEFORE uncollapsing (`realignReadsToTheirBestHaplotype` runs on
+  the collapsed likelihoods), the haplotype records and the supported-allele annotation use the uncollapsed
+  haplotypes; a collapsed haplotype record has `XC:Z:1`.
+* Verified (VCF and every BAM record identical): `--flow-mode ADVANCED` on two Ultima BAMs (2,731 and 2,097
+  records), `STANDARD` with `ALL_POSSIBLE_HAPLOTYPES` and `--flow-use-t0-tag` (1,101), FlowBasedHMM with collapse
+  size 4 (4,375), `STANDARD` with `-ERC GVCF` (174), and allele filtering + collapsing on Illumina data (NA12878
+  WGS 19,742 records, DREAM 4 T/N 8,594).

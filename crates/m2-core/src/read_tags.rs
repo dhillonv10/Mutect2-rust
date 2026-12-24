@@ -87,8 +87,8 @@ mod tests {
         want(PILEUP);
         let tags = |nm| Tags { nm: Some(nm), ..Default::default() };
         record("read_tags_test_a", 99, 0, 100, tags(1));
-        record("read_tags_test_a", 99, 0, 5000, tags(2));
         record("read_tags_test_b", 147, 0, 300, tags(3));
+        record("read_tags_test_a", 99, 0, 5000, tags(2));
         assert_eq!(get("read_tags_test_a", 99, 0, 5000).nm, Some(2));
         // an unknown position falls back to the first record of the read
         assert_eq!(get("read_tags_test_a", 99, 0, 101).nm, Some(1));

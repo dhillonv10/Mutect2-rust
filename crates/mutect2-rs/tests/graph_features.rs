@@ -180,10 +180,10 @@ fn argument_validation() {
     let d = out_dir("args");
     let (ok, err) = run(&["--linked-de-bruijn-graph", "--disable-artificial-haplotype-recovery"], &d.join("a.vcf"), 1);
     assert!(!ok && err.contains("requires '--linked-de-bruijn-graph' to be set"), "{err}");
-    let (ok, err) = run(&["--pileup-detection", "--pileup-detection-bad-read-tolerance", "0.2"], &d.join("b.vcf"), 1);
-    assert!(!ok && err.contains("not supported"), "{err}");
-    let (ok, err) = run(&["--flow-mode", "STANDARD"], &d.join("c.vcf"), 1);
-    assert!(!ok, "{err}");
+    let (ok, err) = run(&["--pileup-detection", "--pileup-detection-bad-read-tolerance", "1.2"], &d.join("b.vcf"), 1);
+    assert!(!ok && err.contains("between 0 and 1"), "{err}");
+    let (ok, err) = run(&["--flow-mode", "FAST"], &d.join("c.vcf"), 1);
+    assert!(!ok && err.contains("bad value"), "{err}");
     // accepted without effect, as in GATK's Mutect2
     let vcf = d.join("d.vcf");
     let (ok, err) = run(&["--use-pdhmm", "--reference-model-deletion-quality", "10", "--alm-path", "x", "--trim-to-haplotype", "false", "--exact-matching",

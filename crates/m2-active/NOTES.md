@@ -462,3 +462,13 @@ overlap cleaning.
   `WellformedReadFilter` is allowed now and was compared with GATK on HCC1143 (identical; those inputs have no read
   the filters would have removed that reaches the engine).
 * `IntervalOverlapReadFilter --keep-intervals` takes the same interval forms as `-L`.
+
+## Additions of p3/engine-b
+
+* `bam_input::fill_read` fills the two side channels of `m2-core` (`flow_tags`: `tp` / `t0` into the indel
+  quality fields; `read_tags`: `si`, `rq`, `NM`, `SA`) when they are on.
+* `Params::mutect3_training_mode` (`--mutect3-training-mode`): `Mutect2Engine.isActive` returns 1.0 for a site
+  that passes the tumor log odds without looking at the normal, the germline resource or the panel of normals
+  (and without the callable-site count of the last lines). Verified through `--assembly-region-out` (see the
+  m2-genotype notes).
+* The overlapping-mate BI / BD handling of `fragments.rs` is skipped while `flow_tags` is on.

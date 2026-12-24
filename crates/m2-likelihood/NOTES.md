@@ -119,9 +119,8 @@ The other key type of Java (`--independent-mates`: the read itself, identity-ish
 * `changeEvidence` / `realignReadsToTheirBestHaplotype`: Java goes through a `HashMap<GATKRead, GATKRead>` keyed by
   read equality; here reads are replaced by position. Identical unless two distinct reads of one region are
   field-for-field equal SAM records.
-* DRAGstr PairHMM scores and the flow-based engines are not ported: `dragstr.rs`, `flow.rs` and the matching
-  `LikelihoodParams` fields are unverified work in progress that nothing on the command line can reach (see the
-  last section).
+* The vestigial flow matrix tag formats (`kr`, `ti` of `FlowBasedRead.readFlowMatrix`; only the `tp` format is
+  written by current Ultima software) are not ported: such a read fails like a read without `tp`.
 * The `HMMQuals` transient attribute is not stored (its only use is its length = read length).
 * Java throws if a PairHMM result is > 0 / not a valid log10 probability; not checked here.
 * `Fragment` clones its reads (Java shares references).
@@ -221,6 +220,42 @@ m2-genotype notes for the verification status.
   DREAM set 4 tumor-normal 20:1-12 Mb (118) and NA12878 exome 20:1-8 Mb (788 / - / 787); the results file byte
   for byte on WGS 20:10,000,000-10,030,000 (18.9 MB, 39,945 lines) with 1 and 4 threads and on the 1.5 kb fixture
   of `crates/mutect2-rs/tests/graph_features.rs`.
-* NOT verified, NOT reachable: `dragstr.rs` (DRAGstr parameter file and STR period/repeat-length finder),
-  `flow.rs` (`FlowBasedArgs`), `LikelihoodParams::{dragstr_params, implementation, flow, flow_hmm_*}`. They only
-  compile; `--dragstr-params-path`, `--likelihood-calculation-engine`, `--flow-*` are rejected by the binary.
+## DRAGstr PairHMM scores, flow-based engines, haplotype collapsing (p3/engine-b)
+
+* `--dragstr-params-path` (`dragstr.rs`: `DragstrParamUtils.parse`, `DragstrReadSTRAnalyzer`): per read base the
+  gap-open penalties come from the STR period / repeat length at that base; they replace the base insertion /
+  deletion qualities BEFORE the PCR indel model and the base-quality cap (`PairHMMLikelihoodCalculationEngine.
+  initializePCRErrorModel` / `applyPCRErrorModel` order), the gap-continuation penalty is the table's `gcp`.
+  `--dragstr-het-hom-ratio` is parsed and unused by Mutect2 (it only feeds HaplotypeCaller's genotype priors);
+  `--dont-use-dragstr-pair-hmm-scores` turns the scores off. `CalibrateDragstrModel` / `ComposeSTRTableFile` are
+  NOT ported: the parameter file has to come from GATK.
+* `--likelihood-calculation-engine FlowBased` (`flow.rs`: `FlowBasedRead`, `FlowBasedHaplotype`,
+  `FlowBasedAlignmentLikelihoodEngine`) and `FlowBasedHMM` (`FlowBasedHMMEngine` + `FlowBasedPairHMM`), with every
+  `--flow-*` matrix argument. The reads carry their `tp` / `t0` tags in `Read::base_ins_quals` /
+  `base_del_quals` (`m2_core::flow_tags`, see the m2-core notes); the read groups' `FO` (flow order) and `mc`
+  (max hmer class) come from `LikelihoodParams::flow_read_groups`. A read without `tp` is "read must be flow
+  based" in both programs.
+* `collapse.rs`: `LongHomopolymerHaplotypeCollapsingEngine` (`--flow-assembly-collapse-hmer-size`, `-1` = the
+  largest `mc` of the read groups; `--flow-assembly-collapse-partial-mode`): `needs_collapsing`,
+  `uncollapse_hmers_in_haplotypes`, `identical_by_sequence` (first-seen order; the reference group is moved to
+  the end when the reference is not its first member, as `Haplotype.equals` includes the reference flag and
+  `uniquenessValue`), `uncollapse_likelihoods`.
+* Verified against GATK 4.6.1.0, records and `.stats` byte-identical unless noted:
+  * DRAGstr: two parameter files x five data sets (NA12878 WGS 495 / 506 records, HCC1143 T/N 9 / 11, DREAM 4 T/N
+    119 / 122, DREAM 1 T/N 11 / 11, NA12878 exome 376 / 383), `--dont-use-dragstr-pair-hmm-scores` (511), with
+    `--pcr-indel-model AGGRESSIVE --pair-hmm-gap-continuation-penalty 8` (506), `-ERC GVCF` (32,556 records) and
+    `--bam-output` with the linked graph (484 records; 41,087 BAM records).
+  * Flow engines on GATK's own Ultima test BAMs (hg38): `input_jukebox_for_test.bam` chr9:81149486-81177047
+    (default engine 95 records, FlowBased 67, FlowBasedHMM 66, and 17 runs over `--flow-likelihood-optimized-comp`,
+    `--keep-boundary-flows`, `--flow-use-t0-tag`, `--flow-fill-empty-bins-value`, `--exact-matching`,
+    `--trim-to-haplotype false`, `--flow-matrix-mods`, the four lump / symmetric / remove / retain switches,
+    `--min-base-quality-score 0`, dynamic read disqualification, the HMM penalties, `-ERC GVCF` 3,908 records);
+    `add_flow_snvq_input.bam` chr1:10000-20500 (which has `t0`; 5 engine runs, 8-13 records); `sample.bam` /
+    `sample.t0.bam` (10 runs, 1-4 records). `FlowBasedHaplotype_HC_flow_chr9.part.bam` has reads without `tp`:
+    both programs fail on it in the flow engines (default engine: 57 records identical).
+  * Collapsing: sizes 4, 6 (partial), 8, 12, -1 on the two larger Ultima BAMs and sizes 5, 6 on Illumina data
+    (see the mutect2-rs notes for the `--flow-mode` runs).
+* Not modelled: tree bins of `java.util.HashMap` (8 colliding keys in a table of 64 or more) in the two hash
+  orders reproduced for the collapsing / allele-filtering code. GATK does not clip `tp` when the read group has
+  no `FO` (it then cannot be a flow read anyway).
+* Unit tests: `flow.rs`, `dragstr.rs`, `collapse.rs`; end to end in `crates/mutect2-rs/tests/engine_b.rs`.

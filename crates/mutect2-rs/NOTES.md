@@ -16,8 +16,8 @@ All arguments are declared in one table (`SECTIONS`) with GATK's long name, shor
   `--minimum-allele-fraction` is one value (`GenotypingParams::min_af`) used by the genotyper and by the
   reference-confidence model. A leading `Mutect2` token is skipped; `FilterMutectCalls` and
   `LearnReadOrientationModel` as first token are dispatched to `filter_cmd` before this parser runs.
-* Every other argument of `gatk Mutect2 --help` is in `GATK_UNSUPPORTED` and is rejected with "not supported";
-  anything else is "unknown argument". A handful of arguments that cannot change the output (`--verbosity`,
+* `GATK_UNSUPPORTED` (arguments of `gatk Mutect2 --help` rejected with "not supported") is empty since
+  p3/engine-b: every argument is ported or accepted without effect. Anything else is "unknown argument". A handful of arguments that cannot change the output (`--verbosity`,
   `--tmp-dir`, `--native-pair-hmm-threads`, index/MD5 creation, ...) are accepted and ignored (`NO_EFFECT`).
   A unit test checks that every table entry has a handler; the full GATK argument list was checked against the
   three tables when this was written.
@@ -44,12 +44,9 @@ All arguments are declared in one table (`SECTIONS`) with GATK's long name, shor
   `--use-jdk-deflater/-inflater`, `--gcs-*`, `--cloud-*`, `--disable-bam-index-caching`, `--showHidden`,
   `--native-pair-hmm-threads`, `--smith-waterman` (all implementations give the same alignments),
   `--add-output-sam-program-record`.
-* `GATK_UNSUPPORTED` (rejected with "not supported") now only holds the deferred engine features: flow-based mode
-  (`--flow-*`, `--likelihood-calculation-engine`, `--keep-boundary-flows`, `--flow-order-for-annotations`), DRAGstr
-  (`--dragstr-*`, `--dont-use-dragstr-pair-hmm-scores`), the Mutect3 dataset (`--mutect3-*`) and
-  `--dirichlet-*` / `--pseudo-count-weight-decay-rate`: 42 names. Two more are accepted but rejected for some
-  values: `--pileup-detection-bad-read-tolerance` > 0 and `--pileup-detection-active-region-phred-threshold` != 0
-  (see the m2-assembly notes).
+* `GATK_UNSUPPORTED` (rejected with "not supported") is empty since p3/engine-b: flow-based mode, DRAGstr, the
+  Mutect3 dataset, `--dirichlet-*` / `--pseudo-count-weight-decay-rate` and the two pileup-detection values that
+  were rejected before are ported (last section).
   All 255 names of `gatk Mutect2 --help --showHidden true` are in one of the three tables (checked by script).
 
 ## Intervals (`src/intervals.rs`)
@@ -156,3 +153,28 @@ aux reader therefore runs with `CRAM_OPT_DECODE_MD` off (and gets the reference 
 * `side::init` also keeps the traversal intervals for the `MZ` tag of the bamout.
 * Tests: `tests/graph_features.rs` on `tests/data/graph` (8 kb of the public NA12878 WGS BAM, 2.2 MB with the
   GATK outputs; commands in `gen.sh.txt`): 9 tests, each run with 1 and 4 threads.
+
+## Flow mode, DRAGstr, Mutect3 dataset (p3/engine-b)
+
+* `--flow-mode STANDARD | ADVANCED` applies `M2ArgumentCollection.FlowMode`'s name-value pairs to the arguments
+  that were NOT given on the command line (`ModeArgumentUtils.setArgValues`), after `--mitochondria-mode`.
+  STANDARD: `--min-base-quality-score 0`, `--flow-filter-alleles`, `--flow-filter-alleles-sor-threshold 3`,
+  `--flow-assembly-collapse-hmer-size -1`, `--override-fragment-softclip-check`,
+  `--flow-likelihood-parallel-threads 2`, `--flow-likelihood-optimized-comp`,
+  `--likelihood-calculation-engine FlowBased`; ADVANCED adds `--pruning-lod-threshold 3.0`,
+  `--enable-dynamic-read-disqualification-for-genotyping`, `--dynamic-read-disqualification-threshold 10`,
+  `--minimum-mapping-quality 1`.
+* `src/flow_cmd.rs` (three lines in `main.rs`, a few in `ext.rs`): turns the flow tags on, builds the read-group
+  table and the two parameter structs, and runs what `Mutect2Engine.callRegion` does between the likelihoods and
+  `callMutations` in flow mode: uncollapse the haplotypes, `changeAlleles`, `filterAlleles`. For the bamout it
+  returns the uncollapsed haplotypes and their indices.
+* `src/m3_cmd.rs`: the `--mutect3-*` arguments, the ordered sink of the dataset (`region` / `none` next to the
+  calls of `side.rs`), `contigs.table` (best available dictionary) and `read-groups.table` (Java `HashMap<String,
+  Integer>` order), and the life cycle of `m2_core::read_tags`.
+* Verified against GATK 4.6.1.0 (records and `.stats` byte-identical, 1 and 4 threads): `--flow-mode STANDARD`
+  and `ADVANCED` on four Ultima BAMs (75 / 75 records on the jukebox BAM), with `-ERC GVCF` (10,655 / 1,879
+  records), with explicit overrides, with flow annotations, and the flow steps on Illumina data
+  (`--flow-filter-alleles`, collapsing: 16 runs on NA12878 WGS / HCC1143 T/N / DREAM 4 T/N / NA12878 exome).
+  Details and counts are in the m2-likelihood, m2-genotype, m2-assembly and m2-bamout notes.
+* Tests: `tests/engine_b.rs` (7 tests, 1 and 4 threads) on `tests/data/engb` (1.7 MB: an Ultima fixture cut from
+  GATK's `add_flow_snvq_input.bam`, a DRAGstr parameter file, the GATK outputs; commands in `gen.sh.txt`).
