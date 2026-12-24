@@ -89,8 +89,15 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
     // one pass over the aux fields: RG, BI, BD (base indel quals) and OA, XM (NonChimericOriginalAlignmentReadFilter)
     let (mut rg, mut bi, mut bd, mut oa, mut xm) = (None, None, None, None, None);
     let mut xm_other: Option<String> = None;
+    let flow = flow_tags::enabled();
+    let (mut tp, mut t0): (Option<Vec<u8>>, Option<&str>) = (None, None);
     for item in rec.aux_iter() {
         let Ok((tag, value)) = item else { break };
+        if flow {
+            // [engine-b] the flow matrix tags (see `flow_tags`)
+            if tag == b"tp" { match &value { Aux::ArrayI8(a) => tp = Some(a.iter().map(|v| v as u8).collect()), Aux::ArrayU8(a) => tp = Some(a.iter().collect()), _ => {} } continue; }
+            if tag == b"t0" { if let Aux::String(s) = value { t0 = Some(s); } continue; }
+        }
         if let Aux::String(s) = value {
             match tag { b"RG" => rg = Some(s), b"BI" => bi = Some(s), b"BD" => bd = Some(s), b"OA" => oa = Some(s), b"XM" => xm = Some(s), _ => {} }
         }
@@ -139,6 +146,13 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
     read.read_group = read_group;
     read.base_ins_quals = indel_quals(bi);
     read.base_del_quals = indel_quals(bd);
+    if flow {
+        // the per-base flow tags travel in the indel quality slots, which are clipped with the bases; a tag of
+        // another length is not clipped by GATK either and cannot be used
+        let n = read.bases.len();
+        read.base_ins_quals = tp.filter(|t| t.len() == n);
+        read.base_del_quals = read.base_ins_quals.as_ref().map(|_| match t0 { Some(s) if s.len() == n => s.bytes().map(|b| b.wrapping_sub(33)).collect(), _ => vec![flow_tags::NO_T0; n] });
+    }
     Ok(RecordExtra { has_read_group: rg.is_some(), non_chimeric_original_alignment: non_chimeric })
 }
 
@@ -459,6 +473,20 @@ impl MergedBamReader {
 /// Side table for the `OriginalAlignment` annotation (INFO `OCM`): which reads carry an `OA` tag, and whether its
 /// contig differs from the contig the read is aligned to now. [`m2_core::Read`] has no tag storage, so the reads
 /// are remembered by name and flags. Nothing is recorded unless [`original_alignment::enable_tracking`] was called.
+/// [engine-b] Flow-based likelihood engines (`--likelihood-calculation-engine FlowBased / FlowBasedHMM`) need the
+/// `tp` (and `t0`) tags of the reads. `Read` has no tag storage, so while this switch is on the reader stores the
+/// `tp` bytes in `Read::base_ins_quals` and the phred values of `t0` (or `NO_T0`) in `Read::base_del_quals`
+/// instead of the BI / BD qualities, which no flow code path reads. They are clipped with the bases, exactly like
+/// GATK clips these tags (`SAMRecordToGATKReadAdapter.hardClipAttributes`).
+pub mod flow_tags {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ENABLED: AtomicBool = AtomicBool::new(false);
+    /// marks an absent `t0` tag
+    pub const NO_T0: u8 = 0xFF;
+    pub fn enable() { ENABLED.store(true, Ordering::Relaxed); }
+    #[inline] pub fn enabled() -> bool { ENABLED.load(Ordering::Relaxed) }
+}
+
 pub mod original_alignment {
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};

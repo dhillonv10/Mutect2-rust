@@ -202,6 +202,9 @@ pub fn read_coordinate_compare(first: &Read, second: &Read) -> Ordering {
     first.tlen.cmp(&second.tlen)
 }
 
+/// `min_tail_quality` value for "no tail clipping" (`--min-base-quality-score 0`: the Java tail quality is -1)
+pub const NO_TAIL_CLIP: u8 = u8::MAX;
+
 /// `AssemblyBasedCallerUtils.finalizeRegion(region, errorCorrectReads = false, dontUseSoftClippedBases = false,
 /// minTailQuality, header, samplesList, correctOverlappingBaseQualities = false, softClipLowQualityEnds = false,
 /// overrideSoftclipFragmentCheck = false, trackHardclippedReads = true)`: the region's new read list.
@@ -242,10 +245,12 @@ pub fn finalize_region_full(reads: &[Read], padded_span: Loc, min_tail_quality: 
         // TODO unclipping soft clips may introduce bases that aren't in the extended region if the unclipped bases
         // TODO include a deletion w.r.t. the reference.  We must remove kmers that occur before the reference haplotype start
         let read_temp = if dont_use_soft_clipped_bases || !(override_soft_clip_fragment_check || has_well_defined_fragment_size(original_read)) { hard_clip_soft_clipped_bases(original_read) } else { revert_soft_clipped_bases(original_read) };
-        let read = if soft_clip_low_quality_ends { m2_core::clipping::soft_clip_low_qual_ends(&read_temp, min_tail_quality) } else { hard_clip_low_qual_ends(&read_temp, min_tail_quality) };
+        // [engine-b] NO_TAIL_CLIP: `(byte)(minBaseQualityScore - 1)` is negative, no base quality is at or below it
+        let no_clip = min_tail_quality == NO_TAIL_CLIP;
+        let read = if no_clip { read_temp.clone() } else if soft_clip_low_quality_ends { m2_core::clipping::soft_clip_low_qual_ends(&read_temp, min_tail_quality) } else { hard_clip_low_qual_ends(&read_temp, min_tail_quality) };
         add(&read, &mut reads_to_use);
         if track_hard_clipped_reads {
-            let hard_clipped_read = hard_clip_low_qual_ends(&hard_clip_soft_clipped_bases(original_read), min_tail_quality);
+            let hard_clipped_read = if no_clip { hard_clip_soft_clipped_bases(original_read) } else { hard_clip_low_qual_ends(&hard_clip_soft_clipped_bases(original_read), min_tail_quality) };
             add(&hard_clipped_read, &mut hard_clipped_reads_to_use);
         }
     }

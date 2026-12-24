@@ -20,6 +20,8 @@ pub struct Args {
     /// `--dragstr-params-path` / `--dont-use-dragstr-pair-hmm-scores` (resolved into `likelihood.dragstr_params` by `finish`)
     pub dragstr_params_path: Option<String>,
     pub dont_use_dragstr_pair_hmm_scores: bool,
+    /// `--flow-mode`: 0 NONE, 1 STANDARD, 2 ADVANCED
+    pub flow_mode: u8,
     pub reference: String,
     pub bams: Vec<String>,
     pub normals: Vec<String>,
@@ -300,6 +302,38 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
         a("smith-waterman-read-to-haplotype-gap-open-penalty", &[], Val, "INT", "[-30]"),
         a("smith-waterman-read-to-haplotype-gap-extend-penalty", &[], Val, "INT", "[-5]"),
     ]),
+    ("Flow-based (Ultima) data", &[
+        a("flow-mode", &[], Val, "MODE", "NONE | STANDARD | ADVANCED: preset of flow arguments; overrides the arguments it sets [NONE]"),
+        a("likelihood-calculation-engine", &[], Val, "X", "PairHMM | FlowBased | FlowBasedHMM [PairHMM]"),
+        a("flow-filter-alleles", &[], Flag, "", "pre-filter alleles before genotyping"),
+        a("flow-filter-alleles-qual-threshold", &[], Val, "FLOAT", "allele filtering: quality threshold [30]"),
+        a("flow-filter-alleles-sor-threshold", &[], Val, "FLOAT", "allele filtering: SOR threshold [3]"),
+        a("flow-filter-lone-alleles", &[], Flag, "", "allele filtering: also remove lone alleles"),
+        a("flow-filter-alleles-debug-graphs", &[], Flag, "", "accepted; the allele interaction graphs are not written"),
+        a("flow-assembly-collapse-hmer-size", &[], Val, "INT", "uncollapse haplotypes at reference hmers longer than this; -1: from the mc read group tag [0 = off]"),
+        a("flow-assembly-collapse-partial-mode", &[], Flag, "", "uncollapse long hmers only up to the difference in the reference"),
+        a("flow-likelihood-optimized-comp", &[], Flag, "", "FlowBased: precomputed log10 of the two common probabilities"),
+        a("flow-likelihood-parallel-threads", &[], Val, "INT", "accepted; no effect on the results [0]"),
+        a("trim-to-haplotype", &[], Flag, "", "FlowBased: trim the reads to the haplotypes [true]"),
+        a("exact-matching", &[], Flag, "", "FlowBased: assume an exact match of haplotype and read"),
+        a("flow-use-t0-tag", &[], Flag, "", "use the t0 tag of the reads in the flow matrix"),
+        a("flow-fill-empty-bins-value", &[], Val, "FLOAT", "value of the empty cells of the flow matrix [0.001]"),
+        a("flow-remove-non-single-base-pair-indels", &[], Flag, "", "flow matrix: drop the probabilities of hmer indels longer than one"),
+        a("flow-remove-one-zero-probs", &[], Flag, "", "flow matrix: drop the probabilities of calls at zero-length flows"),
+        a("flow-symmetric-indel-probs", &[], Flag, "", "flow matrix: symmetric hmer indel probabilities"),
+        a("flow-report-insertion-or-deletion", &[], Flag, "", "flow matrix: keep the insertion or the deletion probability, not both"),
+        a("flow-disallow-probs-larger-than-call", &[], Flag, "", "flow matrix: cap the error probabilities at 1"),
+        a("flow-lump-probs", &[], Flag, "", "flow matrix: lump the indel probabilities of a flow"),
+        a("flow-retain-max-n-probs-base-format", &[], Flag, "", "flow matrix: keep hmer/2 probabilities only"),
+        a("flow-matrix-mods", &[], Val, "S,D{,S,D}", "flow matrix: copy hmer row S into row D"),
+        a("flow-order-cycle-length", &[], Val, "INT", "length of the flow order cycle [4]"),
+        a("keep-boundary-flows", &[], Flag, "", "do not spread the probabilities of the boundary flows"),
+        a("flow-quantization-bins", &[], Val, "INT", "accepted; only read for the vestigial flow matrix formats [121]"),
+        a("flow-probability-scaling-factor", &[], Val, "INT", "accepted; only read for the vestigial flow matrix formats [10]"),
+        a("flow-hmm-engine-min-indel-adjust", &[], Val, "INT", "FlowBasedHMM: minimal indel quality [6]"),
+        a("flow-hmm-engine-flat-insertion-penatly", &[], Val, "INT", "FlowBasedHMM: flat insertion penalty [45]"),
+        a("flow-hmm-engine-flat-deletion-penatly", &[], Val, "INT", "FlowBasedHMM: flat deletion penalty [45]"),
+    ]),
     ("mutect2-rs", &[
         a("threads", &[], Val, "N", "worker threads [all cores]"),
         a("timing-json", &[], Val, "FILE", "write run statistics (stage timings, region counts) as JSON"),
@@ -333,7 +367,7 @@ const NO_EFFECT: &[(&str, bool)] = &[
     // only written when assembly throws (GATK then aborts); the last two are read by the flow-based likelihood engine only
     // [graph] only log messages; the histogram file is written by HaplotypeCallerEngine alone (verified: GATK Mutect2 creates no file)
     ("debug-assembly", false), ("haplotype-debug-histogram-output", true),
-    ("alm-path", true), ("alm-interval", true), ("capture-assembly-failure-bam", false), ("trim-to-haplotype", false), ("exact-matching", false),
+    ("alm-path", true), ("alm-interval", true), ("capture-assembly-failure-bam", false),
 ];
 const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater"), ("-jdk-inflater", "use-jdk-inflater"), ("-VS", "read-validation-stringency"),
     ("-DBIC", "disable-bam-index-caching"), ("-CIPB", "cloud-index-prefetch-buffer"), ("-CPB", "cloud-prefetch-buffer"), ("-gcs-retries", "gcs-max-retries"),
@@ -415,7 +449,7 @@ fn parse_bool(v: &str) -> Option<bool> {
 impl Args {
     fn defaults() -> Args {
         Args {
-            dragstr_params_path: None, dont_use_dragstr_pair_hmm_scores: false,
+            dragstr_params_path: None, dont_use_dragstr_pair_hmm_scores: false, flow_mode: 0,
             reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], exclude_intervals: vec![], interval_padding: 0,
             interval_exclusion_padding: 0, output: String::new(), germline: None, pon: None, alleles: None, force_call_filtered: false,
             threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm,
@@ -560,7 +594,7 @@ impl Args {
             "min-base-quality-score" => {
                 // a Java byte: `(byte)(minBaseQualityScore - 1)` is the tail-clipping quality
                 let q: i8 = num(long, v)?;
-                if q < 1 { return Err("--min-base-quality-score below 1 is not supported by mutect2-rs".into()); }
+                if q < 0 { return Err("--min-base-quality-score below 0 is not supported by mutect2-rs".into()); }
                 self.assembly.min_base_quality_score = q as u8; self.assembly.min_base_quality_to_use_in_assembly = q as u8;
             }
             "dont-use-soft-clipped-bases" => self.assembly.dont_use_soft_clipped_bases = flag()?,
@@ -580,6 +614,41 @@ impl Args {
                 }
             }
             "pair-hmm-gap-continuation-penalty" => self.likelihood.constant_gcp = num(long, v)?,
+            // [engine-b] flow-based arguments
+            "flow-mode" => self.flow_mode = match v { "NONE" => 0, "STANDARD" => 1, "ADVANCED" => 2, o => return Err(format!("bad value '{o}' for --flow-mode (NONE, STANDARD, ADVANCED)").into()) },
+            "likelihood-calculation-engine" => {
+                use m2_likelihood::engine::LikelihoodEngineImplementation as I;
+                self.likelihood.implementation = match v { "PairHMM" => I::PairHmm, "FlowBased" => I::FlowBased, "FlowBasedHMM" => I::FlowBasedHmm,
+                    o => return Err(format!("bad value '{o}' for --likelihood-calculation-engine (PairHMM, FlowBased, FlowBasedHMM)").into()) };
+            }
+            "flow-filter-alleles" => self.genotyping.filter_alleles = flag()?,
+            "flow-filter-alleles-qual-threshold" => self.genotyping.prefilter_qual_threshold = num::<f32>(long, v)?,
+            "flow-filter-alleles-sor-threshold" => self.genotyping.prefilter_sor_threshold = num::<f32>(long, v)?,
+            "flow-filter-lone-alleles" => self.genotyping.filter_lone_alleles = flag()?,
+            "flow-filter-alleles-debug-graphs" => { if flag()? { self.warnings.push("--flow-filter-alleles-debug-graphs: the allele interaction graphs are not written".into()); } }
+            "flow-assembly-collapse-hmer-size" => self.assembly.flow_assembly_collapse_hmer_size = num(long, v)?,
+            "flow-assembly-collapse-partial-mode" => self.assembly.flow_assembly_collapse_partial_mode = flag()?,
+            "flow-likelihood-optimized-comp" => self.likelihood.flow.flow_likelihood_optimized_comp = flag()?,
+            "flow-likelihood-parallel-threads" => self.likelihood.flow.flow_likelihood_parallel_threads = num(long, v)?,
+            "trim-to-haplotype" => self.likelihood.flow.trim_to_haplotype = flag()?,
+            "exact-matching" => self.likelihood.flow.exact_matching = flag()?,
+            "flow-use-t0-tag" => self.likelihood.flow.use_t0_tag = flag()?,
+            "flow-fill-empty-bins-value" => self.likelihood.flow.filling_value = java_double(long, v)?,
+            "flow-remove-non-single-base-pair-indels" => self.likelihood.flow.remove_longer_than_one_indels = flag()?,
+            "flow-remove-one-zero-probs" => self.likelihood.flow.remove_one_to_zero_probs = flag()?,
+            "flow-symmetric-indel-probs" => self.likelihood.flow.symmetric_indels = flag()?,
+            "flow-report-insertion-or-deletion" => self.likelihood.flow.only_ins_or_del = flag()?,
+            "flow-disallow-probs-larger-than-call" => self.likelihood.flow.disallow_larger_probs = flag()?,
+            "flow-lump-probs" => self.likelihood.flow.lump_probs = flag()?,
+            "flow-retain-max-n-probs-base-format" => self.likelihood.flow.retain_max_n_probs = flag()?,
+            "flow-matrix-mods" => self.likelihood.flow.flow_matrix_mods = Some(v.to_string()),
+            "flow-order-cycle-length" => self.likelihood.flow.flow_order_cycle_length = num(long, v)?,
+            "keep-boundary-flows" => self.likelihood.flow.keep_boundary_flows = flag()?,
+            "flow-quantization-bins" => self.likelihood.flow.probability_quantization = num(long, v)?,
+            "flow-probability-scaling-factor" => self.likelihood.flow.probability_scaling_factor = num(long, v)?,
+            "flow-hmm-engine-min-indel-adjust" => self.likelihood.flow_hmm_min_usable_indel_score = num(long, v)?,
+            "flow-hmm-engine-flat-insertion-penatly" => self.likelihood.flow_hmm_flat_insertion_penalty = num(long, v)?,
+            "flow-hmm-engine-flat-deletion-penatly" => self.likelihood.flow_hmm_flat_deletion_penalty = num(long, v)?,
             "dragstr-params-path" => self.dragstr_params_path = Some(v.to_string()),
             "dont-use-dragstr-pair-hmm-scores" => self.dont_use_dragstr_pair_hmm_scores = flag()?,
             "dragstr-het-hom-ratio" => { let _: i32 = num(long, v)?; }
@@ -684,6 +753,21 @@ impl Args {
 
     /// `Mutect2.customCommandLineValidation` -> `ModeArgumentUtils.setArgValues(parser, MTAC.getMitochondriaModeNameValuePairs(), ..)`:
     /// each value is applied only if its argument was not given on the command line.
+    /// [engine-b] `ModeArgumentUtils.setArgValues(parser, MTAC.flowMode.getNameValuePairs(), "flow-mode")`: the values
+    /// of `M2ArgumentCollection.FlowMode` for the arguments that were not given on the command line
+    fn apply_flow_mode(&mut self) -> Res<()> {
+        const STANDARD: &[(&str, &str)] = &[("min-base-quality-score", "0"), ("flow-filter-alleles", "true"), ("flow-filter-alleles-sor-threshold", "3"),
+            ("flow-assembly-collapse-hmer-size", "-1"), ("override-fragment-softclip-check", "true"), ("flow-likelihood-parallel-threads", "2"),
+            ("flow-likelihood-optimized-comp", "true"), ("likelihood-calculation-engine", "FlowBased")];
+        const ADVANCED: &[(&str, &str)] = &[("pruning-lod-threshold", "3.0"), ("enable-dynamic-read-disqualification-for-genotyping", "true"),
+            ("dynamic-read-disqualification-threshold", "10"), ("minimum-mapping-quality", "1")];
+        let pairs: Vec<(&str, &str)> = match self.flow_mode { 1 => STANDARD.to_vec(), 2 => ADVANCED.iter().chain(STANDARD).copied().collect(), _ => return Ok(()) };
+        for (name, value) in pairs {
+            if !self.set.contains(name) { self.apply(name, value)?; }
+        }
+        Ok(())
+    }
+
     fn apply_mitochondria_mode(&mut self) -> Res<()> {
         // DEFAULT_AF_FOR_MITO_CALLING, DEFAULT_MITO_EMISSION_LOD, DEFAULT_MITO_INITIAL_LOG_10_ODDS, recover all dangling
         // branches, DEFAULT_MITO_PRUNING_LOG_ODDS_THRESHOLD = MathUtils.log10ToLog(-4) (a natural-log value, like the argument)
@@ -748,6 +832,7 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
         return Err(format!("unknown argument {name} (run with --help for the supported arguments)").into());
     }
     if args.mitochondria { args.apply_mitochondria_mode()?; }
+    args.apply_flow_mode()?;
     if args.reference.is_empty() || args.bams.is_empty() || args.output.is_empty() { return Err("-R, -I and -O are required (run with --help)".into()); }
     // a list argument given on the command line replaces the default list
     if !args.gvcf_lod_bands.is_empty() { args.ext.lod_bands = std::mem::take(&mut args.gvcf_lod_bands); }

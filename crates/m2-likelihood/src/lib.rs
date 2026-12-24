@@ -60,9 +60,11 @@ pub fn compute_read_likelihoods(haplotypes: &[Haplotype], ref_hap_index: usize, 
 
 /// [`compute_read_likelihoods`] with caller-provided scratch buffers (keep one [`LikelihoodScratch`] per thread).
 pub fn compute_read_likelihoods_with(scratch: &mut LikelihoodScratch, haplotypes: &[Haplotype], ref_hap_index: usize, padded_reference_loc: Loc, reads: Vec<Read>, n_samples: usize, params: &LikelihoodParams) -> AlleleLikelihoods<Read, Haplotype> {
-    let engine = PairHmmLikelihoodCalculationEngine::new(params);
     let per_sample = split_reads_by_sample(reads, n_samples);
-    let mut read_likelihoods = engine.compute_read_likelihoods(haplotypes, per_sample, &mut scratch.engine);
+    let mut read_likelihoods = match params.implementation {
+        engine::LikelihoodEngineImplementation::PairHmm => PairHmmLikelihoodCalculationEngine::new(params).compute_read_likelihoods(haplotypes, per_sample, &mut scratch.engine),
+        _ => flow::compute_read_likelihoods(haplotypes, per_sample, params),
+    };
     read_likelihoods.switch_to_natural_log();
     realign_reads_to_their_best_haplotype(&mut read_likelihoods, ref_hap_index, padded_reference_loc, &mut scratch.aligner, &params.read_to_haplotype_sw_parameters);
     read_likelihoods

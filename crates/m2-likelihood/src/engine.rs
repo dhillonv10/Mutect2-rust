@@ -21,7 +21,7 @@ pub const MAX_REPEAT_LENGTH: usize = 20;
 /// `PairHMMLikelihoodCalculationEngine.MIN_ADJUSTED_QSCORE`
 const MIN_ADJUSTED_QSCORE: i32 = 10;
 /// `PairHMMLikelihoodCalculationEngine.INITIAL_QSCORE`
-const INITIAL_QSCORE: f64 = 40.0;
+pub(crate) const INITIAL_QSCORE: f64 = 40.0;
 /// `ReadLikelihoodCalculationEngine.DEFAULT_EXPECTED_ERROR_RATE_PER_BASE`
 pub const DEFAULT_EXPECTED_ERROR_RATE_PER_BASE: f64 = 0.02;
 
@@ -105,8 +105,9 @@ pub struct LikelihoodParams {
     pub flow_hmm_min_usable_indel_score: i32,
     pub flow_hmm_flat_insertion_penalty: i32,
     pub flow_hmm_flat_deletion_penalty: i32,
-    // `dragstr_params`, `implementation`, `flow*`: compiled but NOT verified against GATK and not reachable from the
-    // command line (the arguments are rejected); see NOTES.md
+    /// `FlowBasedReadUtils.ReadGroupInfo` of the read groups of the merged header (index = `Read::read_group`);
+    /// filled by the caller when a flow engine is selected
+    pub flow_read_groups: std::sync::Arc<Vec<crate::flow::FlowReadGroupInfo>>,
     //   handleSoftclips/modifySoftclippedBases = true for Mutect2: reads are NOT hard-clipped of soft clips here
 }
 
@@ -132,6 +133,7 @@ impl Default for LikelihoodParams {
             flow_hmm_min_usable_indel_score: 6,
             flow_hmm_flat_insertion_penalty: 45,
             flow_hmm_flat_deletion_penalty: 45,
+            flow_read_groups: Default::default(),
         }
     }
 }

@@ -39,6 +39,13 @@ pub struct GenotypingParams {
     /// a non-default annotation set (`--annotation`, `--annotation-group`, `--annotations-to-exclude`, ...);
     /// `None` (default) = the standard Mutect2 annotations on the fast path
     pub annotations: Option<Arc<crate::ann_config::AnnotationConfig>>,
+    /// `--flow-filter-alleles` (false): `AlleleFilteringMutect` before genotyping
+    pub filter_alleles: bool,
+    /// `--flow-filter-alleles-qual-threshold` (30) / `--flow-filter-alleles-sor-threshold` (3): Java floats
+    pub prefilter_qual_threshold: f32,
+    pub prefilter_sor_threshold: f32,
+    /// `--flow-filter-lone-alleles` (false)
+    pub filter_lone_alleles: bool,
 }
 
 impl Default for GenotypingParams {
@@ -56,6 +63,10 @@ impl Default for GenotypingParams {
             independent_mates: false,
             original_alignment_annotation: false,
             annotations: None,
+            filter_alleles: false,
+            prefilter_qual_threshold: 30.0,
+            prefilter_sor_threshold: 3.0,
+            filter_lone_alleles: false,
         }
     }
 }

@@ -154,7 +154,7 @@ pub fn assemble_and_trim_given(region: RegionInput, reference: &[u8], contig_len
     observer.deduplicated_reads(&reads);
 
     // ---- AssemblyBasedCallerUtils.assembleReads ----
-    let (finalized, hard_clipped_pileup_reads) = prep::finalize_region_full(&reads, padded_loc, if params.error_correct_reads { error_correct::MIN_TAIL_QUALITY_WITH_ERROR_CORRECTION } else { params.min_base_quality_score.saturating_sub(1) }, params.dont_use_soft_clipped_bases,
+    let (finalized, hard_clipped_pileup_reads) = prep::finalize_region_full(&reads, padded_loc, if params.error_correct_reads { error_correct::MIN_TAIL_QUALITY_WITH_ERROR_CORRECTION } else { params.min_base_quality_score.checked_sub(1).unwrap_or(prep::NO_TAIL_CLIP) }, params.dont_use_soft_clipped_bases,
         params.soft_clip_low_quality_ends, params.override_soft_clip_fragment_check, !good_pileup_events.is_empty());
     drop(reads);
     let padded_reference_loc = get_padded_reference_loc(padded_loc, params::REFERENCE_PADDING_FOR_ASSEMBLY, contig_len);

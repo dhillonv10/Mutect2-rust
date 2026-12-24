@@ -20,6 +20,7 @@ use std::time::Instant;
 mod cli;
 mod intervals;
 mod side;
+mod flow_cmd;
 mod filter_cmd;
 mod faa_cmd;
 // companion tools (GetPileupSummaries, CalculateContamination, ...)
@@ -105,6 +106,7 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     let resolved = intervals::resolve_with(&args.intervals, &args.exclude_intervals, args.interval_padding, args.interval_exclusion_padding, probe.header(), args.interval_rules)?;
     let locs: Vec<Loc> = resolved.locs;
     side::init(args, &locs, &probe.header().seq_dict.names)?; // [graph]
+    flow_cmd::init(args); // [engine-b]
     drop(probe);
     if args.original_alignment_annotation { m2_active::bam_input::original_alignment::enable_tracking(); }
     let mut active_params = ActiveParams { threads: args.threads, ..args.active.clone() };
@@ -173,7 +175,8 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     if args.original_alignment_annotation {
         extra_header_lines.push("##INFO=<ID=OCM,Number=1,Type=Integer,Description=\"Number of alt reads whose original alignment doesn't match the current contig.\">".to_string());
     }
-    Ok(Pipeline { traversal, header, ctx: Arc::new(ctx), given, assembly_params: Arc::new(args.assembly.clone()), lik_params: Arc::new(args.likelihood.clone()), extra_header_lines })
+    let lik_params = Arc::new(flow_cmd::lik_params(args, &header)?); // [engine-b]
+    Ok(Pipeline { traversal, header, ctx: Arc::new(ctx), given, assembly_params: Arc::new(args.assembly.clone()), lik_params, extra_header_lines })
 }
 
 /// The traversal parameters of the run, for the read-filter summary.
