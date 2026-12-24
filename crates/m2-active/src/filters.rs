@@ -33,10 +33,35 @@ pub struct FilterCounts {
     pub filtered: [u64; 12],
     /// reads seen by the filter chain
     pub processed: u64,
+    /// with a `Params::read_filter_chain`: reads rejected by each filter of the chain (by position)
+    pub chain: Vec<u64>,
 }
 
+/// First verdict index of a read-filter chain (`Params::read_filter_chain`): verdict = `CHAIN_BASE + position`.
+pub const CHAIN_BASE: usize = 12;
+
 impl FilterCounts {
-    pub fn total_filtered(&self) -> u64 { self.filtered.iter().sum() }
+    pub fn total_filtered(&self) -> u64 { self.filtered.iter().sum::<u64>() + self.chain.iter().sum::<u64>() }
+    /// Count a read rejected with the given verdict index.
+    #[inline]
+    pub fn bump(&mut self, verdict: usize) {
+        if verdict < CHAIN_BASE { self.filtered[verdict] += 1; } else {
+            let i = verdict - CHAIN_BASE;
+            if self.chain.len() <= i { self.chain.resize(i + 1, 0); }
+            self.chain[i] += 1;
+        }
+    }
+    /// [`FilterCounts::summary`] for a run with `--disable-read-filter` (bit mask as in `Params::disabled_read_filters`)
+    /// or a read-filter chain: only the filters that ran are listed, as in GATK.
+    pub fn summary_for(&self, p: &Params) -> String {
+        let mut s = match &p.read_filter_chain {
+            Some(chain) => chain.summary(&self.chain),
+            None => FILTER_NAMES.iter().zip(self.filtered.iter()).enumerate().filter(|(i, _)| p.disabled_read_filters & (1 << i) == 0)
+                .map(|(_, (n, c))| format!("{} read(s) filtered by: {} \n", c, n)).collect(),
+        };
+        s.push_str(&format!("{} total reads filtered out of {} reads processed", self.total_filtered(), self.processed));
+        s
+    }
     /// Same text as GATK logs at the end of traversal (`CountingReadFilter.getSummaryLine`).
     pub fn summary(&self) -> String {
         let mut s = String::new();
@@ -166,6 +191,7 @@ pub fn first_failing_expensive_filter(r: &Read, extra: &RecordExtra, header: &Me
 
 /// Returns `None` if the read passes all filters, else the index (into [`FILTER_NAMES`]) of the first failing one.
 pub fn first_failing_filter(r: &Read, extra: &RecordExtra, header: &MergedHeader, p: &Params) -> Option<usize> {
+    if let Some(chain) = &p.read_filter_chain { return chain.first_failing(r, extra, header).map(|i| CHAIN_BASE + i); }
     first_failing_cheap_filter(r, p).or_else(|| first_failing_expensive_filter(r, extra, header, p))
 }
 

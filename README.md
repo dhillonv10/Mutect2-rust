@@ -109,6 +109,15 @@ target/release/mutect2-rs LearnReadOrientationModel -I f1r2.tar.gz -O priors.tar
 target/release/mutect2-rs FilterMutectCalls -R ref.fasta -V unfiltered.vcf --orientation-bias-artifact-priors priors.tar.gz -O filtered.vcf
 ```
 
+The contamination estimate and the other tools around the caller are subcommands too (GATK's argument names; `mutect2-rs <Tool> --help`):
+
+```
+target/release/mutect2-rs GetPileupSummaries -I tumor.bam -V common_sites.vcf.gz -L common_sites.vcf.gz -O tumor.pileups.table
+target/release/mutect2-rs GetPileupSummaries -I normal.bam -V common_sites.vcf.gz -L common_sites.vcf.gz -O normal.pileups.table
+target/release/mutect2-rs CalculateContamination -I tumor.pileups.table -matched normal.pileups.table -O contamination.table --tumor-segmentation segments.table
+target/release/mutect2-rs FilterMutectCalls -R ref.fasta -V unfiltered.vcf.gz --contamination-table contamination.table --tumor-segmentation segments.table -ob-priors priors.tar.gz -O filtered.vcf.gz
+```
+
 Requirements: a Rust toolchain, a C compiler and the zlib, bzip2 and lzma headers (for htslib), coordinate-sorted indexed BAM or CRAM files, and a FASTA (plain, or bgzip-compressed with `.gzi`) with a `.fai` index.
 
 ## Features beyond the default path
@@ -118,6 +127,7 @@ Each feature was compared with GATK 4.6.1.0 run with the same arguments. "Identi
 | Feature | Arguments | Compared with GATK on | Result |
 |---|---|---|---|
 | Filtering | `FilterMutectCalls` subcommand: all filters, three threshold strategies, contamination tables, tumor segmentation, orientation priors, mitochondria and microbial modes | 53 cases (77-9,086 records each) | records, added header lines and `.filteringStats.tsv` identical |
+| Workflow tools | `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CollectF1R2Counts`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `CreateSomaticPanelOfNormals` (multi-sample VCF input), `IndexFeatureFile` (`.vcf.gz`); `.vcf.gz` output with `.tbi`, `--create-output-variant-md5`, `--create-output-bam-md5`, `--sites-only-vcf-output` | about 130 tool runs; the whole HCC1143 tumor-normal workflow all-Rust against all-GATK (see `crates/m2-tools/NOTES.md`) | tables and VCFs identical; `.tbi` identical for the same `.vcf.gz` |
 | Orientation model | `LearnReadOrientationModel` subcommand | 3 archives, plus the full chains below | priors tables identical |
 | F1R2 collection | `--f1r2-tar-gz`, `--f1r2-median-mq`, `--f1r2-min-bq`, `--f1r2-max-depth` | DREAM 1-4 (tumor-normal and tumor-only), NA12878 exome chr21, HCC1143 interval, multi-tumor | alt tables and ref histograms identical; alt histograms identical up to column order, which GATK itself does not keep stable |
 | CRAM and compressed FASTA | `-I x.cram`, `-R x.fa.gz` | DREAM pairs 1 and 4 and an HCC1143 interval as CRAM 3.0 | identical. GATK 4.6.1.0 refuses CRAM 3.1; those files were checked against the BAM results instead |
@@ -170,7 +180,7 @@ python3 benchmarks/make_figures.py
 ## Scope and limitations
 
 - **Ported:** Mutect2 for Illumina-style short reads (tumor-only, tumor-normal, multiple tumors/normals) with the features in the table above, `FilterMutectCalls` and `LearnReadOrientationModel`.
-- **Not ported:** `GetPileupSummaries` and `CalculateContamination` (the filter reads GATK-made tables), `FilterAlignmentArtifacts`, flow-based and DRAGEN modes, the linked de Bruijn graph, pileup detection, Mutect3 dataset output, `--read-filter` and four of the twelve default filters in `--disable-read-filter`, non-default annotations other than `OriginalAlignment`, `--interval-set-rule`/`--interval-merging-rule`, `--create-output-bam-md5`, an index for `.vcf.gz` output, inputs whose BAMs have different sequence dictionaries.
+- **Not ported:** `FilterAlignmentArtifacts`, GenomicsDB input for `CreateSomaticPanelOfNormals`, a Tribble `.idx` for uncompressed VCF output, flow-based and DRAGEN modes, the linked de Bruijn graph, pileup detection, Mutect3 dataset output, `--read-filter` and four of the twelve default filters in `--disable-read-filter`, non-default annotations other than `OriginalAlignment`, `--interval-set-rule`/`--interval-merging-rule`, inputs whose BAMs have different sequence dictionaries.
 - **Validation breadth:** only human b37 chr20/21 data from five sample sets was compared with GATK. Other genomes, contigs and read technologies are untested.
 - **Hardware:** bit-identity with GATK's default native PairHMM was established on an AVX-512 machine. The kernel variant that models GATK on AVX2-only CPUs could not be checked against real GATK output; `--pair-hmm-implementation LOGLESS_CACHING` reproduces GATK's Java kernel (to 1 ulp).
 - **Downsampling path:** the DREAM BAMs never trigger the default 50-reads-per-start downsampler; that code path was verified against GATK by forcing a lower threshold at the traversal stage, not through a default end-to-end run known to exercise it.

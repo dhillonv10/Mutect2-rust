@@ -36,6 +36,9 @@ pub struct GenotypingParams {
     pub independent_mates: bool,
     /// `--annotation OriginalAlignment` (INFO `OCM`), default false; `--mitochondria-mode` turns it on
     pub original_alignment_annotation: bool,
+    /// a non-default annotation set (`--annotation`, `--annotation-group`, `--annotations-to-exclude`, ...);
+    /// `None` (default) = the standard Mutect2 annotations on the fast path
+    pub annotations: Option<Arc<crate::ann_config::AnnotationConfig>>,
 }
 
 impl Default for GenotypingParams {
@@ -52,6 +55,7 @@ impl Default for GenotypingParams {
             emit_ref_conf: false,
             independent_mates: false,
             original_alignment_annotation: false,
+            annotations: None,
         }
     }
 }

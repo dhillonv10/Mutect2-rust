@@ -12,6 +12,7 @@ usage: mutect2-rs FilterMutectCalls -R ref.fasta -V unfiltered.vcf -O filtered.v
   -V, --variant FILE                       unfiltered Mutect2 VCF (plain or .gz)\n\
   -O, --output FILE                        filtered VCF (.gz for gzip)\n\
   --stats FILE                             Mutect2 stats file (default: <variant>.stats)\n\
+  --sites-only-vcf-output, --create-output-variant-index BOOL (.tbi of a .vcf.gz), --create-output-variant-md5\n\
   --filtering-stats FILE                   output stats table (default: <output>.filteringStats.tsv)\n\
   --contamination-table FILE               CalculateContamination table (repeatable)\n\
   --tumor-segmentation FILE                CalculateContamination segmentation (repeatable)\n\
@@ -26,7 +27,16 @@ usage: mutect2-rs FilterMutectCalls -R ref.fasta -V unfiltered.vcf -O filtered.v
   --contamination-estimate X (0)  --log-snv-prior X  --log-indel-prior X  --log-artifact-prior X\n\
   --normal-p-value-threshold X (0.001)  --min-slippage-length N (8)  --pcr-slippage-rate X (0.1)\n\
   --distance-on-haplotype N (100)  --long-indel-length N (5)\n\
-  --quiet\n";
+  -L, --intervals X  -XL, --exclude-intervals X  -ip, --interval-padding N  -ixp, --interval-exclusion-padding N\n\
+  -isr, --interval-set-rule UNION|INTERSECTION  -imr, --interval-merging-rule ALL|OVERLAPPING_ONLY\n\
+                                           only the records overlapping the intervals are filtered and written\n\
+  --variant-output-filtering STARTS_IN|ENDS_IN|OVERLAPS|CONTAINED|ANYWHERE   (with intervals; default ANYWHERE)\n\
+  --max-variants-per-shard N               write <output base>.shard_NNNNN.vcf.gz files of at most N records\n\
+  --arguments_file FILE, --version\n\
+  --quiet\n\
+Accepted without effect, as in GATK (this tool reads no reads): -I, --read-filter and the other read-filter\n\
+arguments, --sequence-dictionary, --disable-sequence-dictionary-validation, --lenient, --QUIET, --verbosity,\n\
+--tmp-dir, --gatk-config-file, --gcs-*, --cloud-*, --use-jdk-*, --read-index, --read-validation-stringency, ...\n";
 
 fn num<T: std::str::FromStr>(k: &str, v: String) -> Res<T> {
     // Java accepts "Infinity"/"NaN" spellings for doubles
@@ -36,6 +46,118 @@ fn num<T: std::str::FromStr>(k: &str, v: String) -> Res<T> {
         _ => v.clone(),
     };
     s.parse::<T>().map_err(|_| format!("bad value '{v}' for {k}").into())
+}
+
+/// GATK engine arguments that every tool accepts and that change nothing in these two tools: (name, takes a value).
+/// Booleans take an optional `true` / `false`. FilterMutectCalls reads no reads, so `-I`, the read-filter plugin
+/// arguments and the htsjdk / cloud options are accepted and unused, as in GATK.
+const ENGINE_NO_EFFECT: &[(&str, bool)] = &[
+    ("--arguments_file", true), ("--gatk-config-file", true), ("--gcs-max-retries", true), ("-gcs-retries", true), ("--gcs-project-for-requester-pays", true),
+    ("--QUIET", false), ("--tmp-dir", true), ("--use-jdk-deflater", false), ("-jdk-deflater", false), ("--use-jdk-inflater", false), ("-jdk-inflater", false),
+    ("--verbosity", true), ("-verbosity", true), ("--showHidden", false),
+];
+const WALKER_NO_EFFECT: &[(&str, bool)] = &[
+    ("--add-output-sam-program-record", false), ("--cloud-index-prefetch-buffer", true), ("-CIPB", true),
+    ("--cloud-prefetch-buffer", true), ("-CPB", true), ("--create-output-bam-index", false), ("-OBI", false), ("--create-output-bam-md5", false), ("-OBM", false),
+    ("--disable-bam-index-caching", false), ("-DBIC", false), ("--disable-sequence-dictionary-validation", false), ("--input", true), ("-I", true),
+    ("--lenient", false), ("-LE", false), ("--read-index", true), ("--read-validation-stringency", true), ("-VS", true),
+    ("--seconds-between-progress-updates", true), ("--sequence-dictionary", true),
+    // the read-filter plugin (no reads are read)
+    ("--read-filter", true), ("-RF", true), ("--disable-read-filter", true), ("-DF", true), ("--inverted-read-filter", true), ("-XRF", true),
+    ("--disable-tool-default-read-filters", false), ("--ambig-filter-bases", true), ("--ambig-filter-frac", true), ("--max-clipped-bases", true),
+    ("--read-filter-max-hmer", true), ("--max-fragment-length", true), ("--min-fragment-length", true), ("--keep-intervals", true), ("--read-filter-expression", true),
+    ("--library", true), ("--maximum-mapping-quality", true), ("--minimum-mapping-quality", true), ("--mate-too-distant-length", true),
+    ("--dont-require-soft-clips-both-ends", false), ("--filter-too-short", true), ("--platform-filter-name", true), ("--black-listed-lanes", true),
+    ("--read-group-black-list", true), ("--keep-read-group", true), ("--max-read-length", true), ("--min-read-length", true), ("--read-name", true),
+    ("--keep-reverse-strand-only", false), ("--read-filter-tag", true), ("--read-filter-tag-comp", true), ("--read-filter-tag-op", true), ("--sample", true),
+    ("--max-soft-clipped-leading-trailing-ratio", true), ("--max-soft-clipped-ratio", true),
+];
+
+/// Expands `--arguments_file`, answers `--version` and drops the engine arguments without effect.
+fn engine_args(argv: &[String], walker: bool) -> Res<Vec<String>> {
+    let argv = crate::cli::expand_arguments_files(argv.to_vec())?;
+    let mut out = Vec::with_capacity(argv.len());
+    let mut it = argv.into_iter().peekable();
+    while let Some(k) = it.next() {
+        if k == "--version" { println!("mutect2-rs {} (Rust port of GATK 4.6.1.0)", env!("CARGO_PKG_VERSION")); std::process::exit(0) }
+        let (name, inline) = match k.split_once('=') { Some((n, _)) if n.starts_with('-') => (n.to_string(), true), _ => (k.clone(), false) };
+        let hit = ENGINE_NO_EFFECT.iter().chain(if walker { WALKER_NO_EFFECT.iter() } else { [].iter() }).find(|x| x.0 == name);
+        match hit {
+            Some(&(_, takes_value)) => {
+                if inline { continue; }
+                if takes_value {
+                    let v = it.next().ok_or_else(|| format!("missing value for {k}"))?;
+                    if matches!(name.as_str(), "--read-filter" | "-RF" | "--disable-read-filter" | "-DF" | "--inverted-read-filter" | "-XRF") && !m2_active::read_filters::ALL_FILTERS.contains(&v.as_str()) {
+                        return Err(format!("A USER ERROR has occurred: Unrecognized read filter name: {v}").into());
+                    }
+                } else if it.peek().is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "false" | "t" | "f")) { it.next(); }
+            }
+            None => out.push(k),
+        }
+    }
+    Ok(out)
+}
+
+/// `-L` / `-XL` / padding / rules and `--variant-output-filtering` of a VariantWalker.
+#[derive(Default)]
+struct VariantIntervals {
+    include: Vec<String>,
+    exclude: Vec<String>,
+    padding: i64,
+    exclusion_padding: i64,
+    rules: crate::intervals::IntervalRules,
+    output_mode: Option<String>,
+}
+
+impl VariantIntervals {
+    fn given(&self) -> bool { !self.include.is_empty() || !self.exclude.is_empty() }
+
+    /// Keeps the records GATK traverses: those overlapping a traversal interval (`FeatureDataSource` queries).
+    /// Returns the predicate of `--variant-output-filtering` (`IntervalFilteringVcfWriter`: applied to the written
+    /// records only, after both passes), if a mode other than ANYWHERE is set. The dictionary is the
+    /// reference's when `-R` is given, else the one of the VCF header (`getBestAvailableSequenceDictionary`).
+    fn apply(&self, input: &mut m2_filter::vcf::VcfFile, reference: Option<&str>) -> Res<Option<Box<dyn Fn(&str, i64, i64) -> bool>>> {
+        if !self.given() {
+            if self.output_mode.as_deref().is_some_and(|m| m != "ANYWHERE") {
+                return Err("A USER ERROR has occurred: Argument -L or -XL was missing: Intervals are required if --variant-output-filtering was specified or if the tool uses interval filtering.".into());
+            }
+            return Ok(None);
+        }
+        let mut dict = m2_active::SeqDict { names: Vec::new(), lengths: Vec::new() };
+        if let Some(r) = reference {
+            let fai = std::fs::read_to_string(format!("{r}.fai")).map_err(|e| format!("{r}.fai: {e}"))?;
+            for l in fai.lines() { let f: Vec<&str> = l.split('\t').collect(); if f.len() >= 2 { dict.names.push(f[0].to_string()); dict.lengths.push(f[1].parse()?); } }
+        } else {
+            for l in input.header.meta_lines.iter().filter(|l| l.starts_with("##contig=<")) {
+                let field = |k: &str| l.split(['<', ',', '>']).find_map(|f| f.strip_prefix(k));
+                if let (Some(n), Some(len)) = (field("ID="), field("length=").and_then(|x| x.parse::<i64>().ok())) { dict.names.push(n.to_string()); dict.lengths.push(len); }
+            }
+        }
+        if dict.names.is_empty() { return Err("A USER ERROR has occurred: We require a sequence dictionary from a reference, a source of reads, or a source of variants to process intervals.  Since reference and reads files generally contain sequence dictionaries, this error most commonly occurs for VariantWalkers that do not require a reference or reads.  You can fix the problem by passing a reference file with a sequence dictionary via the -R argument or you can run the tool UpdateVCFSequenceDictionary on your vcf.".into()); }
+        let header = m2_active::MergedHeader::from_headers(&[("@HD\tVN:1.6\n".to_string(), dict)]).map_err(|e| e.to_string())?;
+        let resolved = crate::intervals::resolve_with(&self.include, &self.exclude, self.padding, self.exclusion_padding, &header, self.rules)?;
+        let mut locs = resolved.locs;
+        if !resolved.nothing && locs.is_empty() { return Ok(None); }
+        locs.sort();
+        let dict = header.seq_dict.clone();
+        input.records.retain(|r| {
+            let Some(tid) = dict.tid(&r.contig) else { return false };
+            let (start, end) = (r.pos, m2_tools::vcfio::record_end(r.pos, r.reference(), &r.cols[7]));
+            locs.iter().any(|l| l.tid == tid && l.start <= end && start <= l.end)
+        });
+        let mode = self.output_mode.clone().unwrap_or_else(|| "ANYWHERE".to_string());
+        if mode == "ANYWHERE" { return Ok(None); }
+        Ok(Some(Box::new(move |contig: &str, start: i64, end: i64| {
+            let Some(tid) = dict.tid(contig) else { return false };
+            let over = |s: i64, e: i64| locs.iter().any(|l| l.tid == tid && l.start <= e && s <= l.end);
+            match mode.as_str() {
+                "STARTS_IN" => over(start, start),
+                "ENDS_IN" => over(end, end),
+                "CONTAINED" => locs.iter().any(|l| l.tid == tid && l.start <= start && end <= l.end),
+                _ => over(start, end),
+            }
+        })))
+    }
 }
 
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
@@ -50,6 +172,8 @@ pub fn dispatch() -> Option<Res<()>> {
 
 /// `mutect2-rs FilterMutectCalls <args>`
 pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
+    let argv = &engine_args(argv, true)?[..];
+    let mut ivs = VariantIntervals::default();
     let mut a = FilterArgs::default();
     let (mut reference, mut variant, mut output, mut stats, mut filtering_stats) = (None::<String>, None::<String>, None::<String>, None::<String>, None::<String>);
     let mut quiet = false;
@@ -98,6 +222,25 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
             "--pcr-slippage-rate" => a.slippage_rate = num(&k, val()?)?,
             "--distance-on-haplotype" => a.max_distance_to_filtered_call_on_same_haplotype = num(&k, val()?)?,
             "--long-indel-length" => a.long_indel_length = num(&k, val()?)?,
+            "--max-variants-per-shard" => { let _: usize = num(&k, val()?)?; } // acted on by out_cmd.rs
+            "--add-output-vcf-command-line" => { if it.clone().next().is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "false" | "t" | "f")) { it.next(); } }
+            // [tools] acted on by out_cmd.rs
+            "--sites-only-vcf-output" | "--create-output-variant-index" | "-OVI" | "--create-output-variant-md5" | "-OVM" => {
+                if it.clone().next().is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "false" | "t" | "f")) {
+                    it.next();
+                }
+            }
+            "-L" | "--intervals" => ivs.include.push(val()?),
+            "-XL" | "--exclude-intervals" => ivs.exclude.push(val()?),
+            "-ip" | "--interval-padding" => ivs.padding = num(&k, val()?)?,
+            "-ixp" | "--interval-exclusion-padding" => ivs.exclusion_padding = num(&k, val()?)?,
+            "-isr" | "--interval-set-rule" => ivs.rules.intersection = match val()?.as_str() { "UNION" => false, "INTERSECTION" => true, o => return Err(format!("unknown interval set rule {o}").into()) },
+            "-imr" | "--interval-merging-rule" => ivs.rules.overlapping_only = match val()?.as_str() { "ALL" => false, "OVERLAPPING_ONLY" => true, o => return Err(format!("unknown interval merging rule {o}").into()) },
+            "--variant-output-filtering" => {
+                let m = val()?;
+                if !["STARTS_IN", "ENDS_IN", "OVERLAPS", "CONTAINED", "ANYWHERE"].contains(&m.as_str()) { return Err(format!("unknown --variant-output-filtering mode {m}").into()); }
+                ivs.output_mode = Some(m);
+            }
             "--quiet" => quiet = true,
             "-h" | "--help" => {
                 print!("{FILTER_USAGE}");
@@ -118,7 +261,8 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
         return Err(format!("Mutect stats table {} not found.  When Mutect2 outputs a file calls.vcf it also creates a calls.vcf.stats file.", stats_path.display()).into());
     }
     let callable = m2_filter::tables::read_callable_sites(&stats_path).map_err(|e| e.to_string())?;
-    let input = m2_filter::vcf::read_vcf(std::path::Path::new(&variant)).map_err(|e| e.to_string())?;
+    let mut input = m2_filter::vcf::read_vcf(std::path::Path::new(&variant)).map_err(|e| e.to_string())?;
+    let output_filter = ivs.apply(&mut input, reference.as_deref())?;
 
     let mut reference_handle = match (&reference, a.read_orientation_prior_tar_gzs.is_empty()) {
         (Some(r), false) => Some(m2_core::reference::Reference::open(r)?),
@@ -126,8 +270,35 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
         _ => None,
     };
     let cmdline = format!("##Mutect2RsCommandLine=<ID=FilterMutectCalls,Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'"));
+    if !crate::out_cmd::OutOpts::from_env().vcf_command_line { m2_filter::engine::OMIT_SOURCE_LINE.store(true, std::sync::atomic::Ordering::Relaxed); }
     let stats_out = PathBuf::from(filtering_stats.unwrap_or_else(|| format!("{output}.filteringStats.tsv")));
-    let summary = run_filter_mutect_calls(&input, &a, callable, reference_handle.as_mut().map(|r| r as &mut dyn RefSource), &[cmdline], std::path::Path::new(&output), &stats_out).map_err(|e| e.to_string())?;
+    let summary = run_filter_mutect_calls(&input, &a, callable, reference_handle.as_mut().map(|r| r as &mut dyn RefSource), if crate::out_cmd::OutOpts::from_env().vcf_command_line { std::slice::from_ref(&cmdline) } else { &[] }, std::path::Path::new(&output), &stats_out).map_err(|e| e.to_string())?;
+    if let Some(keep) = output_filter {
+        // IntervalFilteringVcfWriter: drop the written records the mode does not let through
+        use std::io::{BufRead, Write};
+        let tmp = format!("{output}.unfiltered.tmp");
+        std::fs::rename(&output, &tmp)?;
+        {
+            let r = m2_tools::vcfio::open_text(std::path::Path::new(&tmp)).map_err(|e| e.to_string())?;
+            let mut w = m2_tools::vcf_index::create_vcf(std::path::Path::new(&output), false)?;
+            for line in r.lines() {
+                let line = line?;
+                let ok = line.starts_with('#') || {
+                    let f: Vec<&str> = line.splitn(9, '\t').collect();
+                    let start: i64 = f[1].parse()?;
+                    keep(f[0], start, m2_tools::vcfio::record_end(start, f[3], f[7]))
+                };
+                if ok { writeln!(w, "{line}")?; }
+            }
+            w.flush()?;
+        }
+        std::fs::remove_file(&tmp)?;
+    }
+    let out_opts = crate::out_cmd::OutOpts::from_env();
+    if out_opts.sites_only {
+        crate::out_cmd::make_sites_only(&output)?;
+    }
+    out_opts.finish_vcf(&output)?;
     if !quiet {
         for w in &summary.warnings {
             eprintln!("mutect2-rs: warning: {w}");
@@ -144,10 +315,13 @@ usage: mutect2-rs LearnReadOrientationModel -I f1r2.tar.gz [-I ...] -O artifact-
   --convergence-threshold X      (1e-4)\n\
   --num-em-iterations N          (20)\n\
   --max-depth N                  (200)\n\
-  --quiet\n";
+  --arguments_file FILE, --version\n\
+  --quiet\n\
+Accepted without effect: --QUIET, --verbosity, --tmp-dir, --gatk-config-file, --gcs-*, --use-jdk-*, --showHidden\n";
 
 /// `mutect2-rs LearnReadOrientationModel <args>`
 pub fn learn_read_orientation_model(argv: &[String]) -> Res<()> {
+    let argv = &engine_args(argv, false)?[..];
     let mut p = m2_filter::learn::LearnParams::default();
     let mut inputs: Vec<PathBuf> = Vec::new();
     let mut output = None::<String>;

@@ -11,6 +11,8 @@ pub mod activity;
 pub mod bam_input;
 pub mod downsampler;
 pub mod f1r2;
+// [tools] CollectF1R2Counts entry point
+pub mod f1r2_standalone;
 pub mod filters;
 pub mod forced;
 pub mod fragments;
@@ -19,6 +21,7 @@ pub mod libs;
 pub mod local_util;
 pub mod mutect_active;
 pub mod params;
+pub mod read_filters;
 mod parallel;
 pub mod reference;
 mod store;

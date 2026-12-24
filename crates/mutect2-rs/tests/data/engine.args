@@ -1,0 +1,5 @@
+# engine arguments from a file
+-L 21:1-3000   -L intervals.vcf
+--interval-set-rule INTERSECTION
+
+-ip 150 --interval-merging-rule	OVERLAPPING_ONLY

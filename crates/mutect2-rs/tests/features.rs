@@ -90,8 +90,72 @@ fn tumor_normal_arguments() {
 }
 
 #[test]
+fn all_annotations() {
+    // every annotation GATK has, tumor-normal and tumor-only
+    check("ann_all_tn", &with(TN, &["--enable-all-annotations"]));
+    check("ann_all_oa", &with(OA, &["--enable-all-annotations"]));
+}
+
+#[test]
+fn annotation_groups_without_the_defaults() {
+    // without StrandBiasBySample: AS_FS / AS_SOR are emitted, AD is the rounded effective count
+    check("ann_groups_tn", &with(TN, &["--disable-tool-default-annotations", "-G", "StandardAnnotation", "-G", "AS_StandardAnnotation", "-A", "AllelePseudoDepth",
+        "-A", "AssemblyComplexity", "-A", "BaseQualityHistogram"]));
+}
+
+#[test]
+fn read_filter_chain() {
+    check("rf_chain_tn", &with(TN, &["-RF", "ProperlyPairedReadFilter", "-RF", "FragmentLengthReadFilter", "--max-fragment-length", "450", "-XRF", "ReadStrandFilter",
+        "--keep-reverse-strand-only", "true", "-DF", "NotDuplicateReadFilter", "-RF", "OverclippedReadFilter", "--filter-too-short", "60",
+        "-RF", "MateOnSameContigOrNoMappedMateReadFilter"]));
+    check("rf_only_tn", &with(TN, &["--disable-tool-default-read-filters", "-RF", "MappedReadFilter", "-RF", "MappingQualityReadFilter", "--minimum-mapping-quality", "30",
+        "-RF", "NotDuplicateReadFilter", "-RF", "GoodCigarReadFilter"]));
+}
+
+#[test]
+fn read_filters_on_tags() {
+    check("rf_tags_oa", &with(OA, &["-RF", "ReadTagValueFilter", "--read-filter-tag", "XM", "--read-filter-tag-comp", "20.5", "--read-filter-tag-op", "GREATER",
+        "-RF", "JexlExpressionReadTagValueFilter", "--read-filter-expression", "RG != '20GAV.1' && XM >= 21", "-RF", "SoftClippedReadFilter",
+        "--max-soft-clipped-ratio", "0.2", "-RF", "ReadGroupBlackListReadFilter", "--read-group-black-list", "ID:20GAV.2", "-DF", "MappingQualityReadFilter"]));
+}
+
+#[test]
+fn engine_interval_arguments() {
+    // --arguments_file (-L literal + -L VCF file, INTERSECTION, padding, OVERLAPPING_ONLY), -XL, accepted no-ops
+    check("eng_rules_oa", &["-I", "oa.bam", "--arguments_file", "engine.args", "-XL", "21:2470", "--tumor-sample", "x", "--lenient",
+        "--disable-sequence-dictionary-validation", "--sequence-dictionary", "mini.dict"]);
+    // abutting intervals kept apart, chr:start+, unmapped
+    check("eng_abut_oa", &["-I", "oa.bam", "-L", "21:1-2470", "-L", "21:2471-4300", "-L", "21:6000+", "-L", "unmapped", "-imr", "OVERLAPPING_ONLY"]);
+}
+
+#[test]
+fn sharded_output_without_command_line() {
+    let dir = std::env::temp_dir().join(format!("mutect2-rs-shard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("out.vcf");
+    let status = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).current_dir(data())
+        .args(["-R", "mini.fasta", "--quiet", "-I", "oa.bam", "-L", "21", "--max-variants-per-shard", "20", "--add-output-vcf-command-line", "false", "-O"]).arg(&out)
+        .status().unwrap();
+    assert!(status.success());
+    assert!(!out.exists(), "ShardingVCFWriter leaves no unsharded file");
+    let mut records = 0;
+    for i in 0.. {
+        let shard = dir.join(format!("out.shard_{i:05}.vcf.gz"));
+        if !shard.exists() { assert!(i >= 3, "46 records in shards of 20"); break; }
+        assert!(dir.join(format!("out.shard_{i:05}.vcf.gz.tbi")).exists());
+        let text = String::from_utf8(Command::new("gzip").arg("-dc").arg(&shard).output().unwrap().stdout).unwrap();
+        assert!(text.starts_with("##fileformat=VCF") && !text.contains("CommandLine") && !text.contains("##source="));
+        let n = text.lines().filter(|l| !l.starts_with('#')).count();
+        assert!(n <= 20 && n > 0);
+        records += n;
+    }
+    assert_eq!(records, 46);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn unsupported_arguments_are_rejected() {
-    for bad in [&["--pileup-detection"][..], &["--no-such-argument"], &["--read-filter", "ProperlyPairedReadFilter"]] {
+    for bad in [&["--pileup-detection"][..], &["--no-such-argument"], &["--flow-mode", "STANDARD"]] {
         let out = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).current_dir(data())
             .args(["-R", "mini.fasta", "-I", "tumor.bam", "-O", "/dev/null"]).args(bad).output().unwrap();
         assert!(!out.status.success(), "{bad:?} must fail");

@@ -1,0 +1,249 @@
+//! The tools around Mutect2 (`crates/m2-tools`) against outputs of GATK 4.6.1.0.
+//!
+//! Fixtures: `crates/m2-tools/tests/data` (expected files and tables written by GATK) and the small BAMs and
+//! reference of `tests/data` (see `features.rs`). Every comparison is byte for byte; VCF headers are compared
+//! without the command-line lines.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn fx(name: &str) -> String { Path::new(env!("CARGO_MANIFEST_DIR")).join("../m2-tools/tests/data").join(name).to_string_lossy().to_string() }
+fn bam(name: &str) -> String { Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name).to_string_lossy().to_string() }
+
+/// A fresh scratch directory for one test.
+fn scratch(test: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("mutect2-rs-tools-{}-{test}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn run(args: &[&str]) {
+    let out = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(args).output().expect("cannot run mutect2-rs");
+    assert!(out.status.success(), "mutect2-rs {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn run_err(args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(args).output().expect("cannot run mutect2-rs");
+    assert!(!out.status.success(), "mutect2-rs {args:?} should fail");
+    String::from_utf8_lossy(&out.stderr).to_string()
+}
+
+fn same_file(got: &Path, expected: &str) {
+    let (a, b) = (std::fs::read(got).unwrap(), std::fs::read(expected).unwrap());
+    assert!(a == b, "{} differs from {expected}", got.display());
+}
+
+fn p(d: &Path, name: &str) -> String { d.join(name).to_string_lossy().to_string() }
+
+/// VCF text without the command-line header lines
+fn vcf_text(path: &str) -> String {
+    let bytes = if path.ends_with(".gz") { m2_tools::vcf_index::read_bgzf(Path::new(path)).unwrap() } else { std::fs::read(path).unwrap() };
+    String::from_utf8(bytes).unwrap().lines().filter(|l| !l.starts_with("##GATKCommandLine") && !l.starts_with("##Mutect2RsCommandLine")).map(|l| format!("{l}\n")).collect()
+}
+
+#[test]
+fn get_pileup_summaries() {
+    let d = scratch("gps");
+    let sites = fx("walkers/sites.vcf");
+    let cases: [(&str, Vec<&str>); 5] = [
+        ("oa.pileups.table", vec!["-I", "oa.bam", "-L", "SITES"]),
+        // reservoir + leveling downsamplers at about 100x
+        ("oa.ds20.pileups.table", vec!["-I", "oa.bam", "-L", "SITES", "--max-depth-per-sample", "20", "-min-af", "0", "-max-af", "1"]),
+        ("normal.pileups.table", vec!["-I", "normal.bam", "-L", "SITES", "--minimum-mapping-quality", "30", "-max-af", "0.5"]),
+        ("both.pileups.table", vec!["-I", "tumor.bam", "-I", "normal.bam", "-L", "20:1000-9000", "-XL", "20:4000-4500", "-ip", "10", "-min-af", "0", "-max-af", "1", "-DF", "NotDuplicateReadFilter"]),
+        ("cram.pileups.table", vec!["-R", "mini.fasta", "-I", "CRAM", "-L", "SITES", "-min-af", "0", "-max-af", "1"]),
+    ];
+    let cram = fx("walkers/tumor.cram");
+    for (expected, args) in cases {
+        let out = p(&d, expected);
+        let mut a: Vec<String> = vec!["GetPileupSummaries".into(), "--quiet".into(), "-V".into(), sites.clone(), "-O".into(), out.clone()];
+        let mut it = args.iter();
+        while let Some(&x) = it.next() {
+            a.push(match x {
+                "SITES" => sites.clone(),
+                "CRAM" => cram.clone(),
+                x if x.ends_with(".bam") || x.ends_with(".fasta") => bam(x),
+                x => x.to_string(),
+            });
+        }
+        run(&a.iter().map(String::as_str).collect::<Vec<_>>());
+        same_file(Path::new(&out), &fx(&format!("walkers/{expected}")));
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn calculate_contamination() {
+    let d = scratch("cc");
+    // (case, tumor table, matched normal table): real HCC1143 tables, and synthetic tables whose segmentation
+    // has several changepoints on several contigs
+    for (case, tumor, matched) in [
+        ("hcc_t", "hcc_t.pileups.table", None),
+        ("hcc_tn", "hcc_t.pileups.table", Some("hcc_n.pileups.table")),
+        ("syn_13", "syn_13.table", None),
+        ("syn_25", "syn_25.table", None),
+        ("syn_25m", "syn_25.table", Some("syn_25.normal.table")),
+    ] {
+        let (c, s) = (p(&d, &format!("{case}.contamination.table")), p(&d, &format!("{case}.segments.table")));
+        let (tumor, matched) = (fx(&format!("contamination/{tumor}")), matched.map(|m| fx(&format!("contamination/{m}"))));
+        let mut a = vec!["CalculateContamination", "--quiet", "-I", &tumor, "-O", &c, "--tumor-segmentation", &s];
+        if let Some(m) = &matched { a.extend(["-matched", m.as_str()]); }
+        run(&a);
+        same_file(Path::new(&c), &fx(&format!("contamination/{case}.contamination.table")));
+        same_file(Path::new(&s), &fx(&format!("contamination/{case}.segments.table")));
+    }
+    // GATK 4.6.1.0 ignores the two ratio thresholds; so does the port unless told otherwise
+    let (c, tumor) = (p(&d, "ratio.table"), fx("contamination/hcc_t.pileups.table"));
+    run(&["CalculateContamination", "--quiet", "-I", &tumor, "-O", &c, "--low-coverage-ratio-threshold", "0.2", "--high-coverage-ratio-threshold", "2.0"]);
+    same_file(Path::new(&c), &fx("contamination/hcc_t.contamination.table"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn gather_and_merge_tables() {
+    let d = scratch("gather");
+    let out = p(&d, "gathered.table");
+    run(&["GatherPileupSummaries", "--sequence-dictionary", &fx("misc/b37.20.21.dict"), "-I", &fx("misc/part_c.table"), "-I", &fx("misc/part_empty.table"),
+        "-I", &fx("misc/part_a.table"), "-I", &fx("misc/part_b.table"), "-O", &out]);
+    same_file(Path::new(&out), &fx("misc/gathered.table"));
+
+    let out = p(&d, "merged.stats");
+    run(&["MergeMutectStats", "-stats", &fx("misc/tn_1.vcf.stats"), "-stats", &fx("misc/tn_2.vcf.stats"), "-stats", &fx("misc/tn_3.vcf.stats"), "-stats", &fx("misc/hcc.vcf.stats"), "-O", &out]);
+    same_file(Path::new(&out), &fx("misc/merged.stats"));
+
+    let out = p(&d, "nad.gathered.tsv");
+    run(&["GatherNormalArtifactData", "-I", &fx("walkers/nad2.tsv"), "-I", &fx("walkers/nad.tsv"), "-O", &out]);
+    same_file(Path::new(&out), &fx("walkers/nad.gathered.tsv"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// The members of an F1R2 archive; the columns of the alt histogram file are in `HashMap` order in GATK, so
+/// that table is compared as a set of columns.
+fn f1r2_members(path: &str) -> Vec<(String, Vec<String>)> {
+    let mut v: Vec<(String, Vec<String>)> = m2_filter::tar::read_tar_gz(Path::new(path)).unwrap().into_iter().map(|(name, bytes)| {
+        let text = String::from_utf8(bytes).unwrap();
+        let name = name.trim_start_matches("./").to_string();
+        if !name.ends_with(".alt_histogram") { return (name, vec![text]); }
+        let lines: Vec<&str> = text.lines().collect();
+        let h = lines.iter().position(|l| l.starts_with("## HISTOGRAM")).unwrap();
+        let rows: Vec<Vec<&str>> = lines[h + 1..].iter().filter(|l| !l.is_empty()).map(|l| l.split('\t').collect()).collect();
+        let mut cols: Vec<String> = (0..rows.first().map_or(0, |r| r.len())).map(|c| rows.iter().map(|r| r[c]).collect::<Vec<_>>().join("\t")).collect();
+        cols.sort();
+        let mut out: Vec<String> = lines[..=h].iter().map(|s| s.to_string()).collect();
+        out.extend(cols);
+        (name, out)
+    }).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn collect_f1r2_counts() {
+    let d = scratch("f1r2");
+    let out = p(&d, "f1r2.tar.gz");
+    run(&["CollectF1R2Counts", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("oa.bam"), "-O", &out]);
+    assert!(f1r2_members(&out) == f1r2_members(&fx("walkers/f1r2.tar.gz")), "f1r2.tar.gz differs");
+    let out = p(&d, "f1r2_tn.tar.gz");
+    run(&["CollectF1R2Counts", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-O", &out,
+        "--max-depth-per-sample", "12", "--f1r2-min-bq", "10", "--f1r2-max-depth", "50"]);
+    let (got, expected) = (f1r2_members(&out), f1r2_members(&fx("walkers/f1r2_tn.tar.gz")));
+    assert_eq!(got.len(), 6);
+    assert!(got == expected, "f1r2_tn.tar.gz differs");
+    // the archive feeds LearnReadOrientationModel; its 50 depth bins are fewer than the default --max-depth 200
+    let priors = p(&d, "priors.tar.gz");
+    run(&["LearnReadOrientationModel", "--quiet", "-I", &out, "-O", &priors]);
+    let members = |path: &str| {
+        let mut v: Vec<(String, Vec<u8>)> = m2_filter::tar::read_tar_gz(Path::new(path)).unwrap().into_iter().map(|(n, b)| (n.trim_start_matches("./").to_string(), b)).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(members(&priors).len(), 2);
+    assert!(members(&priors) == members(&fx("walkers/priors_tn.tar.gz")), "priors differ");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn get_normal_artifact_data() {
+    let d = scratch("nad");
+    let normal = "G15512.prenormal.sorted";
+    let out = p(&d, "nad.tsv");
+    run(&["GetNormalArtifactData", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "-O", &out]);
+    same_file(Path::new(&out), &fx("walkers/nad.tsv"));
+    let out = p(&d, "nad2.tsv");
+    run(&["GetNormalArtifactData", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "-L", "20:1-6000", "--error-prob", "0.02", "-O", &out]);
+    same_file(Path::new(&out), &fx("walkers/nad2.tsv"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn create_somatic_panel_of_normals() {
+    let d = scratch("pon");
+    let cases: [(&str, &str, Vec<&str>); 5] = [
+        ("test.pon.vcf", "test.merged.vcf", vec![]),
+        ("test.pon.min1.vcf", "test.merged.vcf", vec!["--min-sample-count", "1"]),
+        ("real.pon.vcf", "real.merged.vcf", vec![]),
+        ("real.pon.min3.vcf", "real.merged.vcf", vec!["--min-sample-count", "3"]),
+        ("real.pon.exac.vcf", "real.merged.vcf", vec!["--germline-resource", "GERMLINE", "--max-germline-probability", "0.1", "--min-sample-count", "1"]),
+    ];
+    let germline = fx("pon/exac.sub.vcf");
+    for (expected, input, extra) in cases {
+        let (out, input) = (p(&d, expected), fx(&format!("pon/{input}")));
+        let mut a = vec!["CreateSomaticPanelOfNormals", "--quiet", "-V", &input, "-O", &out];
+        a.extend(extra.iter().map(|&x| if x == "GERMLINE" { germline.as_str() } else { x }));
+        run(&a);
+        same_file(Path::new(&out), &fx(&format!("pon/{expected}")));
+    }
+    // block-gzipped output with its index
+    let (out, input) = (p(&d, "pon.vcf.gz"), fx("pon/real.merged.vcf"));
+    run(&["CreateSomaticPanelOfNormals", "--quiet", "-V", &input, "-O", &out]);
+    assert_eq!(vcf_text(&out), vcf_text(&fx("pon/real.pon.vcf")));
+    assert!(Path::new(&format!("{out}.tbi")).exists());
+    let e = run_err(&["CreateSomaticPanelOfNormals", "-V", "gendb://workspace", "-O", &p(&d, "x.vcf")]);
+    assert!(e.contains("GenomicsDB"), "{e}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn tabix_index_equals_gatk() {
+    // GATK's own block-gzipped VCFs, indexed here: the same index as GATK wrote (hcc.vcf.gz has 249 records on two contigs)
+    for name in ["plumbing/tn.vcf.gz", "plumbing/tn.filtered.vcf.gz", "plumbing/hcc.vcf.gz"] {
+        let got = m2_tools::vcf_index::tabix_index_bytes(Path::new(&fx(name))).unwrap();
+        let expected = m2_tools::vcf_index::read_bgzf(Path::new(&fx(&format!("{name}.tbi")))).unwrap();
+        assert!(got == expected, "{name}.tbi differs");
+    }
+}
+
+#[test]
+fn output_plumbing() {
+    let d = scratch("plumbing");
+    let normal = "G15512.prenormal.sorted";
+    let common = |out: &str| -> Vec<String> { ["-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "--quiet", "--threads", "2", "-O", out].iter().map(|s| s.to_string()).collect() };
+    let run_m2 = |out: &str, extra: &[&str]| {
+        let mut a = common(out);
+        a.extend(extra.iter().map(|s| s.to_string()));
+        run(&a.iter().map(String::as_str).collect::<Vec<_>>());
+    };
+    // sites only: the whole file (header with assembly-less contig lines of this fixture, eight columns)
+    let out = p(&d, "sites_only.vcf");
+    run_m2(&out, &["--sites-only-vcf-output", "--create-output-variant-md5"]);
+    assert_eq!(vcf_text(&out), vcf_text(&fx("plumbing/sites_only.vcf")));
+    assert_eq!(std::fs::read_to_string(format!("{out}.md5")).unwrap(), m2_tools::vcf_index::md5_hex(&std::fs::read(&out).unwrap()));
+
+    // block-gzipped output: content equal to GATK's, readable index, md5 files
+    let (out, bamout) = (p(&d, "tn.vcf.gz"), p(&d, "bamout.bam"));
+    run_m2(&out, &["-OVM", "--bam-output", &bamout, "--create-output-bam-md5"]);
+    assert_eq!(vcf_text(&out), vcf_text(&fx("plumbing/tn.vcf.gz")));
+    let tbi = m2_tools::vcf_index::read_bgzf(Path::new(&format!("{out}.tbi"))).unwrap();
+    assert_eq!(&tbi[..4], b"TBI\x01");
+    assert_eq!(tbi, m2_tools::vcf_index::tabix_index_bytes(Path::new(&out)).unwrap());
+    assert_eq!(std::fs::read_to_string(format!("{out}.md5")).unwrap(), m2_tools::vcf_index::md5_hex(&std::fs::read(&out).unwrap()));
+    assert_eq!(std::fs::read_to_string(format!("{bamout}.md5")).unwrap(), m2_tools::vcf_index::md5_hex(&std::fs::read(&bamout).unwrap()));
+
+    // FilterMutectCalls reads and writes block-gzipped VCFs; --create-output-variant-index false
+    let filtered = p(&d, "tn.filtered.vcf.gz");
+    run(&["FilterMutectCalls", "--quiet", "-R", &bam("mini.fasta"), "-V", &out, "-O", &filtered, "--create-output-variant-index", "false"]);
+    assert_eq!(vcf_text(&filtered), vcf_text(&fx("plumbing/tn.filtered.vcf.gz")));
+    assert!(!Path::new(&format!("{filtered}.tbi")).exists());
+    let _ = std::fs::remove_dir_all(d);
+}

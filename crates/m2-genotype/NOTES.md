@@ -212,3 +212,36 @@ handled as light index handles during the per-site marginalizations (no read clo
 * `GenotypingParams::original_alignment_annotation`: INFO `OCM` (`annotations::original_alignment`), the number
   of informative reads of all samples supporting the alt allele with the highest TLOD whose `OA` tag names
   another contig.
+
+## Annotation plugin (`src/ann_config.rs`, `ann_ext.rs`, `ann_stats.rs`, `ann_header.rs`)
+
+`-A`, `-G`, `-AX`, `--disable-tool-default-annotations`, `--enable-all-annotations` with all 55 annotation classes
+and 12 groups of GATK 4.6.1.0.
+
+* `AnnotationConfig::resolve` is `GATKAnnotationPluginDescriptor` (errors and warnings included). The default set,
+  and the default set plus OriginalAlignment, stay on the old path (`GenotypingParams::annotations == None`); the
+  default header is the old static table. Any other set uses `ann_ext::annotate_context_ext`, and the header is
+  `ann_header::BASE_HEADER_LINES` plus the lines of the enabled annotations (`ann_header.rs` was generated from
+  GATK runs of each annotation alone).
+* Ground truth was GATK's output, including what an annotation silently does not do under Mutect2. Header only, no
+  record output: AS_InbreedingCoeff, AS_QualByDepth, QualByDepth, InbreedingCoeff, ExcessHet, PossibleDeNovo,
+  TransmittedSingleton, RawGtCount, AlleleFraction, CycleSkipStatus (needs `--flow-order-for-annotations`).
+  GenotypeSummaries only emits `NCC=0`.
+* Engine order: genotype annotations first, INFO annotations see the annotated genotypes. Consequences ported:
+  FisherStrand / StrandOddsRatio sum the per-sample `SB` tables (`MIN_COUNT` 2 / 0); AS_FisherStrand and
+  AS_StrandOddsRatio emit only when StrandBiasBySample is off; without DepthPerAlleleBySample the `AD` is the
+  rounded effective count that `SomaticGenotypingEngine.addGenotypes` sets.
+* Allele order of the likelihoods is the iteration order of a Java `HashMap<Allele, ..>`
+  (`ann_stats::java_hashmap_order`); it shows in `BQHIST` and `DD` / `DF`.
+* Rank sum tests (`MannWhitneyU`, exact permutation for small samples), Fisher's exact test (commons-math
+  hypergeometric), SOR, RMS mapping quality and the number formats (`%.3f`, `%.2f`, `DecimalFormat #.##`) are in
+  `ann_stats.rs` / `ann_ext.rs`; `cmath.rs` / `fastmath.rs` are copies of the m2-filter ports (no crate dependency).
+* AllelePseudoDepth with the default `--dirichlet-keep-prior-in-count false` is history dependent in GATK: the
+  cached prior array of an allele count is zeroed the first time a sample without reads is annotated with it.
+  Both outcomes are computed and the right one is picked when records are written in order (`resolve_apd`), so
+  the output is identical at any thread count. `--dirichlet-*` and `--pseudo-count-weight-decay-rate` themselves
+  remain unsupported (defaults only).
+* Flow annotations (GcContent, HmerIndelLength, HmerIndelNuc, HmerMotifs, IndelClassify, IndelLength, VariantType)
+  use `FlowAnnotatorBase`'s default flow order `TGCA`.
+* Pedigree annotations: `--pedigree` / `--founder-id` are validated (GATK's error without a pedigree annotation);
+  the pedigree is not read, because none of the pedigree annotations emits anything on Mutect2 output.
