@@ -231,6 +231,38 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
         a("smith-waterman-haplotype-to-reference-gap-open-penalty", &[], Val, "INT", "[-260]"),
         a("smith-waterman-haplotype-to-reference-gap-extend-penalty", &[], Val, "INT", "[-11]"),
     ]),
+    // ---- [graph] begin: experimental / advanced / hidden assembly, pileup-detection and likelihood arguments ----
+    ("Assembly and likelihood engine: advanced and hidden GATK arguments", &[
+        a("linked-de-bruijn-graph", &[], Flag, "", "assemble with the experimental junction tree (linked de Bruijn) graph"),
+        a("disable-artificial-haplotype-recovery", &[], Flag, "", "linked graph only: do not recover haplotypes from edges not covered by junction trees"),
+        a("enable-legacy-graph-cycle-detection", &[], Flag, "", "prune the graph after (not before) checking it for cycles"),
+        a("num-matching-bases-in-dangling-end-to-recover", &[], Val, "INT", "[-1]"),
+        a("pileup-detection", &[], Flag, "", "add alleles seen in the pileups but missed by assembly as artificial haplotypes"),
+        a("pileup-detection-enable-indel-pileup-calling", &[], Flag, "", ""),
+        a("pileup-detection-snp-alt-threshold", &[], Val, "FLOAT", "[0.1]"),
+        a("pileup-detection-indel-alt-threshold", &[], Val, "FLOAT", "[0.1]"),
+        a("pileup-detection-absolute-alt-depth", &[], Val, "FLOAT", "[0]"),
+        a("pileup-detection-snp-adjacent-to-assembled-indel-range", &[], Val, "INT", "[5]"),
+        a("pileup-detection-snp-basequality-filter", &[], Val, "INT", "[12]"),
+        a("pileup-detection-bad-read-tolerance", &[], Val, "FLOAT", "[0.0]"),
+        a("pileup-detection-proper-pair-read-badness", &[], Flag, "", "[true]"),
+        a("pileup-detection-edit-distance-read-badness-threshold", &[], Val, "FLOAT", "[0.08]"),
+        a("pileup-detection-chimeric-read-badness", &[], Flag, "", "[true]"),
+        a("pileup-detection-template-mean-badness-threshold", &[], Val, "FLOAT", "[0.0]"),
+        a("pileup-detection-template-std-badness-threshold", &[], Val, "FLOAT", "[0.0]"),
+        a("pileup-detection-active-region-phred-threshold", &[], Val, "FLOAT", "only 0 (the default) is supported"),
+        a("num-artificial-haplotypes-to-add-per-allele", &[], Val, "INT", "[5]"),
+        a("artifical-haplotype-filtering-kmer-size", &[], Val, "INT", "[10]"),
+        a("padding-around-indels", &[], Val, "INT", "[75]"),
+        a("padding-around-snps", &[], Val, "INT", "[20]"),
+        a("padding-around-strs", &[], Val, "INT", "[75]"),
+        a("soft-clip-low-quality-ends", &[], Flag, "", "soft clip (instead of hard clip) the low quality ends of reads"),
+        a("override-fragment-softclip-check", &[], Flag, "", "use soft clipped bases of reads without a well defined fragment size"),
+        a("native-pair-hmm-use-double-precision", &[], Flag, "", "compute every PairHMM likelihood in double precision"),
+        a("enable-dynamic-read-disqualification-for-genotyping", &[], Flag, "", ""),
+        a("dynamic-read-disqualification-threshold", &[], Val, "FLOAT", "[1.0]"),
+    ]),
+    // ---- [graph] end ----
     ("Read likelihoods", &[
         a("pair-hmm-implementation", &["-pairHMM"], Val, "X", "FASTEST_AVAILABLE (default; bit-identical to GATK's native kernel) | LOGLESS_CACHING"),
         a("pair-hmm-gap-continuation-penalty", &[], Val, "INT", "[10]"),
@@ -265,6 +297,14 @@ const NO_EFFECT: &[(&str, bool)] = &[
     // M2ArgumentCollection.tumorSample is read nowhere; --lenient only relaxes htsjdk's VCF header checks on output;
     // the GATK config file holds JVM / engine system properties
     ("tumor-sample", true), ("lenient", false), ("gatk-config-file", true),
+    // [graph] PDHMM arguments: read only by HaplotypeCallerEngine / PartiallyDeterminedHaplotypeComputationEngine, never by
+    // Mutect2Engine; --print-pileupcalling-status only prints debugging text; the two assembly-filtering arguments feed
+    // AssemblyResultSet.removeHaplotypesWithBadAlleles, which finds no event maps on the freshly trimmed haplotypes;
+    // SomaticReferenceConfidenceModel never reads refModelDeletionQuality (see m2-assembly/NOTES.md)
+    ("use-pdhmm", false), ("use-pdhmm-overlap-optimization", false), ("pdhmm-results-file", true), ("make-determined-haps-from-pd-code", false),
+    ("fallback-gga-if-pdhmm-fails", false), ("print-pileupcalling-status", false),
+    ("pileup-detection-filter-assembly-alt-bad-read-tolerance", true), ("pileup-detection-edit-distance-read-badness-for-assembly-filtering-threshold", true),
+    ("reference-model-deletion-quality", true),
 ];
 const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater"), ("-jdk-inflater", "use-jdk-inflater"), ("-VS", "read-validation-stringency"),
     ("-DBIC", "disable-bam-index-caching"), ("-CIPB", "cloud-index-prefetch-buffer"), ("-CPB", "cloud-prefetch-buffer"), ("-gcs-retries", "gcs-max-retries"),
@@ -275,37 +315,37 @@ const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater
 /// select engine features (assembly, likelihood, flow-based and Mutect3 code), none is a command-line engine argument.
 const GATK_UNSUPPORTED: &[&str] = &[
 "dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
-    "enable-dynamic-read-disqualification-for-genotyping", 
+    
     "flow-order-for-annotations", "graph-output", "-graph", 
     "mutect3-alt-downsample", "mutect3-dataset",
     "mutect3-non-artifact-ratio", "mutect3-ref-downsample", "mutect3-training-mode", "mutect3-training-truth",
-    "native-pair-hmm-use-double-precision",
-    "use-pdhmm", "debug-assembly", "-debug",
+    
+    "debug-assembly", "-debug",
     "flow-assembly-collapse-partial-mode", "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
     "flow-filter-alleles-qual-threshold", "flow-filter-alleles-sor-threshold", "flow-filter-lone-alleles", "flow-lump-probs",
     "flow-matrix-mods", "flow-mode", "flow-probability-scaling-factor", "flow-quantization-bins",
     "flow-remove-non-single-base-pair-indels", "flow-remove-one-zero-probs", "flow-report-insertion-or-deletion",
     "flow-retain-max-n-probs-base-format", "flow-symmetric-indel-probs", "flow-use-t0-tag", 
-    "keep-boundary-flows", "likelihood-calculation-engine", "linked-de-bruijn-graph", "mutect3-dataset-mode", "pair-hmm-results-file",
-    "pileup-detection", "reference-model-deletion-quality", "soft-clip-low-quality-ends", "use-pdhmm-overlap-optimization",
+    "keep-boundary-flows", "likelihood-calculation-engine", "mutect3-dataset-mode", "pair-hmm-results-file",
+    
     "dirichlet-keep-prior-in-count", "dirichlet-prior-pseudo-count", "pseudo-count-weight-decay-rate",
     // [cli] advanced / hidden assembly, trimming, pileup-detection, PDHMM and flow arguments (`--showHidden true`): engine
     // features of the assembly and likelihood crates, not of the command line
-    "capture-assembly-failure-bam", "debug-assembly-variants-out", "debug-graph-transformations", "disable-artificial-haplotype-recovery",
-    "enable-legacy-assembly-region-trimming", "enable-legacy-graph-cycle-detection", "error-correct-reads", "error-correction-log-odds",
-    "fallback-gga-if-pdhmm-fails", "flow-hmm-engine-flat-deletion-penatly", "flow-hmm-engine-flat-insertion-penatly",
+    "capture-assembly-failure-bam", "debug-assembly-variants-out", "debug-graph-transformations", 
+    "enable-legacy-assembly-region-trimming", "error-correct-reads", "error-correction-log-odds",
+    "flow-hmm-engine-flat-deletion-penatly", "flow-hmm-engine-flat-insertion-penatly",
     "flow-hmm-engine-min-indel-adjust", "haplotype-debug-histogram-output", "kmer-length-for-read-error-correction",
-    "make-determined-haps-from-pd-code", "max-extension-into-assembly-region-padding-legacy", "min-observations-for-kmer-to-be-solid",
-    "num-matching-bases-in-dangling-end-to-recover", "padding-around-indels", "padding-around-snps", "padding-around-strs", "pdhmm-results-file",
-    "pileup-detection-absolute-alt-depth", "pileup-detection-bad-read-tolerance", "pileup-detection-chimeric-read-badness",
-    "pileup-detection-edit-distance-read-badness-for-assembly-filtering-threshold", "pileup-detection-edit-distance-read-badness-threshold",
-    "pileup-detection-enable-indel-pileup-calling", "pileup-detection-indel-alt-threshold", "pileup-detection-proper-pair-read-badness",
-    "pileup-detection-snp-adjacent-to-assembled-indel-range", "pileup-detection-snp-alt-threshold", "pileup-detection-snp-basequality-filter",
-    "pileup-detection-template-mean-badness-threshold", "pileup-detection-template-std-badness-threshold", "print-pileupcalling-status",
-    "alm-interval", "alm-path", "artifical-haplotype-filtering-kmer-size", "dynamic-read-disqualification-threshold", "exact-matching",
+    "max-extension-into-assembly-region-padding-legacy", "min-observations-for-kmer-to-be-solid",
+    
+    
+    
+    
+    
+    
+    "alm-interval", "alm-path", "exact-matching",
     "flow-assembly-collapse-hmer-size", "flow-filter-alleles-debug-graphs", "flow-likelihood-optimized-comp", "flow-likelihood-parallel-threads",
-    "flow-order-cycle-length", "num-artificial-haplotypes-to-add-per-allele", "override-fragment-softclip-check",
-    "pileup-detection-active-region-phred-threshold", "pileup-detection-filter-assembly-alt-bad-read-tolerance", "trim-to-haplotype",
+    "flow-order-cycle-length", 
+    "trim-to-haplotype",
 ];
 
 pub fn usage() -> String {
@@ -378,6 +418,8 @@ impl Args {
     fn apply(&mut self, long: &'static str, v: &str) -> Res<()> {
         fn num<T: std::str::FromStr>(long: &str, v: &str) -> Res<T> { v.parse::<T>().map_err(|_| format!("bad value '{v}' for --{long}").into()) }
         let flag = || -> Res<bool> { parse_bool(v).ok_or_else(|| format!("bad boolean '{v}' for --{long}").into()) };
+        // [graph] a double in [0, 1] (Barclay minValue = 0, maxValue = 1)
+        fn unit(long: &str, v: &str) -> Res<f64> { let x: f64 = num(long, v)?; if (0.0..=1.0).contains(&x) { Ok(x) } else { Err(format!("--{long} must be between 0 and 1").into()) } }
         let first = self.set.insert(long);
         match long {
             "reference" => self.reference = v.to_string(),
@@ -533,6 +575,40 @@ impl Args {
             "smith-waterman-read-to-haplotype-mismatch-penalty" => self.likelihood.read_to_haplotype_sw_parameters.mismatch_penalty = num(long, v)?,
             "smith-waterman-read-to-haplotype-gap-open-penalty" => self.likelihood.read_to_haplotype_sw_parameters.gap_open_penalty = num(long, v)?,
             "smith-waterman-read-to-haplotype-gap-extend-penalty" => self.likelihood.read_to_haplotype_sw_parameters.gap_extend_penalty = num(long, v)?,
+            // ---- [graph] begin ----
+            "linked-de-bruijn-graph" => self.assembly.linked_de_bruijn_graph = flag()?,
+            "disable-artificial-haplotype-recovery" => self.assembly.disable_artificial_haplotype_recovery = flag()?,
+            "enable-legacy-graph-cycle-detection" => self.assembly.enable_legacy_graph_cycle_detection = flag()?,
+            "num-matching-bases-in-dangling-end-to-recover" => self.assembly.min_matching_bases_to_dangling_end_recovery = num(long, v)?,
+            "pileup-detection" => self.assembly.pileup.use_pileup_detection = flag()?,
+            "pileup-detection-enable-indel-pileup-calling" => self.assembly.pileup.detect_indels = flag()?,
+            "pileup-detection-snp-alt-threshold" => self.assembly.pileup.snp_threshold = unit(long, v)?,
+            "pileup-detection-indel-alt-threshold" => self.assembly.pileup.indel_threshold = unit(long, v)?,
+            "pileup-detection-absolute-alt-depth" => self.assembly.pileup.pileup_absolute_depth = unit(long, v)?,
+            "pileup-detection-snp-adjacent-to-assembled-indel-range" => { let n: i32 = num(long, v)?; if n < 0 { return Err(format!("--{long} must be >= 0").into()); } self.assembly.pileup.snp_adjacent_to_assembly_indel = n; }
+            "pileup-detection-snp-basequality-filter" => self.assembly.pileup.quality_for_snps_in_pileup_detection = num(long, v)?,
+            "pileup-detection-bad-read-tolerance" => self.assembly.pileup.bad_read_threshold = unit(long, v)?,
+            "pileup-detection-proper-pair-read-badness" => self.assembly.pileup.bad_read_proper_pair = flag()?,
+            "pileup-detection-edit-distance-read-badness-threshold" => self.assembly.pileup.bad_read_edit_distance = unit(long, v)?,
+            "pileup-detection-chimeric-read-badness" => self.assembly.pileup.bad_read_secondary_or_supplementary = flag()?,
+            "pileup-detection-template-mean-badness-threshold" => { let x: f64 = num(long, v)?; if x < 0.0 { return Err(format!("--{long} must be >= 0").into()); } self.assembly.pileup.template_length_mean = x; }
+            "pileup-detection-template-std-badness-threshold" => { let x: f64 = num(long, v)?; if x < 0.0 { return Err(format!("--{long} must be >= 0").into()); } self.assembly.pileup.template_length_std = x; }
+            "pileup-detection-active-region-phred-threshold" => {
+                // needs the activity score of every locus, which the region workers do not have; GATK documents the
+                // argument as incompatible with Mutect2
+                if num::<f64>(long, v)? != 0.0 { return Err("--pileup-detection-active-region-phred-threshold other than 0 is not supported by mutect2-rs".into()); }
+            }
+            "num-artificial-haplotypes-to-add-per-allele" => { let n: usize = num(long, v)?; if n == 0 { return Err(format!("--{long} must be > 0").into()); } self.assembly.pileup.num_haplotypes_to_iterate = n; }
+            "artifical-haplotype-filtering-kmer-size" => { let n: usize = num(long, v)?; if n == 0 { return Err(format!("--{long} must be > 0").into()); } self.assembly.pileup.filtering_kmer_size = n; }
+            "padding-around-indels" => self.assembly.indel_padding_for_genotyping = num(long, v)?,
+            "padding-around-snps" => self.assembly.snp_padding_for_genotyping = num(long, v)?,
+            "padding-around-strs" => self.assembly.str_padding_for_genotyping = num(long, v)?,
+            "soft-clip-low-quality-ends" => self.assembly.soft_clip_low_quality_ends = flag()?,
+            "override-fragment-softclip-check" => self.assembly.override_soft_clip_fragment_check = flag()?,
+            "native-pair-hmm-use-double-precision" => self.likelihood.native_double_precision = flag()?,
+            "enable-dynamic-read-disqualification-for-genotyping" => self.likelihood.dynamic_read_disqualification = flag()?,
+            "dynamic-read-disqualification-threshold" => self.likelihood.read_disqualification_threshold_constant = num(long, v)?,
+            // ---- [graph] end ----
             "threads" => self.threads = num::<usize>(long, v)?.max(1),
             "timing-json" => self.timing_json = Some(v.to_string()),
             "quiet" => self.quiet = flag()?,
@@ -645,6 +721,8 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
         if !p.ends_with(".tar.gz") { return Err(format!("--f1r2-tar-gz file must end in .tar.gz: {p}").into()); }
         args.active.f1r2 = Some(args.f1r2.clone());
     }
+    // [graph] ReadThreadingAssembler sorts the kmer sizes
+    args.assembly.kmer_sizes.sort();
     if args.assembly.kmer_sizes.is_empty() { return Err("--kmer-size needs at least one value".into()); }
     if args.assembly.kmer_sizes.iter().any(|&k| k == 0) { return Err("--kmer-size must be positive".into()); }
     if args.interval_padding < 0 || args.interval_exclusion_padding < 0 { return Err("interval padding must be >= 0".into()); }
@@ -706,12 +784,12 @@ mod tests {
 
     #[test]
     fn unsupported_and_unknown_arguments_are_errors() {
-        for bad in ["--emit-ref-confidence FOO", "--f1r2-tar-gz x.tgz", "-RF NoSuchReadFilter", "-RF ReadNameReadFilter", "--read-name x", "-XRF MappedReadFilter", "--pileup-detection", "--minimum-allele-fraction 1", "--linked-de-bruijn-graph", "--no-such-flag",
+        for bad in ["--emit-ref-confidence FOO", "--f1r2-tar-gz x.tgz", "-RF NoSuchReadFilter", "-RF ReadNameReadFilter", "--read-name x", "-XRF MappedReadFilter", "--flow-mode STANDARD", "--minimum-allele-fraction 1", "--mutect3-dataset x", "--no-such-flag",
                     "-A Coverage2", "-G NoSuchGroup", "-A CountNs -A CountNs", "-AX NoSuch", "-A CountNs -AX CountNs", "--founder-id x", "--assembly-complexity-reference-mode", "-DF PairedReadFilter -RF PairedReadFilter", "--pcr-indel-model FOO", "--min-base-quality-score 0"] {
             let e = p(&format!("{BASE} {bad}"));
             assert!(e.is_err(), "{bad} must be rejected");
         }
-        assert!(p(&format!("{BASE} --pileup-detection")).err().unwrap().to_string().contains("not supported"));
+        assert!(p(&format!("{BASE} --flow-mode STANDARD")).err().unwrap().to_string().contains("not supported"));
         assert!(p(&format!("{BASE} --no-such-flag")).err().unwrap().to_string().contains("unknown argument"));
         let a = p("-R r.fa.gz -I t.cram -O o.g.vcf -ERC GVCF -LODB -1 -LODB 0.5 -bamout b.bam -OBI false --bam-writer-type NO_HAPLOTYPES --f1r2-tar-gz f.tar.gz --f1r2-min-bq 10").unwrap();
         assert!(a.ext.enabled() && a.ext.erc == m2_refconf::ReferenceConfidenceMode::Gvcf && a.ext.lod_bands == vec![-1.0, 0.5] && !a.ext.create_bam_index);

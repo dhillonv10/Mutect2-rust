@@ -9,7 +9,9 @@ pub mod given;
 pub mod graph;
 pub mod javamath;
 pub mod kbest;
+pub mod linked;
 pub mod params;
+pub mod pileup;
 pub mod prep;
 pub mod pruner;
 pub mod rt_graph;
@@ -139,6 +141,10 @@ pub fn assemble_and_trim_given(region: RegionInput, reference: &[u8], contig_len
     //     OptionalInt.of(MTAC.pcrSnvQual / 2), OptionalInt.of(MTAC.pcrIndelQual / 2))
     prep::clean_overlapping_read_pairs(&mut reads, params.pcr_snv_qual, params.pcr_indel_qual);
     observer.input_reads(&reads);
+    // PileupBasedAlleles.goodAndBadPileupEvents(originalAssemblyRegion.getAlignmentData(), ...): the pileups hold the
+    // reads as they are at this point (Java evaluates them after assembly, but nothing changes the reads in between;
+    // removeUnmarkedDuplicates only drops reads from the region, not from its pileups)
+    let good_pileup_events = if params.pileup.use_pileup_detection { pileup::good_pileup_events(&reads, loc, reference, &params.pileup, params.min_base_quality_score) } else { Vec::new() };
     // (Java has no such test: a region without reads assembles to the reference alone and ends as "no variation"
     // unless there are given alleles to force-call)
     if reads.is_empty() { return Err(NoCall::Empty); }
@@ -146,7 +152,8 @@ pub fn assemble_and_trim_given(region: RegionInput, reference: &[u8], contig_len
     observer.deduplicated_reads(&reads);
 
     // ---- AssemblyBasedCallerUtils.assembleReads ----
-    let finalized = prep::finalize_region_with(&reads, padded_loc, params.min_base_quality_score.saturating_sub(1), params.dont_use_soft_clipped_bases);
+    let (finalized, hard_clipped_pileup_reads) = prep::finalize_region_full(&reads, padded_loc, params.min_base_quality_score.saturating_sub(1), params.dont_use_soft_clipped_bases,
+        params.soft_clip_low_quality_ends, params.override_soft_clip_fragment_check, !good_pileup_events.is_empty());
     drop(reads);
     let padded_reference_loc = get_padded_reference_loc(padded_loc, params::REFERENCE_PADDING_FOR_ASSEMBLY, contig_len);
     let full_reference_with_padding = reference[(padded_reference_loc.start - 1) as usize..padded_reference_loc.end as usize].to_vec();
@@ -161,7 +168,8 @@ pub fn assemble_and_trim_given(region: RegionInput, reference: &[u8], contig_len
     events.dedup_by(|b, a| haplotype_event_comparator(a, b) == std::cmp::Ordering::Equal);
     observer.assembled(&finalized, padded_reference_loc, &untrimmed, &events);
     // givenAlleles.forEach(allVariationEvents::add)  (TreeSet: an event comparing equal to a present one is not added)
-    for given in given_alleles {
+    // goodPileupEvents.forEach(allVariationEvents::add) comes first
+    for given in good_pileup_events.iter().chain(given_alleles) {
         if let Err(at) = events.binary_search_by(|e| haplotype_event_comparator(e, given)) { events.insert(at, given.clone()); }
     }
 
@@ -175,7 +183,9 @@ pub fn assemble_and_trim_given(region: RegionInput, reference: &[u8], contig_len
     given::add_given_alleles(&mut haplotypes, given_alleles, &full_reference_with_padding, padded_reference_loc, params, ws);
     // isVariationPresent(): variationPresent (= any non-reference haplotype in the untrimmed set) && haplotypes.size() > 1;
     // addGivenAlleles (non-empty list only) recomputes variationPresent from the trimmed + injected haplotypes
-    let variation_present = if given_alleles.is_empty() { untrimmed.iter().any(|h| !h.is_ref) } else { haplotypes.iter().any(|h| !h.is_ref) } && haplotypes.len() > 1;
+    // assemblyResult.injectPileupEvents(originalAssemblyRegion, MTAC, aligner, goodPileupEvents)
+    let injected = pileup::inject_pileup_events(&mut haplotypes, &good_pileup_events, &hard_clipped_pileup_reads, &full_reference_with_padding, padded_reference_loc, params, ws);
+    let variation_present = if given_alleles.is_empty() && !injected { untrimmed.iter().any(|h| !h.is_ref) } else { haplotypes.iter().any(|h| !h.is_ref) } && haplotypes.len() > 1;
     if !variation_present { return Err(NoCall::NoVariationInHaplotypes); }
     trimmer::remove_read_stubs(&mut genotyping_reads);
 

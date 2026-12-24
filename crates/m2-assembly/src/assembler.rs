@@ -40,7 +40,7 @@ impl AssemblyWorkspace {
 /// flattened in its `LinkedHashMap` order, i.e. grouped by sample in order of the first *usable* read segment of
 /// each sample (the grouping depends on the kmer size because a sample only gets a key once one of its reads
 /// yields a segment of at least kmerSize usable bases).
-fn pending_sequences<'a>(reads: &'a [Read], kmer_size: usize, min_qual: u8) -> Vec<SequenceForKmers<'a>> {
+pub(crate) fn pending_sequences<'a>(reads: &'a [Read], kmer_size: usize, min_qual: u8) -> Vec<SequenceForKmers<'a>> {
     let mut all: Vec<(u16, SequenceForKmers<'a>)> = Vec::with_capacity(reads.len());
     let mut tmp = Vec::new();
     let mut sample_order: Vec<u16> = Vec::new();
@@ -63,7 +63,7 @@ fn pending_sequences_by_sample<'a>(all: Vec<(u16, SequenceForKmers<'a>)>, sample
 }
 
 /// [`pending_sequences`] plus the per-sample list sizes (for the per-sample pruning multiplicities).
-fn pending_sequences_with_groups<'a>(reads: &'a [Read], kmer_size: usize, min_qual: u8) -> (Vec<SequenceForKmers<'a>>, Vec<usize>) {
+pub(crate) fn pending_sequences_with_groups<'a>(reads: &'a [Read], kmer_size: usize, min_qual: u8) -> (Vec<SequenceForKmers<'a>>, Vec<usize>) {
     let mut all: Vec<(u16, SequenceForKmers<'a>)> = Vec::with_capacity(reads.len());
     let mut tmp = Vec::new();
     let mut sample_order: Vec<u16> = Vec::new();
@@ -74,6 +74,30 @@ fn pending_sequences_with_groups<'a>(reads: &'a [Read], kmer_size: usize, min_qu
         for s in tmp.drain(..) { all.push((r.sample, s)); }
     }
     pending_sequences_by_sample(all, sample_order)
+}
+
+/// `chainPruner.pruneLowWeightChains(rtgraph)`
+pub(crate) fn prune_low_weight_chains(rtgraph: &mut ReadThreadingGraph, params: &AssemblyParams) {
+    let prune_factor = params.prune_factor();
+    let to_prune = if params.disable_adaptive_pruning {
+        // LowWeightChainPruner(pruneFactor).chainsToRemove: chains whose edges all have a pruning multiplicity
+        // below pruneFactor and are not reference edges
+        let mut edges = Vec::new();
+        for chain in crate::pruner::find_all_chains(&rtgraph.g) {
+            if chain.edges.iter().all(|&e| rtgraph.pruning_multiplicity(e) < prune_factor && !rtgraph.g.is_ref(e)) { edges.extend(chain.edges); }
+        }
+        edges
+    } else {
+        let pruner = AdaptiveChainPruner {
+            initial_error_probability: params.initial_error_rate_for_pruning,
+            log_odds_threshold: params.pruning_log_odds_threshold,
+            seeding_log_odds_threshold: params.pruning_seeding_log_odds_threshold,
+            max_unpruned_variants: params.max_unpruned_variants,
+        };
+        pruner.edges_to_prune(&rtgraph.g)
+    };
+    rtgraph.g.remove_all_edges(&to_prune);
+    rtgraph.remove_singleton_orphan_vertices();
 }
 
 /// `ReadThreadingAssembler.createGraph(reads, refHaplotype, kmerSize, allowLowComplexityGraphs, allowNonUniqueKmersInRef, ...)`;
@@ -107,26 +131,8 @@ pub fn create_graph(reads: &[Read], ref_bases: &[u8], kmer_size: usize, allow_lo
     }
     drop(pending);
 
-    // pruneBeforeCycleCounting: chainPruner.pruneLowWeightChains(rtgraph)
-    let to_prune = if params.disable_adaptive_pruning {
-        // LowWeightChainPruner(pruneFactor).chainsToRemove: chains whose edges all have a pruning multiplicity
-        // below pruneFactor and are not reference edges
-        let mut edges = Vec::new();
-        for chain in crate::pruner::find_all_chains(&rtgraph.g) {
-            if chain.edges.iter().all(|&e| rtgraph.pruning_multiplicity(e) < prune_factor && !rtgraph.g.is_ref(e)) { edges.extend(chain.edges); }
-        }
-        edges
-    } else {
-        let pruner = AdaptiveChainPruner {
-            initial_error_probability: params.initial_error_rate_for_pruning,
-            log_odds_threshold: params.pruning_log_odds_threshold,
-            seeding_log_odds_threshold: params.pruning_seeding_log_odds_threshold,
-            max_unpruned_variants: params.max_unpruned_variants,
-        };
-        pruner.edges_to_prune(&rtgraph.g)
-    };
-    rtgraph.g.remove_all_edges(&to_prune);
-    rtgraph.remove_singleton_orphan_vertices();
+    // pruneBeforeCycleCounting (= !--enable-legacy-graph-cycle-detection): chainPruner.pruneLowWeightChains(rtgraph)
+    if !params.enable_legacy_graph_cycle_detection { prune_low_weight_chains(&mut rtgraph, params); }
 
     // sanity check: make sure there are no cycles in the graph
     if rtgraph.g.has_cycles() { return None; }
@@ -134,6 +140,7 @@ pub fn create_graph(reads: &[Read], ref_bases: &[u8], kmer_size: usize, allow_lo
     if !allow_low_complexity_graphs && rtgraph.is_low_quality_graph() { return None; }
 
     // ---- getAssemblyResult ----
+    if params.enable_legacy_graph_cycle_detection { prune_low_weight_chains(&mut rtgraph, params); }
     // look at all chains in the graph that terminate in a non-ref node (dangling sources and sinks) and see if
     // we can recover them by merging some N bases from the chain back into the reference
     // (recoverDanglingBranches is always true for Mutect2; pruneFactor is 0 when adaptive pruning is on)
@@ -224,6 +231,7 @@ pub fn run_local_assembly(reads: &[Read], ref_haplotype: &Haplotype, active_regi
         &clipped
     } else { reads };
 
+    if params.linked_de_bruijn_graph { return crate::linked::run_local_assembly_linked(corrected_reads, ref_haplotype, active_region_extended_location, params, ws); }
     let ref_bases = &ref_haplotype.bases;
     let mut non_ref_seq_graphs: Vec<Graph> = Vec::new();
     for result in assemble(corrected_reads, ref_bases, params, ws) {
@@ -249,6 +257,17 @@ fn sanity_check_reference_graph(g: &Graph, ref_bases: &[u8]) {
 /// `ReadThreadingAssembler.findBestPaths(graphs, ..., refHaplotype, refLoc, activeRegionWindow, resultSet, ...)`:
 /// the final content of `returnHaplotypes`.
 pub fn find_best_paths(graphs: &[Graph], ref_haplotype: &Haplotype, active_region_window: Loc, params: &AssemblyParams, ws: &mut AssemblyWorkspace) -> Vec<Haplotype> {
+    let lists = graphs.iter().map(|graph| {
+        let source = graph.get_reference_source_vertex();
+        let sink = graph.get_reference_sink_vertex();
+        let (Some(source), Some(sink)) = (source, sink) else { panic!("Both source and sink cannot be null") };
+        (graph.kmer_size, find_best_haplotypes(graph, source, sink, params.max_num_haplotypes_in_population))
+    });
+    find_best_paths_of(lists, ref_haplotype, active_region_window, params, ws)
+}
+
+/// [`find_best_paths`] given the k-best haplotypes of every graph: `(kmer size, haplotypes)`.
+pub fn find_best_paths_of(lists: impl Iterator<Item = (usize, Vec<crate::kbest::KBestHaplotype>)>, ref_haplotype: &Haplotype, active_region_window: Loc, params: &AssemblyParams, ws: &mut AssemblyWorkspace) -> Vec<Haplotype> {
     // LinkedHashSet<Haplotype>: Haplotype.equals compares bases AND the reference flag
     let mut return_haplotypes: Vec<Haplotype> = Vec::new();
     let mut non_ref_bases: HashSet<Vec<u8>> = HashSet::new();
@@ -257,11 +276,8 @@ pub fn find_best_paths(graphs: &[Graph], ref_haplotype: &Haplotype, active_regio
     let ref_cigar_ref_len = cigar_ref_len(ref_haplotype.cigar.as_ref().expect("ref haplotype cigar"));
     let sw = &params.haplotype_to_reference_sw_parameters;
 
-    for graph in graphs {
-        let source = graph.get_reference_source_vertex();
-        let sink = graph.get_reference_sink_vertex();
-        let (Some(source), Some(sink)) = (source, sink) else { panic!("Both source and sink cannot be null") };
-        for k_best in find_best_haplotypes(graph, source, sink, params.max_num_haplotypes_in_population) {
+    for (graph_kmer_size, k_bests) in lists {
+        for k_best in k_bests {
             // KBestHaplotype.isReference() is always false, so h is never flagged as reference and
             // refHaplotype.setScore is never reached
             if non_ref_bases.contains(&k_best.bases) { continue; }
@@ -285,7 +301,7 @@ pub fn find_best_paths(graphs: &[Graph], ref_haplotype: &Haplotype, active_regio
             }
             let mut h = Haplotype::new(&k_best.bases, false);
             h.score = k_best.score;
-            h.kmer_size = graph.kmer_size as i32;
+            h.kmer_size = graph_kmer_size as i32;
             h.set_cigar(&cigar);
             h.alignment_start_hap_wrt_ref = active_region_start;
             h.genome_location = Some(active_region_window);

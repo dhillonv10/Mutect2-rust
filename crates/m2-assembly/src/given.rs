@@ -60,7 +60,7 @@ pub fn add_given_alleles(haplotypes: &mut Vec<Haplotype>, given_alleles: &[Event
 
 /// `AssemblyResultSet.makeHaplotypeWithInsertedEvent`: a new haplotype with the event inserted, or `None` if
 /// that is not possible.
-fn make_haplotype_with_inserted_event(base: &Haplotype, ref_haplotype: &Haplotype, event: &Event, params: &AssemblyParams, ws: &mut AssemblyWorkspace) -> Option<Haplotype> {
+pub(crate) fn make_haplotype_with_inserted_event(base: &Haplotype, ref_haplotype: &Haplotype, event: &Event, params: &AssemblyParams, ws: &mut AssemblyWorkspace) -> Option<Haplotype> {
     // can't insert because the base haplotype already has an event there (Locatable.overlaps)
     if let Some(em) = &base.event_map {
         if em.get_events().any(|e| e.start <= event.stop && event.start <= e.stop) { return None; }
