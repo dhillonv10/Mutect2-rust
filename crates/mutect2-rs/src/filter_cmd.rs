@@ -114,8 +114,8 @@ impl VariantIntervals {
 
     /// Keeps the records GATK traverses: those overlapping a traversal interval (`FeatureDataSource` queries).
     /// Returns the predicate of `--variant-output-filtering` (`IntervalFilteringVcfWriter`: applied to the written
-    /// records only, after both passes), if a mode other than ANYWHERE is set. The dictionary is the
-    /// reference's when `-R` is given, else the one of the VCF header (`getBestAvailableSequenceDictionary`).
+    /// records only, after both passes), if a mode other than ANYWHERE is set. The dictionary is the one of
+    /// the VCF header, else the reference's (`VariantWalkerBase.getBestAvailableSequenceDictionary`).
     fn apply(&self, input: &mut m2_filter::vcf::VcfFile, reference: Option<&str>) -> Res<Option<Box<dyn Fn(&str, i64, i64) -> bool>>> {
         if !self.given() {
             if self.output_mode.as_deref().is_some_and(|m| m != "ANYWHERE") {
@@ -124,14 +124,15 @@ impl VariantIntervals {
             return Ok(None);
         }
         let mut dict = m2_active::SeqDict { names: Vec::new(), lengths: Vec::new() };
-        if let Some(r) = reference {
+        // VariantWalkerBase.getBestAvailableSequenceDictionary: the driving VCF's own dictionary (its ##contig
+        // lines) wins; the reference is used only when the header has none.
+        for l in input.header.meta_lines.iter().filter(|l| l.starts_with("##contig=<")) {
+            let field = |k: &str| l.split(['<', ',', '>']).find_map(|f| f.strip_prefix(k));
+            if let (Some(n), Some(len)) = (field("ID="), field("length=").and_then(|x| x.parse::<i64>().ok())) { dict.names.push(n.to_string()); dict.lengths.push(len); }
+        }
+        if let (true, Some(r)) = (dict.names.is_empty(), reference) {
             let fai = std::fs::read_to_string(format!("{r}.fai")).map_err(|e| format!("{r}.fai: {e}"))?;
             for l in fai.lines() { let f: Vec<&str> = l.split('\t').collect(); if f.len() >= 2 { dict.names.push(f[0].to_string()); dict.lengths.push(f[1].parse()?); } }
-        } else {
-            for l in input.header.meta_lines.iter().filter(|l| l.starts_with("##contig=<")) {
-                let field = |k: &str| l.split(['<', ',', '>']).find_map(|f| f.strip_prefix(k));
-                if let (Some(n), Some(len)) = (field("ID="), field("length=").and_then(|x| x.parse::<i64>().ok())) { dict.names.push(n.to_string()); dict.lengths.push(len); }
-            }
         }
         if dict.names.is_empty() { return Err("A USER ERROR has occurred: We require a sequence dictionary from a reference, a source of reads, or a source of variants to process intervals.  Since reference and reads files generally contain sequence dictionaries, this error most commonly occurs for VariantWalkers that do not require a reference or reads.  You can fix the problem by passing a reference file with a sequence dictionary via the -R argument or you can run the tool UpdateVCFSequenceDictionary on your vcf.".into()); }
         let header = m2_active::MergedHeader::from_headers(&[("@HD\tVN:1.6\n".to_string(), dict)]).map_err(|e| e.to_string())?;
@@ -189,8 +190,15 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
             "--contamination-table" => a.contamination_tables.push(PathBuf::from(val()?)),
             "--tumor-segmentation" => a.tumor_segmentation_tables.push(PathBuf::from(val()?)),
             "-ob-priors" | "--orientation-bias-artifact-priors" => a.read_orientation_prior_tar_gzs.push(PathBuf::from(val()?)),
-            "--mitochondria-mode" => a.mitochondria = true,
-            "--microbial-mode" => a.microbial = true,
+            // Barclay flags take an optional explicit value (`--mitochondria-mode true`, as GATK's own tests pass it)
+            "--mitochondria-mode" | "--microbial-mode" => {
+                let v = match it.clone().next().map(|v| v.to_ascii_lowercase()).as_deref() {
+                    Some("true") | Some("t") => { it.next(); true }
+                    Some("false") | Some("f") => { it.next(); false }
+                    _ => true,
+                };
+                if k == "--mitochondria-mode" { a.mitochondria = v } else { a.microbial = v }
+            }
             "--threshold-strategy" => {
                 a.threshold_strategy = match val()?.as_str() {
                     "CONSTANT" => Strategy::Constant,

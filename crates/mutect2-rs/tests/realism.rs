@@ -1,0 +1,39 @@
+//! Regression cases from the realism campaign (`docs/realism.md`): each directory of `tests/data/realism` holds
+//! the inputs of one bug found by comparing with GATK 4.6.1.0, a `cmd` file (one argument per line; `{D}` is the
+//! case directory, `{S}` the shared `tests/data` directory, `{O}` the output file) and `expected` (the non-`##`
+//! lines GATK wrote for the same arguments), or `expected_error` (a text the error message must contain).
+
+use std::path::Path;
+use std::process::Command;
+
+#[test]
+fn realism_cases_match_gatk() {
+    let shared = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let root = shared.join("realism");
+    let mut cases: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().path()).filter(|p| p.join("cmd").exists()).collect();
+    cases.sort();
+    assert!(!cases.is_empty());
+    let scratch = std::env::temp_dir().join(format!("mutect2-rs-realism-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).unwrap();
+    let mut failures = Vec::new();
+    for case in &cases {
+        let name = case.file_name().unwrap().to_string_lossy().to_string();
+        let out = scratch.join(format!("{name}.out"));
+        let args: Vec<String> = std::fs::read_to_string(case.join("cmd")).unwrap().lines().filter(|l| !l.is_empty())
+            .map(|l| l.replace("{D}", &case.to_string_lossy()).replace("{S}", &shared.to_string_lossy()).replace("{O}", &out.to_string_lossy())).collect();
+        let run = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(&args).output().expect("cannot run mutect2-rs");
+        let stderr = String::from_utf8_lossy(&run.stderr).to_string();
+        if let Ok(want) = std::fs::read_to_string(case.join("expected_error")) {
+            if run.status.success() || !stderr.contains(want.trim()) || stderr.contains("panicked") { failures.push(format!("{name}: expected an error containing '{}', got: {stderr}", want.trim())); }
+            continue;
+        }
+        if !run.status.success() { failures.push(format!("{name}: failed: {stderr}")); continue; }
+        let body = |p: &Path| -> String {
+            let raw = std::fs::read(p).unwrap();
+            String::from_utf8_lossy(&raw).lines().filter(|l| !l.starts_with("##")).map(|l| format!("{l}\n")).collect()
+        };
+        if body(&out) != body(&case.join("expected")) { failures.push(format!("{name}: output differs from GATK's ({})", out.display())); }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    std::fs::remove_dir_all(&scratch).ok();
+}
