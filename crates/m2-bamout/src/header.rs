@@ -288,6 +288,21 @@ pub fn read_header_texts(bam_paths: &[String]) -> Result<Vec<String>, String> {
 /// Builds the bamout header from the header texts of the input files (in `-I` order).
 /// `with_haplotype_read_group`: false for `--bam-writer-type NO_HAPLOTYPES`.
 pub fn build_header(source_texts: &[String], with_haplotype_read_group: bool) -> Result<BamoutHeader, String> {
+    build_header_with_program(source_texts, with_haplotype_read_group, None)
+}
+
+/// The `@PG` record `GATKTool.getHeaderForSAMWriter` adds for the running tool (`--add-output-sam-program-record`).
+#[derive(Clone, Debug)]
+pub struct ToolProgramRecord {
+    /// `getToolName()`: id (made unique with `.1`, `.2`, ... as `createProgramGroupID` does) and `PN`
+    pub name: String,
+    pub version: String,
+    pub command_line: String,
+}
+
+/// [`build_header`] for a tool that writes with `getHeaderForSAMWriter()` (FilterAlignmentArtifacts): the tool's own
+/// `@PG` record follows the program records of the inputs.
+pub fn build_header_with_program(source_texts: &[String], with_haplotype_read_group: bool, tool: Option<&ToolProgramRecord>) -> Result<BamoutHeader, String> {
     let sources: Vec<SourceHeader> = source_texts.iter().map(|t| parse_source_header(t)).collect();
     let n = sources.len();
     assert!(n > 0);
@@ -368,6 +383,13 @@ pub fn build_header(source_texts: &[String], with_haplotype_read_group: bool) ->
     for r in &read_groups { text.push_str(&r.line("RG", "ID")); text.push('\n'); }
     if with_haplotype_read_group { text.push_str(&format!("@RG\tID:{DEFAULT_HAPLOTYPE_READ_GROUP_ID}\tSM:HC\tCN:BI\n")); }
     for p in &programs { text.push_str(&p.line("PG", "ID")); text.push('\n'); }
+    if let Some(t) = tool {
+        let mut id = t.name.clone();
+        let mut count = 1;
+        while programs.iter().any(|p| p.id == id) { id = format!("{}.{count}", t.name); count += 1; }
+        let clean = |s: &str| s.replace(['\t', '\n'], " ");
+        text.push_str(&format!("@PG\tID:{}\tVN:{}\tCL:{}\tPN:{}\n", clean(&id), clean(&t.version), clean(&t.command_line), clean(&t.name)));
+    }
     text.push_str("@PG\tID:HaplotypeBAMWriter\n");
     Ok(BamoutHeader { text, rg_translation, pg_translation, has_read_group_collisions: rg_collisions, has_program_group_collisions: pg_collisions })
 }

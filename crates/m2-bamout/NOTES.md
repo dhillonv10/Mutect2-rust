@@ -92,3 +92,11 @@ before the tagging there; ignored here).
   records), `STANDARD` with `ALL_POSSIBLE_HAPLOTYPES` and `--flow-use-t0-tag` (1,101), FlowBasedHMM with collapse
   size 4 (4,375), `STANDARD` with `-ERC GVCF` (174), and allele filtering + collapsing on Illumina data (NA12878
   WGS 19,742 records, DREAM 4 T/N 8,594).
+
+## Stage 8 additions (for FilterAlignmentArtifacts `--bam-output`)
+
+* `header::build_header_with_program(.., tool: Option<&ToolProgramRecord>)`: the `@PG` record GATK adds for the
+  running tool (`GATKTool.getHeaderForSAMWriter`, `--add-output-sam-program-record`), placed after the input
+  programs and before `@PG ID:HaplotypeBAMWriter`; the id gets `.1`, `.2`, ... if it is taken.
+* `records::region_records_with(.., annotate_regions: bool)`: `false` leaves out the `AR`/`CR` tags, which only
+  Mutect2 / HaplotypeCaller set on the reads.

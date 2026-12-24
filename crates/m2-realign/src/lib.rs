@@ -1,6 +1,7 @@
 //! `FilterAlignmentArtifacts` (GATK 4.6.1.0, `tools/walkers/realignmentfilter`): marks variants whose supporting
 //! reads, collapsed into consensus "unitigs", realign with BWA-MEM equally well somewhere else. See NOTES.md.
 
+pub mod bamout;
 pub mod joint;
 pub mod support;
 pub mod unitig;
@@ -110,6 +111,22 @@ fn reads_overlapping(reader: &mut MergedBamReader, header: &MergedHeader, params
 
 /// `makeAssemblyRegionFromVariantReads` + `finalizeRegion`: the reads the unitigs are built from.
 pub fn region_reads(contexts: &[Vec<Read>], vc: &Record, tid: i32, contig_len: i64, indel_start_tolerance: i32) -> Vec<Read> {
+    region_reads_and_window(contexts, vc, tid, contig_len, indel_start_tolerance).0
+}
+
+/// GATK's failure for a variant whose reads include an unmapped one (a read placed at its mate's position, which
+/// only gets this far with the mapped-read filter disabled): `AssemblyRegion.add` builds `new SimpleInterval(read)`
+/// and an unmapped read has no contig.
+pub fn variant_reads_unmapped_error(contexts: &[Vec<Read>], vc: &Record, indel_start_tolerance: i32) -> Option<String> {
+    let names: std::collections::HashSet<&str> = contexts.iter().flatten().filter(|r| support::supports_variant(r, vc, indel_start_tolerance)).map(|r| r.name.as_str()).collect();
+    contexts.iter().flatten().any(|r| r.is_unmapped() && names.contains(r.name.as_str())).then(|| {
+        format!("{}:{}: a read of this variant is unmapped (placed at its mate's position). GATK fails here with java.lang.IllegalArgumentException: Invalid interval. Contig:null start:0 end:0 (its message names the next variant); keep MappedReadFilter on", vc.contig, vc.pos)
+    })
+}
+
+/// [`region_reads`] with the assembly window: `AssemblyRegion.getSpan()` (as constructed, not clipped to the
+/// contig) and `getPaddedSpan()` (extension 0, clipped to the contig).
+pub fn region_reads_and_window(contexts: &[Vec<Read>], vc: &Record, tid: i32, contig_len: i64, indel_start_tolerance: i32) -> (Vec<Read>, Loc, Loc) {
     let mut names: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for r in contexts.iter().flatten() {
         if support::supports_variant(r, vc, indel_start_tolerance) {
@@ -120,17 +137,126 @@ pub fn region_reads(contexts: &[Vec<Read>], vc: &Record, tid: i32, contig_len: i
     variant_reads.sort_by_key(|r| r.start); // stable, as Stream.sorted
     let first = variant_reads.iter().map(|r| r.start).min().unwrap_or(vc.pos);
     let last = variant_reads.iter().map(|r| r.end()).max().unwrap_or_else(|| variant_end(vc));
+    let span = Loc::new(tid, (first - ASSEMBLY_PADDING).max(1), last + ASSEMBLY_PADDING);
     // AssemblyRegion trims its padded span (extension 0) to the contig
-    let padded = Loc::new(tid, (first - ASSEMBLY_PADDING).max(1), (last + ASSEMBLY_PADDING).min(contig_len));
+    let padded = Loc::new(tid, span.start, span.end.min(contig_len));
     // (byte)(minBaseQualityScore - 1) with Mutect2's default of 10
-    finalize_region(&variant_reads, padded, 9)
+    (finalize_region(&variant_reads, padded, 9), span, padded)
 }
 
-/// Runs the tool. `ref_contigs` are the contig names of the `-R` reference in order (the index of the variant's
-/// contig among them is compared with the contig index of the best realignment in the BWA image).
+/// `java.util.PriorityQueue` of the per-file iterators of `MergingIterator`: which of several files with a variant
+/// at the same position comes first is decided by the heap, so the heap is reproduced.
+struct JavaPriorityQueue<K: Ord + Copy> {
+    /// (key of the iterator's next element, file)
+    heap: Vec<(K, usize)>,
+}
+
+impl<K: Ord + Copy> JavaPriorityQueue<K> {
+    fn offer(&mut self, e: (K, usize)) {
+        // siftUp
+        let mut k = self.heap.len();
+        self.heap.push(e);
+        while k > 0 {
+            let parent = (k - 1) >> 1;
+            if e.0 >= self.heap[parent].0 {
+                break;
+            }
+            self.heap[k] = self.heap[parent];
+            k = parent;
+        }
+        self.heap[k] = e;
+    }
+
+    fn poll(&mut self) -> Option<(K, usize)> {
+        let result = *self.heap.first()?;
+        let x = self.heap.pop().expect("non-empty");
+        let n = self.heap.len();
+        if n > 0 {
+            // siftDown(0, x)
+            let mut k = 0;
+            let half = n >> 1;
+            while k < half {
+                let mut child = (k << 1) + 1;
+                let right = child + 1;
+                if right < n && self.heap[child].0 > self.heap[right].0 {
+                    child = right;
+                }
+                if x.0 <= self.heap[child].0 {
+                    break;
+                }
+                self.heap[k] = self.heap[child];
+                k = child;
+            }
+            self.heap[k] = x;
+        }
+        Some(result)
+    }
+}
+
+/// The driving variants of a `MultiVariantWalker`: the records of all `-V` files merged by (contig, start) as
+/// `MultiVariantDataSource` / htsjdk's `MergingIterator` do. `contig_index`: position of a contig in the merged dictionary.
+pub fn merged_records<'a>(inputs: &'a [VcfFile], contig_index: &dyn Fn(&str) -> i64) -> Vec<&'a Record> {
+    if inputs.len() == 1 {
+        return inputs[0].records.iter().collect();
+    }
+    let key = |f: usize, i: usize| {
+        let r = &inputs[f].records[i];
+        (contig_index(&r.contig), r.pos)
+    };
+    let mut next = vec![0usize; inputs.len()];
+    let mut queue = JavaPriorityQueue { heap: Vec::new() };
+    for (f, input) in inputs.iter().enumerate() {
+        if !input.records.is_empty() {
+            queue.offer((key(f, 0), f));
+        }
+    }
+    let mut out = Vec::with_capacity(inputs.iter().map(|i| i.records.len()).sum());
+    while let Some((_, f)) = queue.poll() {
+        out.push(&inputs[f].records[next[f]]);
+        next[f] += 1;
+        if next[f] < inputs[f].records.len() {
+            queue.offer((key(f, next[f]), f));
+        }
+    }
+    out
+}
+
+/// `VCFUtils.smartMergeHeaders` as `MultiVariantDataSource.getMergedHeader` uses it for several `-V` files: the lines
+/// of every header in sorted order; of the lines with the same key (key and ID for INFO, FORMAT, FILTER, contig and
+/// ALT lines) the first one stays. (The promotion of differing `Number` / `Type` fields is not reproduced.)
+pub fn smart_merge_header_lines(inputs: &[VcfFile]) -> Vec<String> {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for input in inputs {
+        let mut lines: Vec<&String> = input.header.meta_lines.iter().filter(|l| !l.starts_with("##fileformat=")).collect();
+        lines.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes())); // stable: contig lines stay in their order only if equal; the output is sorted again
+        // getMetaDataInSortedOrder keeps the contig lines in dictionary order
+        let contigs: Vec<&String> = input.header.meta_lines.iter().filter(|l| l.starts_with("##contig=")).collect();
+        let mut contig_iter = contigs.into_iter();
+        for l in lines {
+            let l = if l.starts_with("##contig=") { contig_iter.next().expect("contig line") } else { l };
+            let body = &l[2..];
+            let key_name = body.split('=').next().unwrap_or("");
+            let mut key = key_name.to_string();
+            if matches!(key_name, "INFO" | "FORMAT" | "FILTER" | "contig" | "ALT") {
+                if let Some(id) = body.split_once("<ID=").map(|(_, r)| r.split([',', '>']).next().unwrap_or("")) {
+                    key = format!("{key_name}-{id}");
+                }
+            }
+            if seen.insert(key) {
+                out.push(l.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Runs the tool. `inputs`: the `-V` files in command-line order. `ref_contigs` are the contig names of the `-R`
+/// reference in order (the index of the variant's contig among them is compared with the contig index of the best
+/// realignment in the BWA image).
 #[allow(clippy::too_many_arguments)]
 pub fn run_filter_alignment_artifacts(
-    input: &VcfFile,
+    inputs: &[VcfFile],
     reader: &mut MergedBamReader,
     header: &MergedHeader,
     read_params: &Params,
@@ -139,6 +265,7 @@ pub fn run_filter_alignment_artifacts(
     args: &FaaArgs,
     extra_header_lines: &[String],
     out_vcf: &Path,
+    mut bamout: Option<&mut bamout::FaaBamout>,
 ) -> Res<FaaSummary> {
     let mut aligner = BwaMemAligner::new(index);
     aligner.set_min_seed_length(args.min_seed_length);
@@ -149,17 +276,44 @@ pub fn run_filter_alignment_artifacts(
     let mut add: Vec<String> = HEADER_LINES.iter().map(|s| s.to_string()).collect();
     add.push("##source=FilterAlignmentArtifacts".to_string());
     add.extend(extra_header_lines.iter().cloned());
-    let header_lines = vcf::merged_sorted_header(&input.header.meta_lines, &["source"], &add);
+    // one -V: the header of the file; several: the merged header, which has no samples (the records keep their
+    // genotype columns, as htsjdk writes the unparsed genotypes of a lazily decoded record)
+    let merged_meta;
+    let (meta_lines, chrom_line): (&[String], &str) = if inputs.len() == 1 {
+        (&inputs[0].header.meta_lines, &inputs[0].header.chrom_line)
+    } else {
+        merged_meta = smart_merge_header_lines(inputs);
+        (&merged_meta, "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO")
+    };
+    let mut info_meta = inputs[0].header.info.clone();
+    for input in &inputs[1..] {
+        for (k, v) in &input.header.info {
+            info_meta.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
+    let header_lines = vcf::merged_sorted_header(meta_lines, &[], &add);
     let mut w = vcf::create_text(out_vcf).map_err(|e| format!("{}: {e}", out_vcf.display()))?;
     for l in &header_lines {
         writeln!(w, "{l}")?;
     }
-    writeln!(w, "{}", input.header.chrom_line)?;
+    writeln!(w, "{chrom_line}")?;
 
-    let mut summary = FaaSummary { input_records: input.records.len(), ..Default::default() };
+    let mut summary = FaaSummary { input_records: inputs.iter().map(|i| i.records.len()).sum(), ..Default::default() };
+    // the merged dictionary of the variants: the contig lines of the headers, else the reads' dictionary
+    let mut contig_order: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for l in smart_merge_header_lines(inputs).iter().filter(|l| l.starts_with("##contig=")) {
+        if let Some(id) = l.split_once("<ID=").map(|(_, r)| r.split([',', '>']).next().unwrap_or("")) {
+            let n = contig_order.len() as i64;
+            contig_order.entry(id.to_string()).or_insert(n);
+        }
+    }
+    let contig_index = |c: &str| match contig_order.get(c) {
+        Some(&i) => i,
+        None => header.seq_dict.tid(c).map_or(i64::MAX, |t| contig_order.len() as i64 + t as i64),
+    };
     // variants the walker sees: the variant filter, then -L
     let mut selected: Vec<(&Record, i32)> = Vec::new();
-    for vc in &input.records {
+    for vc in merged_records(inputs, &contig_index) {
         if !(args.dont_skip_filtered_variants || is_not_filtered(vc)) {
             continue;
         }
@@ -199,7 +353,14 @@ pub fn run_filter_alignment_artifacts(
         let contig_len = header.seq_dict.len(tid);
         let variant_contig_index = ref_contigs.iter().position(|c| *c == first_vc.contig).map(|p| p as i32).unwrap_or(-1);
         for (vc, _) in group {
-            let reads = region_reads(&contexts, vc, tid, contig_len, args.indel_start_tolerance);
+            if let Some(e) = variant_reads_unmapped_error(&contexts, vc, args.indel_start_tolerance) {
+                w.flush().map_err(|e| e.to_string())?;
+                return Err(e.into());
+            }
+            let (reads, span, padded) = region_reads_and_window(&contexts, vc, tid, contig_len, args.indel_start_tolerance);
+            if let Some(b) = bamout.as_deref_mut() {
+                b.add_variant(header, &reads, span, padded)?;
+            }
             let unitigs = unitig::get_unitigs(&reads);
             let alignments: Vec<Vec<m2_bwa::BwaMemAlignment>> =
                 unitigs.iter().map(|u| joint::keep_realignments(aligner.align_seqs(&[u.as_slice()]).swap_remove(0), args.num_regular_contigs)).collect();
@@ -231,7 +392,7 @@ pub fn run_filter_alignment_artifacts(
                 filter_str = filters.join(";");
                 cols[6] = &filter_str;
             }
-            let info_str = vcf::encode_info(&info, &input.header.info);
+            let info_str = vcf::encode_info(&info, &info_meta);
             cols[7] = &info_str;
             writeln!(w, "{}", cols.join("\t"))?;
             summary.output_records += 1;

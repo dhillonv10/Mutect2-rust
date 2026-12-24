@@ -11,6 +11,7 @@ pub mod locus;
 pub mod pileup_summary;
 pub mod pon;
 pub mod segmenter;
+pub mod tribble_index;
 pub mod vcf_index;
 pub mod vcfio;
 pub mod walkers;

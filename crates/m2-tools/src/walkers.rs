@@ -61,6 +61,12 @@ fn element_of(st: &State) -> PileupElement {
 /// Opens the reads, resolves the intervals and runs `on_locus` over every covered locus with Mutect2's standard
 /// read filters (`Mutect2Engine.makeStandardMutect2ReadFilters`). Returns the header and the filter counts.
 fn walk_with_mutect_filters(w: &WalkerInputs, on_locus: &mut dyn FnMut(&MergedHeader, i32, i64, &crate::locus::Pileup) -> Res<()>) -> Res<(MergedHeader, WalkCounts)> {
+    walk_with_mutect_filters_and_apply(w, on_locus, &mut |_| Ok(()))
+}
+
+/// [`walk_with_mutect_filters`] with the `apply` hook of [`LocusWalker::walk_with_apply`].
+fn walk_with_mutect_filters_and_apply(w: &WalkerInputs, on_locus: &mut dyn FnMut(&MergedHeader, i32, i64, &crate::locus::Pileup) -> Res<()>,
+                                      on_apply: &mut dyn FnMut(&mut JavaRandom) -> Res<()>) -> Res<(MergedHeader, WalkCounts)> {
     if w.max_depth_per_sample < 0 {
         return Err(format!("Argument max-depth-per-sample has a bad value: {} should be a positive number", w.max_depth_per_sample).into());
     }
@@ -90,7 +96,9 @@ fn walk_with_mutect_filters(w: &WalkerInputs, on_locus: &mut dyn FnMut(&MergedHe
         };
         let hdr = header.clone();
         let mut walker = LocusWalker::new(reader, header.clone(), locs, w.max_depth_per_sample as usize, Box::new(filter))?;
-        walker.walk(&mut |tid, pos, pileup| on_locus(&hdr, tid, pos, pileup))?;
+        // userIntervals != null: -L or -XL given
+        let lookahead = !w.intervals.is_empty() || !w.exclude_intervals.is_empty();
+        walker.walk_with_apply(lookahead, &mut |tid, pos, pileup| on_locus(&hdr, tid, pos, pileup), on_apply)?;
     }
     let text = counts.summary_for(&params);
     Ok((header, WalkCounts { counts, text }))
@@ -176,15 +184,15 @@ fn artifact_base_counts(counts: &mut [i32; 6], st: &State, ref_base: u8) {
 
 /// GATK `GetNormalArtifactData`
 pub fn run_get_normal_artifact_data(w: &WalkerInputs, normal_samples: &[String], error_prob: f64, output: &Path) -> Res<(usize, WalkCounts)> {
-    if w.max_depth_per_sample != 0 {
-        return Err("GetNormalArtifactData: --max-depth-per-sample is not supported by this port (the downsamplers and the tool share GATK's global random generator)".into());
-    }
     let mut reference = m2_active::reference::Reference::open(&w.reference).map_err(err)?;
     let mut contig: Option<(i32, std::sync::Arc<Vec<u8>>)> = None;
     let mut data: Vec<NormalArtifactRecord> = Vec::new();
-    let mut rng = JavaRandom::gatk();
     let mut is_normal: Vec<bool> = Vec::new();
-    let (_, counts) = walk_with_mutect_filters(w, &mut |header, tid, pos, pileup| {
+    // what `apply` knows about the locus when it reaches `rng.nextDouble()` (nothing if it returns before): the
+    // draw comes from the generator the downsamplers of --max-depth-per-sample use, at GATK's point in time
+    let pending: std::cell::Cell<Option<(f64, i32, i32, i32, i32, bool)>> = std::cell::Cell::new(None);
+    let data_cell: std::cell::RefCell<&mut Vec<NormalArtifactRecord>> = std::cell::RefCell::new(&mut data);
+    let (_, counts) = walk_with_mutect_filters_and_apply(w, &mut |header, tid, pos, pileup| {
         if is_normal.is_empty() {
             is_normal = header.samples.iter().map(|s| normal_samples.contains(s)).collect();
         }
@@ -218,14 +226,19 @@ pub fn run_get_normal_artifact_data(w: &WalkerInputs, normal_samples: &[String],
         let tumor_alt = tumor_counts[best];
         let tumor_p_value = 1.0 - BinomialDistribution::new(tumor_size, error_prob).cumulative_probability(tumor_alt - 1);
         let downsample_prob = jmath::jmax(1.0 - tumor_p_value, 0.05);
+        pending.set(Some((downsample_prob, normal_alt, normal_size, tumor_alt, tumor_size, best < 4)));
+        Ok(())
+    }, &mut |rng| {
+        let Some((downsample_prob, normal_alt, normal_size, tumor_alt, tumor_size, snv)) = pending.take() else { return Ok(()) };
         if rng.next_double() > downsample_prob {
             return Ok(());
         } else if tumor_alt as f64 > 0.5 * tumor_size as f64 {
             return Ok(());
         }
-        data.push(NormalArtifactRecord { normal_alt_count: normal_alt, normal_depth: normal_size, tumor_alt_count: tumor_alt, tumor_depth: tumor_size, downsampling: downsample_prob, kind: if best < 4 { "SNV" } else { "INDEL" }.to_string() });
+        data_cell.borrow_mut().push(NormalArtifactRecord { normal_alt_count: normal_alt, normal_depth: normal_size, tumor_alt_count: tumor_alt, tumor_depth: tumor_size, downsampling: downsample_prob, kind: if snv { "SNV" } else { "INDEL" }.to_string() });
         Ok(())
     })?;
+    drop(data_cell);
     std::fs::write(output, normal_artifact_text(&data)).map_err(|e| format!("{}: {e}", output.display()))?;
     Ok((data.len(), counts))
 }

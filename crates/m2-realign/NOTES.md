@@ -69,3 +69,49 @@ Real GATK 4.6.1.0 against the port, non-`##` lines compared; image = chr20+21 of
 `crates/mutect2-rs/tests/faa_mito.rs` reruns two of these configurations on a 124-record fixture (12 and 20
 filtered records) with an image built in the test. Unit tests cover the joint-alignment logic and the tie order
 of insertions.
+
+## Stage 8: `--bam-output`, several `-V`, read-filter and interval arguments
+
+* **`--bam-output`** (`src/bamout.rs`, `FaaBamout`). For each variant GATK assembles the variant's reads
+  (`AssemblyBasedCallerUtils.assembleReads` with a default `M2ArgumentCollection`), runs PairHMM, realigns each
+  read to its best haplotype and hands everything to a `HaplotypeBAMWriter(ALL_POSSIBLE_HAPLOTYPES)`. None of this
+  feeds the VCF. The port calls the same crates Mutect2 uses (`m2-assembly`, `m2-likelihood`, `m2-bamout`).
+  Differences from Mutect2's bamout: the assembly window is the span of the variant's reads padded by 50 (not
+  clipped to the contig for the haplotype records), reads carry `HC` only (no `AR`/`CR` region tags), and the
+  header has the tool's own `@PG` record (`--add-output-sam-program-record`, default true) before
+  `@PG ID:HaplotypeBAMWriter`.
+* **GATK 4.6.1.0 leaves the file empty.** `closeTool` closes only the VCF writer and the BAM writer sorts in
+  memory until it is closed, so stock GATK writes a 0-byte `.bam` and `.bai`. Ground truth came from GATK run
+  through a subclass whose `closeTool` also closes the writer (nothing else changed).
+* **Several `-V`** (`MultiVariantWalkerGroupedOnStart`). Records are merged as htsjdk's `MergingIterator` does: a
+  `java.util.PriorityQueue` of the per-file iterators ordered by (contig index, start); its sift order decides
+  which file comes first on a tie, so the heap is reproduced (`JavaPriorityQueue`). The header is
+  `VCFUtils.smartMergeHeaders` of the inputs and has no sample columns, while the records keep their genotype
+  columns (GATK does the same). With one `-V` the input header is used as is, `##source` lines included (stage 4
+  dropped them; fixed).
+* **Read filters:** the tool's defaults are those of `TOOL_DEFAULT_FILTERS`; `-RF`, `-DF`, `-XRF`,
+  `--disable-tool-default-read-filters` and the filters' own arguments go through `ToolReadFilters`, as in the
+  other walker tools. Also accepted now: `-XL`, `-ip`, `-ixp`, `-isr`, `-imr`, arguments files, `--sites-only-vcf-output`,
+  `--create-output-variant-index/-md5`.
+* **Unmapped reads.** With the mapped-read filter off, a read whose mate is unmapped brings that mate (placed at
+  the same position) into the assembly region and GATK throws `IllegalArgumentException: Invalid interval.
+  Contig:null start:0 end:0`. The port stops at the same variant with an error that says so; the records before
+  it are written, as in GATK.
+
+Compared with GATK (VCF body, every BAM record as raw bytes, header lines except the tool's `@PG`):
+
+| run | VCF records | BAM records | result |
+|---|--:|--:|---|
+| DREAM 1, 2, 3 tumor-normal | 75 / 87 / 326 | 1,302 / 1,556 / 4,934 | identical |
+| DREAM 4 tumor-normal, don't-skip | 525 | 4,901 | identical |
+| DREAM 3, tumor and normal BAM, no program record | 339 | 5,249 | identical |
+| DREAM 1 tumor-only; DREAM 4 tumor-only don't-skip | 141 / 1,256 | 4,001 / 32,697 | identical |
+| HCC1143 tumor-normal, two BAMs; tumor-only don't-skip | 27 / 1,698 | 838 / 42,814 | identical |
+| HCC1143 tumor-normal don't-skip | 249 | 10,448 | BAM identical; 1 VCF record differs from this GATK run and equals GATK's stage-4 run of the same command (the tie case) |
+| NA12878 WGS don't-skip; exome | 472 / 6,888 | 47,026 / 75,343 | identical |
+| `--minimum-mapping-quality 50 -L`; `-DF` x2; `-RF` x2 with arguments; `-XRF`, `-XL`, `-ip` | 434 / 434 / 434 / 560 | 11,109 / 11,281 / 4,425 / 6,036 | identical |
+| two `-V` (odd/even records); the same file twice; two different call sets with `-L`; three files | 326 / 154 / 610 / 678 | 4,934 / 5,010 / 16,270 / 19,054 | identical |
+| `--disable-tool-default-read-filters` | 455 before the failure | - | both fail at the same variant |
+
+`tests/faa_mito.rs::filter_alignment_artifacts_bam_output_inputs_and_read_filters` reruns three of these on a
+9-variant fixture in the coordinates of the 300 kb test reference.

@@ -367,7 +367,7 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
     if out_opts.sites_only {
         crate::out_cmd::make_sites_only(&output)?;
     }
-    out_opts.finish_vcf(&output)?;
+    out_opts.finish_vcf_with_dict(&output, None, crate::out_cmd::best_available_dictionary(None, reference.as_deref()).as_deref())?;
     if !quiet {
         for w in &summary.warnings {
             eprintln!("mutect2-rs: warning: {w}");

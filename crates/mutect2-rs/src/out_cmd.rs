@@ -79,10 +79,12 @@ impl OutOpts {
         m2_tools::vcf_index::create_vcf(Path::new(path), self.sites_only)
     }
 
-    /// After the VCF is closed: index and md5.
-    pub fn finish_vcf(&self, path: &str) -> Res<()> {
+    /// After the VCF is closed: index and md5. `dict`: the tool's best available sequence dictionary (stored in the
+    /// Tribble index of an uncompressed VCF) where it is not that of the `##contig` lines; `fallback_dict`: one to
+    /// use if the VCF has no `##contig` lines.
+    pub fn finish_vcf_with_dict(&self, path: &str, dict: Option<&[(String, i64)]>, fallback_dict: Option<&[(String, i64)]>) -> Res<()> {
         if self.max_variants_per_shard > 0 { return self.shard_vcf(path); }
-        m2_tools::vcf_index::finish_vcf_output(Path::new(path), self.variant_index, self.variant_md5).map_err(|e| e.to_string().into())
+        m2_tools::vcf_index::finish_vcf_output_with_dict(Path::new(path), self.variant_index, self.variant_md5, dict, fallback_dict).map_err(|e| e.to_string().into())
     }
 
     /// `ShardingVCFWriter`: the finished VCF is rewritten as `<base>.shard_NNNNN.vcf.gz` files (block-gzipped, each
@@ -128,6 +130,23 @@ impl OutOpts {
         }
         Ok(())
     }
+}
+
+/// `GATKTool.getBestAvailableSequenceDictionary()` of a tool with a reference: `--sequence-dictionary` (a `.dict`),
+/// else the reference's dictionary (`.fai`). `None` if neither can be read.
+pub fn best_available_dictionary(sequence_dictionary: Option<&str>, reference: Option<&str>) -> Option<Vec<(String, i64)>> {
+    if let Some(path) = sequence_dictionary {
+        let text = std::fs::read_to_string(path).ok()?;
+        let d: Vec<(String, i64)> = text.lines().filter(|l| l.starts_with("@SQ")).filter_map(|l| {
+            let name = l.split('\t').find_map(|f| f.strip_prefix("SN:"))?;
+            let len = l.split('\t').find_map(|f| f.strip_prefix("LN:"))?.parse().ok()?;
+            Some((name.to_string(), len))
+        }).collect();
+        return (!d.is_empty()).then_some(d);
+    }
+    let r = m2_active::reference::Reference::open(reference?).ok()?;
+    let d = r.dict();
+    Some(d.names.iter().cloned().zip(d.lengths.iter().copied()).collect())
 }
 
 /// `assembly=` of the `##contig` lines: the `AS` tags of the `@SQ` lines of the inputs.

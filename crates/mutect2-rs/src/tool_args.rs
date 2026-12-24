@@ -6,7 +6,7 @@ use crate::Res;
 /// (one spelling per name: a name matched with both spellings is listed once; the test below keeps the list complete).
 const KNOWN: &[&str] = &[
     "--QUIET", "--add-output-sam-program-record", "--add-output-vcf-command-line", "--ambig-filter-bases", "--ambig-filter-frac",
-    "--apply-coverage-ratio-thresholds", "--arguments_file", "--autosomal-coverage", "--black-listed-lanes", "--bwa-index-prefix",
+    "--apply-coverage-ratio-thresholds", "--arguments_file", "--autosomal-coverage", "--bam-output", "--black-listed-lanes", "--bwa-index-prefix",
     "--bwa-mem-index-image", "--cloud-index-prefetch-buffer", "--cloud-prefetch-buffer", "--combine-variants-distance", "--contamination-estimate",
     "--contamination-table", "--convergence-threshold", "--create-output-bam-index", "--create-output-bam-md5", "--create-output-variant-index",
     "--create-output-variant-md5", "--disable-bam-index-caching", "--disable-read-filter", "--disable-sequence-dictionary-validation",
@@ -29,13 +29,12 @@ const KNOWN: &[&str] = &[
     "--normal-p-value-threshold", "--normal-sample", "--num-em-iterations", "--num-regular-contigs", "--orientation-bias-artifact-priors", "--output",
     "--pcr-slippage-rate", "--platform-filter-name", "--quiet", "--read-filter", "--read-filter-expression", "--read-filter-max-hmer",
     "--read-filter-tag", "--read-filter-tag-comp", "--read-filter-tag-op", "--read-group-black-list", "--read-index", "--read-name",
-    "--read-validation-stringency", "--reference", "--sample", "--seconds-between-progress-updates", "--seed-split-factor", "--sequence-dictionary",
-    "--showHidden", "--sites-only-vcf-output", "--split-factor", "--stats", "--threshold-strategy", "--tmp-dir", "--tumor-segmentation",
-    "--unique-alt-read-count", "--use-jdk-deflater", "--use-jdk-inflater", "--variant", "--variant-output-filtering", "--verbosity", "--version",
-    "-CIPB", "-CPB", "-DBIC", "-DF", "-I", "-Infinity", "-L", "-LE", "-O", "-OBI", "-OBM", "-OVI", "-OVM", "-R", "-RF", "-V", "-VS", "-XL", "-XRF",
-    "-gcs-retries", "-h", "-imr", "-index", "-inf", "-ip", "-isr", "-ixp", "-jdk-deflater", "-jdk-inflater", "-matched", "-max-af",
-    "-min-af", "-normal", "-ob-priors", "-segments",
-    "-unique",
+    "--read-validation-stringency", "--ref-padding", "--reference", "--sample", "--seconds-between-progress-updates", "--seed-split-factor",
+    "--sequence-dictionary", "--showHidden", "--sites-only-vcf-output", "--smith-waterman", "--split-factor", "--stats", "--threshold-strategy",
+    "--tmp-dir", "--tumor-segmentation", "--unique-alt-read-count", "--use-jdk-deflater", "--use-jdk-inflater", "--variant",
+    "--variant-output-filtering", "--verbosity", "--version", "-CIPB", "-CPB", "-DBIC", "-DF", "-I", "-Infinity", "-L", "-LE", "-O", "-OBI", "-OBM",
+    "-OVI", "-OVM", "-R", "-RF", "-V", "-VS", "-XL", "-XRF", "-bamout", "-gcs-retries", "-h", "-imr", "-index", "-inf", "-ip", "-isr", "-ixp",
+    "-jdk-deflater", "-jdk-inflater", "-matched", "-max-af", "-min-af", "-normal", "-ob-priors", "-segments", "-unique",
 ];
 
 /// GATK (Barclay) takes every argument name with one or two dashes (`--R`, `-variant`, `--stats`); the parsers

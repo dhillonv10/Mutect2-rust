@@ -90,7 +90,7 @@ impl<W: Write> Drop for BgzfWriter<W> {
     }
 }
 
-fn is_block_compressed_name(path: &Path) -> bool {
+pub fn is_block_compressed_name(path: &Path) -> bool {
     let n = path.to_string_lossy();
     n.ends_with(".gz") || n.ends_with(".bgz") || n.ends_with(".bgzf")
 }
@@ -390,12 +390,22 @@ pub fn write_md5(path: &Path) -> Res<PathBuf> {
     Ok(out)
 }
 
-/// After a VCF was written and closed: the tabix index of a block-gzipped output
-/// (`--create-output-variant-index`) and the md5 file (`--create-output-variant-md5`).
-/// The Tribble `.idx` of an uncompressed VCF is not written.
+/// After a VCF was written and closed: the index (`--create-output-variant-index`: a tabix index for a
+/// block-gzipped output, a Tribble `.idx` for an uncompressed one) and the md5 file (`--create-output-variant-md5`).
+/// The sequence dictionary of the Tribble index is that of the `##contig` lines.
 pub fn finish_vcf_output(path: &Path, create_index: bool, create_md5: bool) -> Res<()> {
-    if create_index && is_block_compressed_name(path) {
-        write_tabix_index(path)?;
+    finish_vcf_output_with_dict(path, create_index, create_md5, None, None)
+}
+
+/// [`finish_vcf_output`] with the sequence dictionary of the Tribble index given (`dict`) or, if the VCF has no
+/// `##contig` lines, a fallback; see [`crate::tribble_index::tribble_index_bytes`].
+pub fn finish_vcf_output_with_dict(path: &Path, create_index: bool, create_md5: bool, dict: Option<&[(String, i64)]>, fallback_dict: Option<&[(String, i64)]>) -> Res<()> {
+    if create_index {
+        if is_block_compressed_name(path) {
+            write_tabix_index(path)?;
+        } else {
+            crate::tribble_index::write_tribble_index(path, dict, fallback_dict)?;
+        }
     }
     if create_md5 {
         write_md5(path)?;

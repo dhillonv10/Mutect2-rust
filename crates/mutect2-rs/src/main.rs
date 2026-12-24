@@ -287,7 +287,7 @@ fn run() -> Res<()> {
     let mut n = 0usize;
     for (_, recs) in &results { n += recs.len(); w.write_records(recs.iter())?; }
     drop(w.finish()?);
-    out_opts.finish_vcf(&args.output)?;
+    out_opts.finish_vcf_with_dict(&args.output, out_cmd::best_available_dictionary(args.sequence_dictionary.as_deref(), Some(&args.reference)).as_deref(), None)?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
     side::finish()?; // [graph]

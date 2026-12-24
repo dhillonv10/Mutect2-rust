@@ -343,7 +343,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     for w in workers { w.join().map_err(|_| "worker thread panicked")?; }
     let (n, bam_records) = sink.join().map_err(|_| "output thread panicked")??;
     if failed { return Err("worker pool died".into()); }
-    out_opts.finish_vcf(&args.output)?;
+    out_opts.finish_vcf_with_dict(&args.output, crate::out_cmd::best_available_dictionary(args.sequence_dictionary.as_deref(), Some(&args.reference)).as_deref(), None)?;
     out_opts.finish_bam(x.bam_output.as_ref())?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }

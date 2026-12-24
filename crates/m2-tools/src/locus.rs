@@ -219,6 +219,18 @@ impl<'a> LocusWalker<'a> {
     /// Calls `on_locus(tid, pos, pileup)` for every locus inside the intervals that has a non-empty pileup, in
     /// traversal order.
     pub fn walk(&mut self, on_locus: &mut dyn FnMut(i32, i64, &Pileup) -> Res<()>) -> Res<()> {
+        self.walk_with_apply(false, on_locus, &mut |_| Ok(()))
+    }
+
+    /// [`LocusWalker::walk`] for a tool whose `apply` draws from GATK's global random generator
+    /// (`Utils.getRandomGenerator()`), which the `ReservoirDownsampler`s of `--max-depth-per-sample` share:
+    /// `on_locus` sees the pileup, and `on_apply` is called with the generator at the moment GATK calls `apply` for
+    /// that locus. Without user intervals (`lookahead` false) the `LocusIteratorByState` is consumed directly, so
+    /// `apply` follows the collection of the reads of its own locus. With intervals GATK wraps it in an
+    /// `IntervalOverlappingIterator`, which loads the next overlapping locus before it hands out the current
+    /// one, so the draws of that collection come first.
+    pub fn walk_with_apply(&mut self, lookahead: bool, on_locus: &mut dyn FnMut(i32, i64, &Pileup) -> Res<()>, on_apply: &mut dyn FnMut(&mut JavaRandom) -> Res<()>) -> Res<()> {
+        let mut held = false;
         // LinkedHashMap over the HashSet of sample names: iteration order of the hash set
         let sample_order: Vec<usize> = java_grouping_by_order(&self.header.samples);
         let n_samples = self.header.samples.len();
@@ -293,7 +305,15 @@ impl<'a> LocusWalker<'a> {
                 if loc_cursor < self.locs.len() && self.locs[loc_cursor].tid == tid && self.locs[loc_cursor].start <= pos {
                     let pileup = Pileup { states: &states, sample_order: &sample_order, pos };
                     if !pileup.is_empty() {
+                        if held {
+                            on_apply(&mut rng)?;
+                        }
                         on_locus(tid, pos, &pileup)?;
+                        if lookahead {
+                            held = true;
+                        } else {
+                            on_apply(&mut rng)?;
+                        }
                     }
                 }
             }
@@ -313,6 +333,9 @@ impl<'a> LocusWalker<'a> {
                 }
                 total_states -= before - per_sample.len();
             }
+        }
+        if held {
+            on_apply(&mut rng)?;
         }
         Ok(())
     }

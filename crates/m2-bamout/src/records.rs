@@ -337,6 +337,16 @@ impl AuxSource {
 pub fn region_records(writer_type: WriterType, jdk19_or_later: bool, haplotypes: &[Haplotype], called_in_insertion_order: &[usize], padded_reference_loc: Loc, callable_region: Loc,
                       reads_by_sample: &[Vec<Read>], annotations: &[Vec<ReadAnnotation>], fetch_loc: Loc, header: &MergedHeader, bam_header: &BamoutHeader,
                       source: &mut AuxSource) -> Result<RegionBam, String> {
+    region_records_with(writer_type, jdk19_or_later, haplotypes, called_in_insertion_order, padded_reference_loc, callable_region, reads_by_sample, annotations, fetch_loc, header, bam_header, source, true)
+}
+
+/// [`region_records`]; `annotate_regions`: false for a caller that does not run
+/// `AssemblyBasedCallerUtils.annotateReadLikelihoodsWithRegions` (FilterAlignmentArtifacts): the reads then get no
+/// `AR` / `CR` tags.
+#[allow(clippy::too_many_arguments)]
+pub fn region_records_with(writer_type: WriterType, jdk19_or_later: bool, haplotypes: &[Haplotype], called_in_insertion_order: &[usize], padded_reference_loc: Loc, callable_region: Loc,
+                      reads_by_sample: &[Vec<Read>], annotations: &[Vec<ReadAnnotation>], fetch_loc: Loc, header: &MergedHeader, bam_header: &BamoutHeader,
+                      source: &mut AuxSource, annotate_regions: bool) -> Result<RegionBam, String> {
     let contig = header.seq_dict.name(padded_reference_loc.tid).to_string();
     let mut out = RegionBam::default();
     match writer_type {
@@ -422,8 +432,10 @@ pub fn region_records(writer_type: WriterType, jdk19_or_later: bool, haplotypes:
             }
             }
             if let Some(h) = anno.haplotype_hash { rec.set_attribute(*b"HC", AuxValue::Int(h as i64)); }
-            rec.set_attribute(*b"AR", AuxValue::Str(loc_string(&contig, anno.alignment_region)));
-            rec.set_attribute(*b"CR", AuxValue::Str(callable.clone()));
+            if annotate_regions {
+                rec.set_attribute(*b"AR", AuxValue::Str(loc_string(&contig, anno.alignment_region)));
+                rec.set_attribute(*b"CR", AuxValue::Str(callable.clone()));
+            }
             if !anno.supported_alleles.is_empty() {
                 let mut xa = match rec.get_attribute(*b"XA") {
                     Some(AuxValue::Str(prev)) => format!("{prev}, "),

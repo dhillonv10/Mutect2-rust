@@ -461,9 +461,11 @@ version = "0.1.0"
 dependencies = [
  "m2-active",
  "m2-assembly",
+ "m2-bamout",
  "m2-bwa",
  "m2-core",
  "m2-filter",
+ "m2-likelihood",
 ]
 
 [[package]]

@@ -5,6 +5,10 @@
 //! * `faa/`: 124 records of a FilterMutectCalls output (DREAM tumor 4, tumor-only), the reads of the tumor BAM
 //!   around them, and `mini20.fasta` = 20:2000001-2300000 of b37 named "20", from which the BWA image is built
 //!   (GATK's run used an image GATK built from the same file).
+//! * `faa/shift.*`: the 9 records of `in.vcf` inside 20:2001000-2299000 and the reads within 300 bases of them,
+//!   moved to the coordinates of `mini20.fasta`, so that the reference bases `--bam-output` needs are in the
+//!   repository. `expected_shift*.bam` were written by GATK run through a three-line subclass that closes the
+//!   `HaplotypeBAMWriter` (GATK 4.6.1.0 itself never closes it and leaves the file empty).
 //! * `mito/`: GATK's large test resource `mutect/mito/mito.bam` with its shifted chrM reference.
 
 use std::path::{Path, PathBuf};
@@ -72,6 +76,99 @@ fn filter_alignment_artifacts() {
         .filter(|l| l.starts_with('#') || l.split('\t').nth(1).and_then(|x| x.parse::<i64>().ok()).is_some_and(|x| (2_000_000..=2_300_000).contains(&x)))
         .map(|l| format!("{l}\n")).collect();
     assert_eq!(body(&out), expected);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Header lines (without the `@PG` line of the tool that wrote the file) and every record as text, tags included.
+#[cfg(feature = "bwa")]
+fn bam_dump(path: &str) -> (Vec<String>, Vec<String>) {
+    use rust_htslib::bam::{self, record::Aux, Read};
+    let mut r = bam::Reader::from_path(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let header: Vec<String> = String::from_utf8_lossy(r.header().as_bytes()).lines()
+        .filter(|l| !l.starts_with("@PG\tID:GATK FaaClose") && !l.starts_with("@PG\tID:mutect2-rs FilterAlignmentArtifacts")).map(str::to_string).collect();
+    let mut out = Vec::new();
+    for rec in r.records() {
+        let rec = rec.unwrap();
+        let mut s = format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            String::from_utf8_lossy(rec.qname()), rec.flags(), rec.tid(), rec.pos(), rec.mapq(), rec.cigar(), rec.mtid(), rec.mpos(), rec.insert_size(),
+            String::from_utf8_lossy(&rec.seq().as_bytes()), rec.qual().iter().map(|q| (q + 33) as char).collect::<String>());
+        for item in rec.aux_iter() {
+            let (tag, value) = item.unwrap();
+            let v = match value {
+                Aux::Char(c) => format!("A:{}", c as char),
+                Aux::I8(v) => format!("i:{v}"), Aux::U8(v) => format!("i:{v}"), Aux::I16(v) => format!("i:{v}"),
+                Aux::U16(v) => format!("i:{v}"), Aux::I32(v) => format!("i:{v}"), Aux::U32(v) => format!("i:{v}"),
+                Aux::Float(v) => format!("f:{v}"), Aux::String(s) => format!("Z:{s}"),
+                other => format!("B:{other:?}"),
+            };
+            s.push_str(&format!("\t{}:{v}", String::from_utf8_lossy(tag)));
+        }
+        out.push(s);
+    }
+    (header, out)
+}
+
+#[cfg(feature = "bwa")]
+fn same_bam(got: &str, expected: &str, records: usize) {
+    let (ha, a) = bam_dump(got);
+    let (hb, b) = bam_dump(&data(expected));
+    assert_eq!(ha, hb, "{expected}: header");
+    assert_eq!(a.len(), records, "{expected}: number of records");
+    assert!(a == b, "{expected}: records differ");
+}
+
+/// `--bam-output` (re-assembly and PairHMM of the reads of each variant), several `-V` and the read-filter
+/// arguments, against GATK.
+#[cfg(feature = "bwa")]
+#[test]
+fn filter_alignment_artifacts_bam_output_inputs_and_read_filters() {
+    let d = scratch("faa-bamout");
+    let image = p(&d, "mini20.img");
+    run(&["BwaMemIndexImageCreator", "-I", &data("faa/mini20.fasta"), "-O", &image]);
+    let common = ["FilterAlignmentArtifacts", "-R", &data("faa/mini20.fasta"), "-I", &data("faa/shift.bam"), "--bwa-mem-index-image", &image, "--quiet"].map(|s| s.to_string());
+    let with = |extra: &[&str], out: &str, bam: &str| {
+        let mut a: Vec<&str> = common.iter().map(|s| s.as_str()).collect();
+        a.extend_from_slice(extra);
+        a.extend_from_slice(&["-O", out, "--bam-output", bam]);
+        run(&a);
+    };
+    // one input: 220 records (reads and assembled haplotypes)
+    let (out, bam) = (p(&d, "one.vcf"), p(&d, "one.bam"));
+    with(&["-V", &data("faa/shift.vcf")], &out, &bam);
+    same_body(&out, "faa/expected_shift.body.vcf");
+    same_bam(&bam, "faa/expected_shift.bam", 220);
+    let header = String::from_utf8_lossy(rust_htslib::bam::Read::header(&rust_htslib::bam::Reader::from_path(&bam).unwrap()).as_bytes()).into_owned();
+    assert!(header.contains("@PG\tID:mutect2-rs FilterAlignmentArtifacts\t"), "the tool's program record");
+
+    // the same records from two files (even and odd ones): merged by position, header without sample columns
+    let text = std::fs::read_to_string(data("faa/shift.vcf")).unwrap();
+    let (mut a, mut b) = (String::new(), String::new());
+    let mut n = 0;
+    for l in text.lines() {
+        if l.starts_with('#') {
+            a.push_str(l); a.push('\n'); b.push_str(l); b.push('\n');
+        } else {
+            let t = if n % 2 == 0 { &mut a } else { &mut b };
+            t.push_str(l); t.push('\n');
+            n += 1;
+        }
+    }
+    let (va, vb) = (p(&d, "a.vcf"), p(&d, "b.vcf"));
+    std::fs::write(&va, a).unwrap();
+    std::fs::write(&vb, b).unwrap();
+    let (out, bam) = (p(&d, "two.vcf"), p(&d, "two.bam"));
+    with(&["-V", &va, "-V", &vb], &out, &bam);
+    same_body(&out, "faa/expected_shift_two.body.vcf");
+    same_bam(&bam, "faa/expected_shift.bam", 220);
+
+    // read filters added, configured and disabled; no program record
+    let (out, bam) = (p(&d, "rf.vcf"), p(&d, "rf.bam"));
+    with(&["-V", &data("faa/shift.vcf"), "-RF", "ReadStrandFilter", "--keep-reverse-strand-only", "true", "--minimum-mapping-quality", "30", "-DF", "NotDuplicateReadFilter",
+           "--add-output-sam-program-record", "false"], &out, &bam);
+    same_body(&out, "faa/expected_shift_rf.body.vcf");
+    same_bam(&bam, "faa/expected_shift_rf.bam", 95);
+    let header = String::from_utf8_lossy(rust_htslib::bam::Read::header(&rust_htslib::bam::Reader::from_path(&bam).unwrap()).as_bytes()).into_owned();
+    assert!(!header.contains("@PG\tID:mutect2-rs"));
     let _ = std::fs::remove_dir_all(&d);
 }
 

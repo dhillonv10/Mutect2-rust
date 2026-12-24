@@ -14,4 +14,6 @@ m2-core = { path = "../m2-core" }
 m2-active = { path = "../m2-active" }
 m2-assembly = { path = "../m2-assembly", default-features = false }
 m2-filter = { path = "../m2-filter" }
+m2-likelihood = { path = "../m2-likelihood" }
+m2-bamout = { path = "../m2-bamout" }
 m2-bwa = { path = "../m2-bwa", default-features = false }
