@@ -203,7 +203,7 @@ Each feature was compared with GATK 4.6.1.0 run with the same arguments. "Identi
 | Feature | Arguments | Compared with GATK on | Result |
 |---|---|---|---|
 | Filtering | `FilterMutectCalls` subcommand: all filters, three threshold strategies, contamination tables, tumor segmentation, orientation priors, mitochondria and microbial modes | 53 cases (77-9,086 records each) | records, added header lines and `.filteringStats.tsv` identical |
-| Workflow tools | `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CollectF1R2Counts`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `CreateSomaticPanelOfNormals` (multi-sample VCF input, `-L`), `IndexFeatureFile` (`.vcf.gz`); `.vcf.gz` output with `.tbi`, `--create-output-variant-md5`, `--create-output-bam-md5`, `--sites-only-vcf-output` | about 130 tool runs; the whole HCC1143 tumor-normal workflow all-Rust against all-GATK (see `crates/m2-tools/NOTES.md`) | tables and VCFs identical; `.tbi` identical for the same `.vcf.gz` |
+| Workflow tools | `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CollectF1R2Counts`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `CreateSomaticPanelOfNormals` (multi-sample VCF input, `-L`), `IndexFeatureFile` (`.vcf.gz` and uncompressed VCF); `.vcf.gz` output with `.tbi`, uncompressed output with Tribble `.idx`, `--create-output-variant-md5`, `--create-output-bam-md5`, `--sites-only-vcf-output` | about 130 tool runs; the whole HCC1143 tumor-normal workflow all-Rust against all-GATK (see `crates/m2-tools/NOTES.md`) | tables and VCFs identical; `.tbi` identical for the same `.vcf.gz` |
 | Orientation model | `LearnReadOrientationModel` subcommand | 3 archives, plus the full chains below | priors tables identical |
 | F1R2 collection | `--f1r2-tar-gz`, `--f1r2-median-mq`, `--f1r2-min-bq`, `--f1r2-max-depth` | DREAM 1-4 (tumor-normal and tumor-only), NA12878 exome chr21, HCC1143 interval, multi-tumor | alt tables and ref histograms identical; alt histograms identical up to column order, which GATK itself does not keep stable |
 | CRAM and compressed FASTA | `-I x.cram`, `-R x.fa.gz` | DREAM pairs 1 and 4 and an HCC1143 interval as CRAM 3.0 | identical. GATK 4.6.1.0 refuses CRAM 3.1; those files were checked against the BAM results instead |
@@ -244,7 +244,7 @@ Known caveats of these features:
 - **Leniencies:** `mutect2-rs` does not need an index for a resource or `-V` VCF, a `.dict` next to the reference, or `-R` for `FilterMutectCalls -L`; for CRAM input it does not check that the reference contains every contig of the merged dictionary. Where GATK can be made to run by adding the missing file, the outputs are the same.
 - **Mitochondria data:** the real chrM inputs are small GATK test BAMs (at most 34 records per run). The steps of the GATK mitochondria workflow that are not Mutect2-specific (`VariantFiltration` with the blacklist mask, `LeftAlignAndTrimVariants`, `SelectVariants`, Picard liftover and merge) are not ported.
 - **Untested inputs:** more than one contamination table per sample set.
-- The VCF headers carry `##Mutect2RsCommandLine` instead of `##GATKCommandLine`. An uncompressed `.vcf` output gets no Tribble `.idx` (a `.vcf.gz` gets its `.tbi`).
+- The VCF headers carry `##Mutect2RsCommandLine` instead of `##GATKCommandLine`. An uncompressed VCF output gets a Tribble `.idx` and a `.vcf.gz` its `.tbi`, as in GATK; the `.idx` names the file's path, size and time stamp, so it is the same index as GATK's but not the same bytes unless the VCF is the same file.
 
 ## How it was validated
 
@@ -315,7 +315,6 @@ python3 benchmarks/run_tool_benchmarks.py && python3 benchmarks/make_tool_figure
 - **Ported:** Mutect2 with all of its arguments (tumor-only, tumor-normal, several tumors and normals; GVCF and BP_RESOLUTION, bamout, force-calling, mitochondria mode, F1R2 collection, linked de Bruijn graph, pileup detection, flow-based mode, DRAGstr parameters, Mutect3 dataset, every read filter and annotation, CRAM, differing sequence dictionaries), and 15 tools around it: `FilterMutectCalls`, `LearnReadOrientationModel`, `CollectF1R2Counts`, `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `IndexFeatureFile`, `FilterAlignmentArtifacts`, `BwaMemIndexImageCreator`, `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool`.
 - **Not ported:**
   - GenomicsDB: `gendb://` input of `CreateSomaticPanelOfNormals`, and `GenomicsDBImport` itself. The panel is built from a multi-sample VCF instead.
-  - A Tribble `.idx` next to an uncompressed VCF output.
   - `CalibrateDragstrModel` and `ComposeSTRTableFile` (the DRAGstr parameter file is read, not made).
   - The steps of the Broad workflows that are not Mutect2 tools: Picard (`MergeVcfs`, `MergeBamOuts`, liftover), `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants`, Funcotator, and the Mutect3 (Permutect) model itself.
   - Cloud paths (`gs://`, `s3://`).

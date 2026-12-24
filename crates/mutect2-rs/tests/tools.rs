@@ -244,6 +244,57 @@ fn tabix_index_equals_gatk() {
     }
 }
 
+/// A Tribble index split at the fields that name the indexed file: (bytes before the path, path, file size,
+/// time stamp, the rest).
+fn idx_parts(d: &[u8]) -> (Vec<u8>, String, i64, i64, Vec<u8>) {
+    assert_eq!(&d[..4], b"TIDX");
+    let end = 12 + d[12..].iter().position(|&b| b == 0).unwrap();
+    let num = |o: usize| i64::from_le_bytes(d[o..o + 8].try_into().unwrap());
+    (d[..12].to_vec(), String::from_utf8(d[12..end].to_vec()).unwrap(), num(end + 1), num(end + 9), d[end + 17..].to_vec())
+}
+
+/// The `.idx` GATK wrote next to its own uncompressed VCFs (`tribble/`: a sparse Mutect2 output with a linear index,
+/// a GVCF with an interval-tree index, an output without records, a NuMTFilterTool output; and the indexes GATK
+/// IndexFeatureFile made of two of them). An index names the file's path, size and time stamp, so the files are
+/// copied and those three fields are compared with the copy.
+#[test]
+fn tribble_index_equals_gatk() {
+    let d = scratch("tribble");
+    let mtime_ms = |path: &str| std::fs::metadata(path).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let check = |got: &[u8], expected_file: &str, copy: &str, kind: u8| {
+        let (head, path, size, ts, rest) = idx_parts(got);
+        let (ehead, _, esize, _, erest) = idx_parts(&std::fs::read(fx(expected_file)).unwrap());
+        assert!(head == ehead && rest == erest && size == esize, "{expected_file} differs");
+        assert_eq!(head[4], kind, "{expected_file}: index type");
+        assert_eq!(path, format!("file://{copy}"));
+        assert_eq!(ts, mtime_ms(copy));
+    };
+    let b37 = [("20".to_string(), 63025520i64), ("21".to_string(), 48129895)];
+    // Mutect2 stores the dictionary of the reference (the header has the contigs of the reads); a variant walker
+    // that of its input, which is what the header shows
+    for (name, dict, kind) in [("sparse.vcf", Some(&b37[..]), 1), ("blocks.g.vcf", Some(&b37[..]), 2), ("empty.vcf", Some(&b37[..]), 2), ("chrM.vcf", None, 1)] {
+        let copy = p(&d, name);
+        std::fs::copy(fx(&format!("tribble/{name}")), &copy).unwrap();
+        let got = m2_tools::tribble_index::tribble_index_bytes(Path::new(&copy), dict, None).unwrap().unwrap();
+        check(&got, &format!("tribble/{name}.idx"), &copy, kind);
+    }
+    // IndexFeatureFile: no dictionary; a .g.vcf gets a linear index with 128 kb bins
+    for name in ["sparse.vcf", "blocks.g.vcf"] {
+        let copy = p(&d, name);
+        run(&["IndexFeatureFile", "-I", &copy]);
+        check(&std::fs::read(format!("{copy}.idx")).unwrap(), &format!("tribble/{name}.IndexFeatureFile.idx"), &copy, 1);
+    }
+    // written by the tools next to an uncompressed output, unless switched off
+    let out = p(&d, "numt.vcf");
+    run(&["NuMTFilterTool", "-V", &fx("tribble/chrM.vcf"), "--autosomal-coverage", "5.5", "--max-numt-autosomal-copies", "1.5", "-O", &out, "--quiet"]);
+    let (head, path, size, ts, rest) = idx_parts(&std::fs::read(format!("{out}.idx")).unwrap());
+    assert_eq!((head[4], path, size, ts), (1, format!("file://{out}"), std::fs::metadata(&out).unwrap().len() as i64, mtime_ms(&out)));
+    assert!(rest.starts_with(b"\0\0\0\0\0\x05\0\0\0DICT:chrM\016567\0FEATURE_LENGTH_MEAN\0"), "properties");
+    run(&["NuMTFilterTool", "-V", &fx("tribble/chrM.vcf"), "--autosomal-coverage", "5.5", "-O", &p(&d, "noidx.vcf"), "--create-output-variant-index", "false", "--quiet"]);
+    assert!(!Path::new(&p(&d, "noidx.vcf.idx")).exists());
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn output_plumbing() {
     let d = scratch("plumbing");

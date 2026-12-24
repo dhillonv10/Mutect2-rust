@@ -159,7 +159,6 @@ the contaminant at the informative (hom-alt) sites, where the two capture kits d
 ## Not ported / not verified
 
 * GenomicsDB input, and GenomicsDBImport-style merging, for the panel of normals.
-* Tribble `.idx` for uncompressed VCF output.
 * `CalculateContamination`: only tables of one sample per file (what GetPileupSummaries writes).
 * GetPileupSummaries on several samples in one run agrees with GATK in the case tested (two BAMs); the
   table carries the first sample name of the header as in GATK.
@@ -172,3 +171,48 @@ the contaminant at the informative (hom-alt) sites, where the two capture kits d
 `crates/mutect2-rs/tests/tools.rs` runs the subcommands on the fixtures in `tests/data` (GATK 4.6.1.0
 outputs, about 1 MB in total) and asserts byte equality; the BAMs and the reference are the ones of
 `crates/mutect2-rs/tests/data`. Unit tests: `vcf_index.rs`.
+
+## Tribble index (`src/tribble_index.rs`, stage 8)
+
+What htsjdk writes next to an uncompressed VCF (`IndexingVariantContextWriter` with
+`DynamicIndexCreator(FOR_SEEK_TIME)`), built here from the finished file:
+
+* both candidate indexes are kept in mind and the cheaper one is written: linear (2,000-base bins, score
+  `2000 * density * ceil(longest / 2000)`) against the interval tree (75 features per interval, score 75); the
+  smaller score wins, a file without features gets the interval tree;
+* the linear index is `optimize()`d as in htsjdk (bins doubled while the fullest bin holds at most 100 features,
+  up to 1,024,000 bases); the interval tree is written in pre-order of htsjdk's red-black tree, which is
+  reproduced with its insertion and rotation rules;
+* properties in htsjdk's order: `DICT:<contig>` = length for the sequence dictionary, then
+  `FEATURE_LENGTH_MEAN`, `FEATURE_LENGTH_STD_DEV`, `MEAN_FEATURE_VARIANCE`, `FEATURE_COUNT` (Java's
+  `Double.toString`);
+* the header stores `path.toUri()` of the VCF (percent-encoded as Java does), its size and its modification
+  time in milliseconds, all read after the VCF is closed.
+
+Which dictionary: the tool's `getBestAvailableSequenceDictionary()`. For Mutect2 that is
+`--sequence-dictionary`, else the reference (while the `##contig` lines of the VCF come from the reads); for the
+variant walkers (FilterMutectCalls, FilterAlignmentArtifacts, CreateSomaticPanelOfNormals, the mitochondria
+filters) the dictionary of the input VCF, else the reference; without any dictionary no index is written, as in
+GATK. `--create-output-variant-index false` switches it off.
+
+`IndexFeatureFile` on an uncompressed VCF: the same dynamic choice without the dictionary properties; a name
+ending in `.g.vcf` gets a linear index with 128,000-base bins (`IndexFeatureFile.createAppropriateIndexInMemory`).
+
+How it was compared with GATK 4.6.1.0:
+
+* the index was computed in place for every GATK-written `*.vcf.idx` left by the earlier stages (same path, size
+  and time stamp, so the bytes must be equal): 1,790 of 1,831 identical as on-the-fly indexes (1,511 linear, 279
+  interval tree, 1.5 million features; 432 of the files had been moved after GATK wrote them, there the path and
+  time stamp were not compared), 39 of the other 41 identical as `IndexFeatureFile` indexes, and the last 2 are
+  `IndexFeatureFile` indexes of files that were moved (equal apart from the path and time stamp);
+* end to end, GATK and the port run with the same arguments, the two indexes compared field by field with the
+  file offsets shifted by the difference of the header lengths: Mutect2 (tumor-normal, GVCF, BP_RESOLUTION, no
+  records, `-O` without a VCF extension, `--sequence-dictionary`, index off), FilterMutectCalls,
+  FilterAlignmentArtifacts, CreateSomaticPanelOfNormals (2), NuMTFilterTool and MTLowHeteroplasmyFilterTool with
+  and without `##contig` lines and `-R`: 18 runs, all equivalent;
+* `IndexFeatureFile` on 6 files (sparse, dense, `.g.vcf`, no records): identical bytes;
+* paths with spaces and `+ % ~ [ ] { } ^ | & = ; , @ $ ! ' ( ) *`, `.` and `..` components and a symlinked
+  directory give the same URI as Java. Non-ASCII names could not be compared (GATK refuses them in this locale).
+
+Not the same as GATK: when a tool fails after it opened its output (for example FilterMutectCalls without the
+stats file), GATK leaves a header-only VCF with its index behind; the port leaves nothing.
