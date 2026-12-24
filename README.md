@@ -192,6 +192,14 @@ $M NuMTFilterTool -V mt.filtered.vcf --autosomal-coverage 30 -O mt.numt.vcf
 $M MTLowHeteroplasmyFilterTool -V mt.numt.vcf -O mt.final.vcf
 ```
 
+DRAGstr parameters (the STR table is made once per reference; the parameter file once per sample):
+
+```bash
+$M ComposeSTRTableFile -R ref.fasta -O ref.str.zip
+$M CalibrateDragstrModel -R ref.fasta -I sample.bam -str ref.str.zip -O sample.dragstr.txt   # --threads 4 for a parallel run
+$M Mutect2 -R ref.fasta -I sample.bam --dragstr-params-path sample.dragstr.txt -O out.vcf
+```
+
 Other modes of the caller, all with GATK's arguments: `-ERC GVCF` / `BP_RESOLUTION`, `--bam-output`, `--alleles` (force-calling), `--linked-de-bruijn-graph`, `--pileup-detection`, `--flow-mode STANDARD|ADVANCED` for flow-based (Ultima) reads, `--dragstr-params-path`, `--mutect3-dataset`, `-RF` / `-DF` / `-XRF` read filters, `-A` / `-G` / `-AX` annotations.
 
 Requirements: a Rust toolchain, a C compiler and the zlib, bzip2 and lzma headers (for htslib), `perl` and `make` (for the OpenSSL that the remote-file support builds into the binary; `cargo build --release --no-default-features --features bwa` leaves remote files out and does not need them), coordinate-sorted indexed BAM or CRAM files, and a FASTA (plain, or bgzip-compressed with `.gzi`) with a `.fai` index.
@@ -226,6 +234,7 @@ Each feature was compared with GATK 4.6.1.0 run with the same arguments. "Identi
 | Mutect3 dataset | `--mutect3-dataset`, `--mutect3-training-mode`, the three `--mutect3-*` limits | 24 runs | GATK completes 21: VCF and stats identical in all 21, dataset identical in 18; the other 3 datasets differ because GATK downsamples with an unseeded random generator (see caveats). Both programs stop on the remaining 3 inputs (unpaired reads) |
 | Alignment-artifact filter | `FilterAlignmentArtifacts` subcommand (all tool-specific arguments, `--bam-output`, several `-V`, the read-filter and interval arguments), `BwaMemIndexImageCreator` subcommand; BWA-MEM compiled in from the same Apache-2.0 bwa sources GATK's JNI library uses (cargo feature `bwa` of the `mutect2-rs` crate, on by default) | 14 runs on DREAM 1-4, HCC1143 and NA12878 WGS/exome with a chr20+21 image and a 1 Mb image, default and non-default options: 14,594 records, 311 given the `alignment` filter; 6,000 query sequences (three option sets) also aligned through GATK's own JNI library | 12 runs identical; 1 record differs in each of the other 2 (see caveats). Alignments identical. Image identical except pointer bytes that also differ between GATK runs |
 | Mitochondria tools | `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` subcommands | 42 tool runs on 6 VCFs (6-1,698 records); 5 chains call, filter, NuMT, low-het on real chrM reads (GATK test BAMs, 4-34 records each) | identical, every intermediate file |
+| DRAGstr tools | `ComposeSTRTableFile` (`--decimation`, `--max-period`, `--max-repeats`, `--generate-sites-text-output`, intervals) and `CalibrateDragstrModel` (`--threads` / `--parallel` / `--shard-size`, `--force-estimation`, `--down-sample-size`, the grids and thresholds of the estimator, `--pileup-padding`, `--sampling-min-mq`, `-md`, `--debug-sites-output`, intervals, CRAM, several `-I`) | 12 STR tables (b37 and hg38, up to the whole hg38 genome: 6.9 million sites); 54 calibrations of 18 BAM and CRAM files (WGS, exome, DREAM, HCC1143, hg38 slices), 9 of them parallel; 10 chains table, parameters, Mutect2 against the all-GATK chain | every file inside the table zip identical (the zip itself differs: time stamps, compression, command line; see `crates/m2-tools/NOTES.md`); the whole-genome table also equals the one the Broad publishes for hg38; parameter files and per-site debug tables identical; the 10 Mutect2 VCFs and `.stats` identical |
 | Combinations | mitochondria + GVCF, `--alleles` + GVCF or bamout, CRAM + bamout, F1R2 + GVCF, and others | 19 runs | identical |
 | Full chains | call with F1R2, learn priors, filter; and mitochondria call, filter | DREAM pair 4, HCC1143 pair, NA12878, HCC1143 | every intermediate and final file identical to the all-GATK chain |
 
@@ -267,7 +276,7 @@ Each stage was ported from the GATK/htsjdk Java source and checked against the r
 | `m2-mito` | `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` | see the feature table |
 | `mutect2-rs` | the threaded command-line pipeline, the argument parser, the subcommands | end-to-end runs above |
 
-`cargo test --release --workspace` runs 222 test functions; most are fixture-driven differential tests whose expected values were produced by the GATK jar. Six more are ignored by default because they need large fixtures that are not in the repository. Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
+`cargo test --release --workspace` runs 240 test functions; most are fixture-driven differential tests whose expected values were produced by the GATK jar. Six more are ignored by default because they need large fixtures that are not in the repository. Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
 
 ### Re-verification of the final build
 
@@ -313,13 +322,12 @@ python3 benchmarks/run_tool_benchmarks.py && python3 benchmarks/make_tool_figure
 
 ## Scope and limitations
 
-- **Ported:** Mutect2 with all of its arguments (tumor-only, tumor-normal, several tumors and normals; GVCF and BP_RESOLUTION, bamout, force-calling, mitochondria mode, F1R2 collection, linked de Bruijn graph, pileup detection, flow-based mode, DRAGstr parameters, Mutect3 dataset, every read filter and annotation, CRAM, differing sequence dictionaries), and 15 tools around it: `FilterMutectCalls`, `LearnReadOrientationModel`, `CollectF1R2Counts`, `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `IndexFeatureFile`, `FilterAlignmentArtifacts`, `BwaMemIndexImageCreator`, `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool`.
+- **Ported:** Mutect2 with all of its arguments (tumor-only, tumor-normal, several tumors and normals; GVCF and BP_RESOLUTION, bamout, force-calling, mitochondria mode, F1R2 collection, linked de Bruijn graph, pileup detection, flow-based mode, DRAGstr parameters, Mutect3 dataset, every read filter and annotation, CRAM, differing sequence dictionaries), and 17 tools around it: `FilterMutectCalls`, `LearnReadOrientationModel`, `CollectF1R2Counts`, `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `IndexFeatureFile`, `FilterAlignmentArtifacts`, `BwaMemIndexImageCreator`, `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool`, `ComposeSTRTableFile`, `CalibrateDragstrModel`.
 - **Not ported:**
   - GenomicsDB: `gendb://` input of `CreateSomaticPanelOfNormals`, and `GenomicsDBImport` itself. The panel is built from a multi-sample VCF instead.
-  - `CalibrateDragstrModel` and `ComposeSTRTableFile` (the DRAGstr parameter file is read, not made).
   - The steps of the Broad workflows that are not Mutect2 tools: Picard (`MergeVcfs`, `MergeBamOuts`, liftover), `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants`, Funcotator, and the Mutect3 (Permutect) model itself.
   - Remote *outputs* (`-O gs://...`), requester-pays buckets and `hdfs://`. A remote CRAM needs a local reference. Remote reads use the credentials htslib finds (`GCS_OAUTH_TOKEN`, the AWS variables and files); anonymous access to public data works when none is set.
-- **Cannot be reproduced exactly** (GATK itself is not deterministic there): Mutect3 dataset downsampling, vertex names in `--graph-output`, the choice among equally good realignments in `FilterAlignmentArtifacts` (2 of 14,594 records), `--independent-mates` pair order, the column order of F1R2 alt histograms.
+- **Cannot be reproduced exactly** (GATK itself is not deterministic there): Mutect3 dataset downsampling, the bytes of the `ComposeSTRTableFile` zip (time stamps; its contents are identical), vertex names in `--graph-output`, the choice among equally good realignments in `FilterAlignmentArtifacts` (2 of 14,594 records), `--independent-mates` pair order, the column order of F1R2 alt histograms.
 - **Validation breadth:** development used human b37 chr20/21 data from five sample sets. A later campaign ([docs/realism.md](docs/realism.md)) compared with GATK on hg38 (alt, decoy and HLA contigs, chrM), a 1000 Genomes exome, CRAM, the BAMs of GATK's own test suite, random argument combinations and malformed inputs; it lists the 14 bugs that were fixed and the differences that remain. Whole genomes, deep whole exomes, long reads, real flow-based samples and other species are untested.
 - **Hardware:** bit-identity with GATK's default native PairHMM was established on an AVX-512 machine. GATK forced onto its AVX (non-512) kernel gives the same output as stock GATK on all 15 validation configurations ([docs/realism.md](docs/realism.md)); a machine without AVX-512 was not available; `--pair-hmm-implementation LOGLESS_CACHING` reproduces GATK's Java kernel (to 1 ulp).
 - **Downsampling path:** the DREAM BAMs never trigger the default 50-reads-per-start downsampler; that code path was verified against GATK by forcing a lower threshold at the traversal stage, not through a default end-to-end run known to exercise it.

@@ -227,7 +227,7 @@ m2-genotype notes for the verification status.
   initializePCRErrorModel` / `applyPCRErrorModel` order), the gap-continuation penalty is the table's `gcp`.
   `--dragstr-het-hom-ratio` is parsed and unused by Mutect2 (it only feeds HaplotypeCaller's genotype priors);
   `--dont-use-dragstr-pair-hmm-scores` turns the scores off. `CalibrateDragstrModel` / `ComposeSTRTableFile` are
-  NOT ported: the parameter file has to come from GATK.
+  ported in `m2-tools` (stage 9); `DragstrParams::default_params()` and `to_text()` here are what they write.
 * `--likelihood-calculation-engine FlowBased` (`flow.rs`: `FlowBasedRead`, `FlowBasedHaplotype`,
   `FlowBasedAlignmentLikelihoodEngine`) and `FlowBasedHMM` (`FlowBasedHMMEngine` + `FlowBasedPairHMM`), with every
   `--flow-*` matrix argument. The reads carry their `tp` / `t0` tags in `Read::base_ins_quals` /

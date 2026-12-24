@@ -17,7 +17,7 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/engine-b` | done, merged |
 | 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `p3/final` | done |
 | 8 | Leftovers: FilterAlignmentArtifacts `--bam-output`/read filters/multiple `-V`, `GetNormalArtifactData --max-depth-per-sample`, Tribble `.idx`, `kr`/`ti` flow tags, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL`, streaming resources without `-L`, cloud paths | `p4/leftovers` | done, merged |
-| 9 | DRAGstr tools: `ComposeSTRTableFile`, `CalibrateDragstrModel` | `p4/dragstr` | in progress |
+| 9 | DRAGstr tools: `ComposeSTRTableFile`, `CalibrateDragstrModel` | `p4/dragstr` | done |
 | 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `MergeVcfs`, `MergeSamFiles`/`SortSam` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | not started |
 | 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | not started |
 | 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | not started |
@@ -69,7 +69,10 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
    `--pair-hmm-implementation ORIGINAL`; resources streamed instead of loaded whole when no `-L` is given;
    `gs://`/`s3://`/`http(s)://` inputs through htslib where GATK supports them.
 9. **DRAGstr tools.** `ComposeSTRTableFile` and `CalibrateDragstrModel`, verified by producing parameter files
-   identical to GATK's and then calling with them.
+   identical to GATK's and then calling with them. Done: 12 STR tables (the contents of the zip; the zip bytes
+   carry time stamps), 54 calibrations (9 parallel) and 10 chains into Mutect2 identical to GATK 4.6.1.0 on b37
+   and hg38; details in `crates/m2-tools/NOTES.md`. Neither tool uses a random generator. Left out: a
+   `--sequence-dictionary` that differs from the reference's.
 10. **Workflow tools.** The non-Mutect2 steps of the Broad `mutect2.wdl` and mitochondria WDL, each with at least
     the arguments those WDLs use plus their common options, verified against GATK/Picard as bundled in
     GATK 4.6.1.0. Done when both WDLs can be run end to end with `mutect2-rs` only and match GATK.
@@ -84,7 +87,7 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
 
 - FIXED in stage 5: `--alleles` on NA12878 WGS 20:10036000-10039000 with `very-small-gnomad.vcf`: last digit of AF differs from GATK in an STR (16 lines). Present on `main` before stage 3. Fix in stage 5.
 - DONE in stage 6: pileup-detection bad-read tolerance and phred threshold.
-- Mutect3 dataset downsampling cannot match GATK (unseeded RNG in GATK). CalibrateDragstrModel / ComposeSTRTableFile not ported.
+- Mutect3 dataset downsampling cannot match GATK (unseeded RNG in GATK). CalibrateDragstrModel / ComposeSTRTableFile: DONE in stage 9.
 - `--graph-output` is structurally equal to GATK, not byte-identical (GATK names vertices by JVM identity hash).
 
 - DONE in stage 8: FilterAlignmentArtifacts `--bam-output`, read-filter arguments and multiple `-V`. 2 of 14,594 records differ where GATK itself is order-dependent.

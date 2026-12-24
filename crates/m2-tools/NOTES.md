@@ -263,6 +263,20 @@ compared with GATK's exactly.
   quality and the supplementary count. The reads are buffered as GATK does (read up to the first read that starts
   after the site, forget those that end before it); the buffer is kept sorted by start, so one site costs the
   reads near it and not the whole buffer (the first cut scanned all of it: minutes on an exome).
+* **Equivalent-read sets, a GATK quirk that is reproduced.** GATK's buffer keeps, per start and end, a map from
+  `EquivalentReadSet.hashCode(read)` to a set of reads, and joins a read to the set of its hash without
+  comparing it (`belongs` is never called). The hash is `31 * (Boolean.hashCode(supplementary) + mq) +
+  cigar.hashCode()`, and `Boolean.hashCode` is 1231 / 1237, so a supplementary read of mapping quality q + 6 and
+  a primary read of quality q with the same CIGAR, start and end are one set, counted with the flag, quality and
+  CIGAR of the set's example read. The example is the newest read while the node has one set (the merge function
+  copies the new read's map and adds the old count to it) and the first read once it has several. On deep decoy
+  contigs this changes supplementary counts (4 of 6,938,356 sites in the hg38 HCC1143 run) and can change the
+  lowest mapping quality. The port does the same, set for set. `CigarOperator.hashCode()` is an identity hash
+  that changes between JVM runs; fixed 31-bit numbers stand in for it, which is exact for CIGARs with the same
+  operators (the operator hashes cancel) and as (un)likely to collide as GATK itself, 1 in 2^31 per pair, for
+  CIGARs with different operators.
+* Several `-I`: the reads are merged like htsjdk's `MergingSamRecordIterator` (start, strand, name, flags,
+  mapping quality, mate, insert size), because the order within one start decides the example of a set.
 * Per period and repeat count: down-sample to `--down-sample-size` with the mask bits, then keep the sites with
   `--minimum-depth` and `--sampling-min-mq`. Too few sites in any of the combinations of
   `MINIMUM_CASES_BY_PERIOD_AND_LENGTH`: the default parameters (`DragstrParams.DEFAULT`) are written with
@@ -281,9 +295,84 @@ compared with GATK's exactly.
 * `--debug-sites-output` writes the fate of every site. In a parallel run GATK writes the `downsampled-out` lines
   from a hash set, in no stable order; the port writes them in table order. The `used` and `skipped` lines are in
   GATK's order.
+* A table whose periods exceed `--max-period` is an error (GATK: `ArrayIndexOutOfBoundsException`); inputs of
+  more than one sample are refused with GATK's message.
 * Not supported: a `--sequence-dictionary` other than the reference's. A STR table at a remote path
-  (`gs://` ...) is copied to the temporary directory first.
+  (`gs://` ...) is copied to the temporary directory first (checked with the Broad's public hg38 table).
 
 ### Verification against GATK 4.6.1.0
 
-VERIFICATION_PLACEHOLDER
+Comparisons leave out the `commandLine` line of `summary.txt` and of the parameter file. Scripts were kept in the
+session scratch directory, not in the repository; the commands are of the form shown in
+`tests/data/dragstr/gen.sh.txt`.
+
+ComposeSTRTableFile, every entry of the zip identical (12 of 12):
+
+| reference | arguments | sites written |
+|---|---|--:|
+| b37 chr20+21 | defaults | 220,389 |
+| b37 chr20+21 | `--decimation` file (light) | 2,956,311 |
+| b37 chr20+21 | `--decimation` file with comments and mixed white space, `--max-period 10 --max-repeats 30` | 102,676 |
+| b37 chr20+21 | `--decimation NONE`, two `-L`, `--generate-sites-text-output` | 1,914,236 |
+| b37 chr20+21 | `--max-period 3 --max-repeats 5 -L 20` | 105,407 |
+| b37 chr20+21 | `--max-period 20 --max-repeats 100 --decimation none -L 21` | 19,071,314 |
+| b37 chr20+21 | `--max-period 1 --max-repeats 1`, abutting `-L`, `-imr OVERLAPPING_ONLY` | 2,856 |
+| b37 chr20+21 | overlapping `-L`, `-XL`, `-ip 50` | 1,123 |
+| hg38 chr20+21 | defaults | 238,240 |
+| hg38, all 3,366 contigs (`.fasta.gz`) | `--decimation NONE`, `-L` on chr17, chr6 and an alt contig | 11,358,735 |
+| b37 with decoy (`.fasta.gz`) | `--decimation NONE -L 20:1-8000000 -L MT` | 4,365,112 |
+| hg38, all 3,366 contigs (`.fasta.gz`) | defaults: the whole genome | 6,938,356 |
+
+The whole-genome table also has the same entries, byte for byte, as the hg38 table the Broad publishes
+(`gs://gcp-public-data--broad-references/hg38/v0/Homo_sapiens_assembly38.str`, made in 2020).
+
+CalibrateDragstrModel, parameter file identical and `--debug-sites-output` byte-identical (45 of 45 sequential
+runs; 220,389 to 11,358,735 sites each): NA12878 WGS, NA12878 exome, HCC1143 tumor and normal, DREAM tumors 1, 3,
+4 and normals 2, 4 on b37 chr20+21 with the default, light, heavy and undecimated tables; hg38 HCC1143 tumor and
+normal slices, an hg38 NA12878 BAM, a 1000 Genomes exome slice, K-562 and a DRAGEN example BAM on the full
+references; with and without `--force-estimation` (35 runs estimate, 10 write the defaults); `-L` / `-XL` / `-ip`; `--down-sample-size 512`; other grids (`--gp-values`,
+`--api-values`, `--gop-values`, `--het-to-hom-ratio`, `--min-loci-count`, `--api-mono-threshold`);
+`--pileup-padding`, `--sampling-min-mq`, `-md`; `--max-period` / `--max-repeats` with the matching table; CRAM
+input; two `-I` (one sample in two files, and one BAM split at random into two, in both orders); reads with `XQ`
+tags (added to a DREAM BAM: 21,922 sites change, as in GATK); a BAM with the full hg38 dictionary on a two-contig
+reference and table.
+
+Parallel runs (9 of 9): `--threads 2`, `4`, `3 --shard-size 250000`, `--parallel`, `--threads 1 --parallel
+--shard-size 5000000`, `--threads 4 --shard-size 300000` with `-L`, `--threads 2 --shard-size 100` (35,000
+shards), `--threads 4` on hg38 twice. Parameter files identical; `used` and `skipped` lines of the sites file
+identical and in the same order; `downsampled-out` lines identical as a set.
+
+Same error in both programs (3): two inputs of different samples (twice), a table with longer periods than
+`--max-period`.
+
+End to end (10 of 10): GATK ComposeSTRTableFile, GATK CalibrateDragstrModel, GATK Mutect2 against the three
+`mutect2-rs` subcommands in a row. VCF (all lines but the command-line header) and `.stats` identical: NA12878
+WGS (465 and 39 records), NA12878 exome (501 and 257), DREAM pair 4 tumor-normal (179), DREAM tumor 1 (69),
+HCC1143 tumor-normal (9), HCC1143 tumor-only with a germline resource (95), hg38 HCC1143 tumor-normal on chr17
+(19) and tumor-only on chr6 (455); 8 with estimated parameters, 2 with the defaults the tool falls back to.
+The parameters matter: on the WGS interval 248 of the 465 records differ from a run without them.
+
+Wall time on 4 cores (GATK 4.6.1.0 with its JVM start-up of about 2 s):
+
+| | GATK | mutect2-rs |
+|---|--:|--:|
+| ComposeSTRTableFile, b37 chr20+21 (111 Mb) | 9.9 s | 5.3 s |
+| ComposeSTRTableFile, hg38 whole genome (3.2 Gb) | 273 s | 159 s |
+| CalibrateDragstrModel, NA12878 WGS chr20+21, default table | 4.0 s | 0.6 s |
+| CalibrateDragstrModel, HCC1143 tumor chr20+21, default table | 9.4 s | 2.8 s |
+| CalibrateDragstrModel, hg38 HCC1143 tumor slice, whole-genome table | 47 s | 10 s |
+| CalibrateDragstrModel `--threads 4`, hg38 HCC1143 normal slice, whole-genome table | 43 s | 5 s |
+
+ComposeSTRTableFile is single-threaded in both programs.
+
+### Not done / not verified
+
+* The zip is not byte-identical (see above); its contents are.
+* `--sequence-dictionary` with other contigs than the reference's.
+* No whole-genome BAM was calibrated (none is available here): the largest inputs are 20+21 at 30-60x and
+  slices of hg38. The default table samples few sites on two chromosomes, so most of those runs needed
+  `--force-estimation` or a denser table to reach the estimator, as they do in GATK.
+* Remote paths: only the STR table was tried remotely (Rust against Rust with the local copy).
+
+Tests: `crates/mutect2-rs/tests/dragstr.rs` (3 tables, 4 calibrations and the chain into Mutect2 on the mini
+reference, against the GATK files of `tests/data/dragstr`, 0.5 MB); unit tests in the three modules.

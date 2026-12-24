@@ -179,3 +179,19 @@ aux reader therefore runs with `CRAM_OPT_DECODE_MD` off (and gets the reference 
   Details and counts are in the m2-likelihood, m2-genotype, m2-assembly and m2-bamout notes.
 * Tests: `tests/engine_b.rs` (7 tests, 1 and 4 threads) on `tests/data/engb` (1.7 MB: an Ultima fixture cut from
   GATK's `add_flow_snvq_input.bam`, a DRAGstr parameter file, the GATK outputs; commands in `gen.sh.txt`).
+
+## DRAGstr tools (p4/dragstr, stage 9)
+
+* `src/tools_cmd.rs`: the `ComposeSTRTableFile` and `CalibrateDragstrModel` subcommands with GATK's argument
+  names (`-str` / `--str-table-path`, `--decimation`, `--max-period`, `--max-repeats`,
+  `--generate-sites-text-output`, `--parallel`, `--threads`, `--shard-size`, `--down-sample-size`,
+  `--force-estimation`, `--debug-sites-output`, the `--gp-values` / `--api-values` / `--gop-values` grids,
+  `--het-to-hom-ratio`, `--min-loci-count`, `--api-mono-threshold`, `-md`, `--pileup-padding`,
+  `--sampling-min-mq`) and the interval arguments. The code is in `m2-tools` (`compose_str_table.rs`,
+  `calibrate_dragstr.rs`, `str_table.rs`); what was compared with GATK is in `crates/m2-tools/NOTES.md`.
+* Engine arguments: the ones without effect are dropped as for the other tools (`tool_args.rs`); the read-filter
+  arguments are accepted by CalibrateDragstrModel and do nothing, as in GATK, where the tool reads the
+  alignments itself. `--sequence-dictionary` is accepted when it lists the contigs of the reference.
+* The `commandLine` lines these tools write (`summary.txt` in the table, the header of the parameter file) say
+  `mutect2-rs <Tool> <arguments as typed>`; GATK writes its own command line there. Nothing reads them.
+* Tests: `tests/dragstr.rs` (2 tests) on `crates/m2-tools/tests/data/dragstr`.
