@@ -218,7 +218,7 @@ Checked against GATK 4.6.1.0 on `gs://gatk-best-practices/somatic-b37` and `soma
 anonymously): Mutect2 tumor-normal with reference, both BAMs, gnomAD and panel remote (hg38 tabix resources; b37
 plain resources copied; b37 14 GB gnomAD and 728 MB WGS panel through their Tribble indexes), tumor-only with
 `https://` BAM and resources (b37, hg38), a 3 Mb tumor-only run (344 records), `GetPileupSummaries` (b37 with
-plain `-V`/`-L`, hg38 with `.vcf.gz`), `FilterMutectCalls -R gs://`: 10 runs, all identical. GATK fails when the
+plain `-V`/`-L`, hg38 with `.vcf.gz`), `FilterMutectCalls -R gs://`: 9 runs, all identical. GATK fails when the
 reference itself is an `https://` URL; the port reads it. `s3://1000genomes/...` (no GATK support): 773 records
 equal to the run on the local copy of the same reads. `crates/mutect2-rs/tests/remote.rs` repeats the plumbing
 without the network (a range-request HTTP server on the loopback interface).

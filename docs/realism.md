@@ -239,7 +239,7 @@ None of these changes a call on input that both programs accept. They are differ
    "cannot be specified more than once". Reproducer: `mutect2-rs CalculateContamination -I a.table
    -I b.table -O x`. (Fixed for Mutect2 only, bug 8.) `-name=value` with a single dash is accepted by
    `mutect2-rs` and rejected by GATK.
-7. *(closed in stage 8)* **`--kmer-size 0`** was rejected by `mutect2-rs`; GATK skips the size (a reference always "repeats" the empty kmer) and assembles with the other sizes or the +10 expansions. The port now does the same: 11 runs identical (DREAM 1 and 4, HCC1143, the `rob.sh` case with 115 records, with other sizes, `--dont-increase-kmer-sizes-for-cycles`, `--linked-de-bruijn-graph`), and with `--allow-non-unique-kmers-in-ref` both stop with "kmerSize must be > 0 but got 0".
+7. *(closed in stage 8)* **`--kmer-size 0`** was rejected by `mutect2-rs`; GATK skips the size (a reference always "repeats" the empty kmer) and assembles with the other sizes or the +10 expansions. The port now does the same: 10 runs identical (DREAM 1 and 4, HCC1143, the `rob.sh` case with 115 records, with other sizes, `--dont-increase-kmer-sizes-for-cycles`, `--linked-de-bruijn-graph`), and with `--allow-non-unique-kmers-in-ref` both stop with "kmerSize must be > 0 but got 0".
 8. *(closed in stage 6)* **Mutect3 dataset output** (`--mutect3-dataset`, `--mutect3-training-mode`) is ported. What remains: where GATK downsamples the reads of a datum it uses an unseeded random generator, so that part of the dataset cannot be reproduced (two GATK runs differ too).
 9. **CRAM and merged dictionaries.** When several inputs have different contig lists and one is a CRAM, GATK requires the reference to contain every contig of the merged dictionary; `mutect2-rs` only needs the contigs it reads.
 
@@ -293,10 +293,10 @@ What was added after the campaign above, each item compared with GATK 4.6.1.0 on
 | `GetNormalArtifactData --max-depth-per-sample` (`m2-tools`) | 12 runs | identical |
 | Tribble `.idx` next to uncompressed VCF outputs, `IndexFeatureFile` on uncompressed VCF (`m2-tools`) | 1,831 index files written by GATK recomputed in place; 14 end-to-end outputs | 1,829 byte-identical, 2 are indexes of files that were moved afterwards; end to end the same fields (the bytes contain the output path and its modification time) |
 | `ti` and `kr`/`kh`/`kf`/`kd` flow matrix tags (`m2-likelihood`) | 28 Mutect2 runs, 2 bamouts | identical. GATK's test data has no such reads: the inputs are two flow BAMs rewritten into these formats by a script |
-| `--kmer-size 0` (open difference 7) | 11 runs | identical; with `--allow-non-unique-kmers-in-ref` both stop |
+| `--kmer-size 0` (open difference 7) | 10 runs | identical; with `--allow-non-unique-kmers-in-ref` both stop |
 | `--pair-hmm-implementation ORIGINAL` and `EXACT` (`m2-math`) | 400 read/haplotype pairs against GATK's `Log10PairHMM` class, 8 Mutect2 runs | bit-identical; identical |
 | Resources read on demand (open difference 1, `m2-genotype`) | 61 runs: 9 b37 and 8 hg38 configurations in three modes, 5 through a Tribble index in two modes | identical. Genome-wide on hg38 (`-L` for the 25 primary contigs): identical, GATK 501 s, port 7.8 s. Without any `-L` GATK runs out of heap (6 and 11 GB) in the decoy contigs |
-| Remote inputs (`m2-core/src/remote.rs`) | 10 runs on `gs://gatk-best-practices` (b37 and hg38) with `gs://` and `https://` paths | identical. GATK fails on an `https://` reference ("non-IUPAC base '0'"), the port reads it. `s3://` cannot be compared (GATK has no S3 support): equal to the local copy |
+| Remote inputs (`m2-core/src/remote.rs`) | 9 runs on `gs://gatk-best-practices` (b37 and hg38) with `gs://` and `https://` paths | identical. GATK fails on an `https://` reference ("non-IUPAC base '0'"), the port reads it. `s3://` cannot be compared (GATK has no S3 support): equal to the local copy |
 
 Remaining differences found in this stage:
 
