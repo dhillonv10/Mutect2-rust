@@ -161,6 +161,35 @@ impl VariantIntervals {
     }
 }
 
+/// The reference of the orientation-bias filter: a plain FASTA through `m2_core`, a bgzip-compressed one
+/// (`.fai` + `.gzi`) through the reader of the caller.
+enum AnyReference { Plain(m2_core::reference::Reference), Compressed(m2_active::reference::Reference) }
+
+impl AnyReference {
+    fn open(path: &str) -> Res<AnyReference> {
+        let mut magic = [0u8; 2];
+        let n = std::io::Read::read(&mut std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?, &mut magic)?;
+        Ok(if n == 2 && magic == [0x1f, 0x8b] { AnyReference::Compressed(m2_active::reference::Reference::open(path)?) } else { AnyReference::Plain(m2_core::reference::Reference::open(path)?) })
+    }
+}
+
+impl m2_filter::engine::RefSource for AnyReference {
+    fn fetch(&mut self, contig: &str, start: i64, end: i64) -> Option<Vec<u8>> {
+        match self {
+            AnyReference::Plain(r) => r.fetch(contig, start, end),
+            AnyReference::Compressed(r) => {
+                let tid = r.dict().tid(contig)?;
+                let seq = r.contig(tid).ok()?;
+                let (s, e) = ((start.max(1) - 1) as usize, (end.max(0) as usize).min(seq.len()));
+                Some(if s < e { seq[s..e].to_vec() } else { Vec::new() })
+            }
+        }
+    }
+    fn contig_len(&self, contig: &str) -> Option<i64> {
+        match self { AnyReference::Plain(r) => m2_filter::engine::RefSource::contig_len(r, contig), AnyReference::Compressed(r) => r.contig_len(contig) }
+    }
+}
+
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
     let argv: Vec<String> = std::env::args().skip(2).collect();
@@ -273,7 +302,7 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
     let output_filter = ivs.apply(&mut input, reference.as_deref())?;
 
     let mut reference_handle = match (&reference, a.read_orientation_prior_tar_gzs.is_empty()) {
-        (Some(r), false) => Some(m2_core::reference::Reference::open(r)?),
+        (Some(r), false) => Some(AnyReference::open(r)?),
         (None, false) => return Err("-R is required with --orientation-bias-artifact-priors".into()),
         _ => None,
     };

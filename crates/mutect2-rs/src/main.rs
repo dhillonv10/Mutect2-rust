@@ -6,7 +6,7 @@
 
 use m2_active::{Params as ActiveParams, Traversal};
 use m2_assembly::{assemble_and_trim_given, AssemblyParams, AssemblyWorkspace, NoObserver, RegionInput};
-use m2_core::reference::Reference;
+use m2_active::reference::Reference; // reads plain and bgzip-compressed FASTA
 use m2_core::Loc;
 use m2_genotype::resources::ActiveRegionResources;
 use m2_genotype::{call_mutations_given, write_stats, GenotypingContext, VariantRecord, VcfSites, VcfWriter};

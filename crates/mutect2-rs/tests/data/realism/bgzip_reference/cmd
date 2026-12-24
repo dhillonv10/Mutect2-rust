@@ -1,0 +1,12 @@
+Mutect2
+-R
+{D}/ref.fa.gz
+-I
+{S}/tumor.bam
+-I
+{S}/normal.bam
+-normal
+G15512.prenormal.sorted
+-O
+{O}
+--quiet
