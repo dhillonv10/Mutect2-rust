@@ -16,8 +16,15 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 5 | Realism campaign (no new features; find and fix bugs) | `p3/realism` | done, merged (see docs/realism.md) |
 | 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/engine-b` | done, merged |
 | 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `p3/final` | done |
+| 8 | Leftovers: FilterAlignmentArtifacts `--bam-output`/read filters/multiple `-V`, `GetNormalArtifactData --max-depth-per-sample`, Tribble `.idx`, `kr`/`ti` flow tags, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL`, streaming resources without `-L`, cloud paths | `p4/leftovers` | in progress |
+| 9 | DRAGstr tools: `ComposeSTRTableFile`, `CalibrateDragstrModel` | `p4/dragstr` | not started |
+| 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `MergeVcfs`, `MergeSamFiles`/`SortSam` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | not started |
+| 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | not started |
+| 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | not started |
+| 13 | Final pass 2: re-verification, README, benchmarks | `p4/final` | not started |
 
-All seven stages are done. Update this table if a stage is added.
+Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not ported. Out of scope: the Mutect3
+(Permutect) model itself, which is a separate PyTorch project, not part of GATK.
 
 ## Stages
 
@@ -54,6 +61,24 @@ All seven stages are done. Update this table if a stage is added.
    with different sequence dictionaries are merged as htsjdk does (they were refused before), and the
    locus-walker tools take the read-filter arguments (`CreateSomaticPanelOfNormals` takes `-L`). Benchmarks of
    the modes and companion tools: `benchmarks/run_tool_benchmarks.py`, `benchmarks/results/tools_*.tsv`.
+
+8. **Leftovers.** Everything small in the stage 7 "Not ported" list and the open differences of
+   docs/realism.md that can be closed: FilterAlignmentArtifacts `--bam-output`, read-filter arguments and
+   multiple `-V`; `GetNormalArtifactData --max-depth-per-sample` (GATK's shared random generator);
+   Tribble `.idx` for uncompressed VCF output; `kr`/`ti` flow tags; `--kmer-size 0`;
+   `--pair-hmm-implementation ORIGINAL`; resources streamed instead of loaded whole when no `-L` is given;
+   `gs://`/`s3://`/`http(s)://` inputs through htslib where GATK supports them.
+9. **DRAGstr tools.** `ComposeSTRTableFile` and `CalibrateDragstrModel`, verified by producing parameter files
+   identical to GATK's and then calling with them.
+10. **Workflow tools.** The non-Mutect2 steps of the Broad `mutect2.wdl` and mitochondria WDL, each with at least
+    the arguments those WDLs use plus their common options, verified against GATK/Picard as bundled in
+    GATK 4.6.1.0. Done when both WDLs can be run end to end with `mutect2-rs` only and match GATK.
+11. **GenomicsDB.** `GenomicsDBImport` and reading `gendb://` workspaces in `CreateSomaticPanelOfNormals`.
+    GenomicsDB is MIT-licensed C++; FFI behind a cargo feature or a reader of the on-disk format, whichever
+    can be verified. Done when the PoN built through GenomicsDB equals GATK's.
+12. **Funcotator.** Largest item: data sources, GENCODE parsing, VCF and MAF output. Ported last so the rest
+    does not wait on it; done when Funcotator output on the public data sources equals GATK's.
+13. **Final pass 2.** As stage 7.
 
 ## Open items carried forward
 
