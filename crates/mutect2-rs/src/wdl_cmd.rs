@@ -21,6 +21,7 @@ pub fn dispatch() -> Option<Res<()>> {
         "SplitIntervals" => split_intervals,
         "VariantFiltration" => return Some(variant_filtration(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "LeftAlignAndTrimVariants" => return Some(left_align_and_trim(&crate::argv::args().skip(2).collect::<Vec<_>>())),
+        "SelectVariants" => return Some(select_variants(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "MergeVcfs" => return Some(merge_vcfs(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         _ => return None,
     };
@@ -543,6 +544,121 @@ pub fn left_align_and_trim(argv: &[String]) -> Res<()> {
     w.finish(output_filter)?;
     if !w.quiet {
         eprintln!("LeftAlignAndTrimVariants: {} records read, {} written, {} realigned or trimmed -> {output}", summary.records_in, summary.records_out, summary.realigned);
+    }
+    Ok(())
+}
+
+const SELECT_VARIANTS_USAGE: &str = "mutect2-rs SelectVariants - port of GATK SelectVariants\n\n\
+usage: mutect2-rs SelectVariants -V in.vcf -O out.vcf [-select EXPR ...] [-sn SAMPLE ...] [--exclude-filtered] ...\n\n\
+  -select, --select EXPR             JEXL expression on the variant (see VariantFiltration --help); a record is kept\n\
+                                     if any expression matches\n\
+  -select-genotype, --select-genotype-expressions EXPR   kept if the expression matches for any genotype\n\
+  -invert-select                     keep the records no expression matches\n\
+  -jexl-first, --apply-jexl-filters-first   apply the expressions before the samples are subset\n\
+  -sn, --sample-name NAME            keep this sample (repeat; a file ending in .args holds one name per line)\n\
+  -se, --sample-expressions REGEX    keep the samples the expression matches\n\
+  -xl-sn, --exclude-sample-name NAME  -xl-se, --exclude-sample-expressions REGEX\n\
+  --allow-nonoverlapping-command-line-samples\n\
+  -select-type, --select-type-to-include TYPE   NO_VARIATION, SNP, MNP, INDEL, SYMBOLIC, MIXED (repeat)\n\
+  -xl-select-type, --select-type-to-exclude TYPE   --ignore-non-ref-in-types\n\
+  -restrict-alleles-to, --restrict-alleles-to ALL|BIALLELIC|MULTIALLELIC\n\
+  --exclude-filtered  --exclude-non-variants  --remove-unused-alternates  --preserve-alleles\n\
+  --keep-original-ac  --keep-original-dp  --set-filtered-gt-to-nocall\n\
+  -ids, --keep-ids ID   -xl-ids, --exclude-ids ID   (repeat, or a .args file)\n\
+  --max-indel-size N  --min-indel-size N\n\
+  --max-filtered-genotypes N  --min-filtered-genotypes N  --max-fraction-filtered-genotypes X\n\
+  --min-fraction-filtered-genotypes X  --max-nocall-number N  --max-nocall-fraction X\n\
+  -fraction, --select-random-fraction X   a random subset, the one GATK selects (same generator and seed)\n\
+  -DA, --drop-info-annotation KEY   -DGA, --drop-genotype-annotation KEY\n\
+  --fail-on-unsorted-genotype\n\
+  With -sn the AC, AN, AF and DP of the records are recomputed for the samples kept; alleles no sample carries\n\
+  are removed with --remove-unused-alternates (PLs, GQ and AD follow; ploidy 1 and 2).\n\
+Not ported: --concordance, --discordance, --mendelian-violation (and -ped), --remove-fraction-genotypes (GATK\n\
+draws from an unseeded generator), --fully-decode, GenomicsDB inputs.\n";
+
+/// The values of a collection argument: a value that names a `.args` file stands for its lines.
+fn expand_args_file(value: String) -> Res<Vec<String>> {
+    if value.ends_with(".args") && Path::new(&value).is_file() {
+        Ok(std::fs::read_to_string(&value)?.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect())
+    } else {
+        Ok(vec![value])
+    }
+}
+
+/// `mutect2-rs SelectVariants <args>`
+pub fn select_variants(argv: &[String]) -> Res<()> {
+    use m2_tools::select_variants::{run_select_variants, AlleleRestriction, SvArgs};
+    let mut a = SvArgs::default();
+    let mut w = Walker::default();
+    let mut args = walker_args(argv)?;
+    while let Some(name) = args.next_name() {
+        let name = name?;
+        if w.parse(&name, &mut args)? {
+            continue;
+        }
+        match name.as_str() {
+            "select" => a.select.push(args.val()?),
+            "select-genotype" | "select-genotype-expressions" => a.select_genotype.push(args.val()?),
+            "jexl-first" | "apply-jexl-filters-first" => a.apply_jexl_first = args.flag(),
+            "invert-select" | "invertSelect" => a.invert_select = args.flag(),
+            "sn" | "sample-name" => a.sample_names.extend(expand_args_file(args.val()?)?),
+            "se" | "sample-expressions" => a.sample_expressions.extend(expand_args_file(args.val()?)?),
+            "xl-sn" | "exclude-sample-name" => a.exclude_sample_names.extend(expand_args_file(args.val()?)?),
+            "xl-se" | "exclude-sample-expressions" => a.exclude_sample_expressions.extend(expand_args_file(args.val()?)?),
+            "allow-nonoverlapping-command-line-samples" => a.allow_nonoverlapping_samples = args.flag(),
+            "exclude-non-variants" => a.exclude_non_variants = args.flag(),
+            "exclude-filtered" => a.exclude_filtered = args.flag(),
+            "preserve-alleles" => a.preserve_alleles = args.flag(),
+            "remove-unused-alternates" => a.remove_unused_alternates = args.flag(),
+            "restrict-alleles-to" => {
+                a.restrict_alleles_to = match args.val()?.as_str() {
+                    "ALL" => AlleleRestriction::All,
+                    "BIALLELIC" => AlleleRestriction::Biallelic,
+                    "MULTIALLELIC" => AlleleRestriction::Multiallelic,
+                    o => return Err(format!("A USER ERROR has occurred: Argument restrict-alleles-to has a bad value: {o} (ALL, BIALLELIC, MULTIALLELIC)").into()),
+                }
+            }
+            "keep-original-ac" => a.keep_original_ac = args.flag(),
+            "keep-original-dp" => a.keep_original_dp = args.flag(),
+            "fraction" | "select-random-fraction" => a.fraction_to_keep = args.num()?,
+            "select-type" | "select-type-to-include" => a.types_to_include.push(args.val()?),
+            "xl-select-type" | "select-type-to-exclude" => a.types_to_exclude.push(args.val()?),
+            "ignore-non-ref-in-types" => a.ignore_non_ref_in_types = args.flag(),
+            "ids" | "keep-ids" => a.keep_ids.extend(expand_args_file(args.val()?)?),
+            "xl-ids" | "exclude-ids" => a.exclude_ids.extend(expand_args_file(args.val()?)?),
+            "max-indel-size" => a.max_indel_size = args.num()?,
+            "min-indel-size" => a.min_indel_size = args.num()?,
+            "max-filtered-genotypes" => a.max_filtered_genotypes = args.num()?,
+            "min-filtered-genotypes" => a.min_filtered_genotypes = args.num()?,
+            "max-fraction-filtered-genotypes" => a.max_fraction_filtered_genotypes = args.num()?,
+            "min-fraction-filtered-genotypes" => a.min_fraction_filtered_genotypes = args.num()?,
+            "max-nocall-number" => a.max_nocall_number = args.num()?,
+            "max-nocall-fraction" => a.max_nocall_fraction = args.num()?,
+            "set-filtered-gt-to-nocall" => a.set_filtered_gt_to_nocall = args.flag(),
+            "DA" | "drop-info-annotation" => a.drop_info_annotations.push(args.val()?),
+            "DGA" | "drop-genotype-annotation" => a.drop_genotype_annotations.push(args.val()?),
+            "suppress-reference-path" => a.suppress_reference_path = args.flag(),
+            "fail-on-unsorted-genotype" => a.fail_on_unsorted_genotype = args.flag(),
+            "conc" | "concordance" | "disc" | "discordance" | "mendelian-violation" | "invert-mendelian-violation" | "mendelian-violation-qual-threshold" | "ped" | "pedigree" | "remove-fraction-genotypes"
+            | "fully-decode" => return Err(format!("{} is not ported (see `mutect2-rs SelectVariants --help`)", args.name).into()),
+            "h" | "help" => {
+                print!("{SELECT_VARIANTS_USAGE}{WALKER_USAGE}");
+                return Ok(());
+            }
+            o => return Err(format!("A USER ERROR has occurred: {o} is not a recognized option\n\n{SELECT_VARIANTS_USAGE}{WALKER_USAGE}").into()),
+        }
+    }
+    a.tool_header_lines = tool_header_lines("SelectVariants");
+    let reference = match &w.reference {
+        Some(r) => Some(m2_active::reference::Reference::open(r).map_err(|e| e.to_string())?),
+        None => None,
+    };
+    let (input, traversed, output_filter) = w.read(SELECT_VARIANTS_USAGE)?;
+    let output = w.output.clone().unwrap();
+    let summary = run_select_variants(&input, &|i| traversed.as_ref().is_none_or(|t| t[i]), reference.as_ref(), &a, Path::new(&output)).map_err(boxed)?;
+    w.finish(output_filter)?;
+    if !w.quiet {
+        eprintln!("SelectVariants: {} records read, {} selected -> {output}", summary.records_in, summary.records_out);
     }
     Ok(())
 }

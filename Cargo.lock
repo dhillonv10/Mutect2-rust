@@ -508,6 +508,7 @@ dependencies = [
  "m2-genotype",
  "m2-likelihood",
  "m2-math",
+ "regex",
  "rust-htslib",
 ]
 

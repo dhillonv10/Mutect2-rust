@@ -176,3 +176,30 @@ fn left_align_and_trim_variants() {
     assert!(Path::new(&p(&d, "gs.vcf.gz.tbi")).is_file());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn select_variants() {
+    let d = scratch("sv");
+    // the command of the mitochondria pipeline: the unfiltered records of the split VCF
+    run(&["SelectVariants", "-V", &fx("workflow/la/mito.split.expected.vcf"), "-O", &p(&d, "pass.vcf"), "--exclude-filtered"]);
+    same_vcf(&p(&d, "pass.vcf"), &fx("workflow/sv/mito.pass.expected.vcf"));
+    // samples: AC / AN / AF / DP recomputed, unused alternates removed (PL, GQ, AD follow), alleles trimmed
+    let germline = fx("workflow/la/germline.vcf");
+    run(&["SelectVariants", "-V", &germline, "-O", &p(&d, "alpha.vcf"), "-sn", "Alpha", "--remove-unused-alternates", "--keep-original-ac", "--keep-original-dp"]);
+    same_vcf(&p(&d, "alpha.vcf"), &fx("workflow/sv/germline.alpha.expected.vcf"));
+    run(&["SelectVariants", "-V", &germline, "-O", &p(&d, "zed.vcf"), "-xl-sn", "Alpha", "--exclude-non-variants", "-select-genotype", "GQ > 20"]);
+    same_vcf(&p(&d, "zed.vcf"), &fx("workflow/sv/germline.zed.expected.vcf"));
+    run(&["SelectVariants", "-V", &germline, "-O", &p(&d, "types.vcf"), "-select-type", "INDEL", "-select-type", "MIXED", "--max-indel-size", "3", "-restrict-alleles-to", "MULTIALLELIC", "--set-filtered-gt-to-nocall", "-L", "chrM:100-6000"]);
+    same_vcf(&p(&d, "types.vcf"), &fx("workflow/sv/germline.types.expected.vcf"));
+    // JEXL, annotations dropped, the random fraction (GATK's generator and seed)
+    let shard = fx("workflow/merge/shard1.vcf");
+    run(&["SelectVariants", "-V", &shard, "-O", &p(&d, "select.vcf"), "-select", "DP > 300 && ECNT < 5", "-select", "vc.isIndel()", "-sn", "HCC1143", "-DA", "MBQ", "-DGA", "F1R2"]);
+    same_vcf(&p(&d, "select.vcf"), &fx("workflow/sv/shard.select.expected.vcf"));
+    run(&["SelectVariants", "-V", &shard, "-O", &p(&d, "fraction.vcf.gz"), "-fraction", "0.5", "-invert-select", "-select", "TLOD > 20.5", "-xl-select-type", "INDEL", "-restrict-alleles-to", "BIALLELIC", "--lenient"]);
+    same_vcf(&p(&d, "fraction.vcf.gz"), &fx("workflow/sv/shard.fraction.expected.vcf"));
+    // GATK stops on an expression that fails (a list value here); VariantFiltration treats it as missing
+    assert!(run_err(&["SelectVariants", "-V", &shard, "-O", &p(&d, "e.vcf"), "-select", "TLOD > 20.5"]).contains("Invalid JEXL expression detected for select-0"));
+    assert!(run_err(&["SelectVariants", "-V", &shard, "-O", &p(&d, "e.vcf"), "-sn", "nobody"]).contains("not present in the VCF"));
+    assert!(run_err(&["SelectVariants", "-V", &shard, "-O", &p(&d, "e.vcf"), "--concordance", "x.vcf"]).contains("not ported"));
+    let _ = std::fs::remove_dir_all(&d);
+}

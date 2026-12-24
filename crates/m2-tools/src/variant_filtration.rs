@@ -182,10 +182,15 @@ pub fn decode_as_filters(site: &Site) -> Vec<Vec<String>> {
 
 /// `VariantContextUtils.calculateChromosomeCounts(vc, attributes, true, allSamples)`
 pub fn chromosome_counts(site: &mut Site, genos: &[Geno]) {
+    chromosome_counts_with(site, genos, true)
+}
+
+/// `VariantContextUtils.calculateChromosomeCounts(vc, attributes, removeStaleValues)`
+pub fn chromosome_counts_with(site: &mut Site, genos: &[Geno], remove_stale: bool) {
     // `VariantContext.getCalledChrCount`: filtered genotypes do not count
     let called = |g: &&Geno| g.filters.is_none();
     let an: usize = genos.iter().filter(called).map(|g| g.alleles.iter().filter(|a| a.is_some()).count()).sum();
-    if an == 0 {
+    if an == 0 && remove_stale {
         for k in ["AC", "AF", "AN"] {
             site.remove_attr(k);
         }
@@ -198,7 +203,7 @@ pub fn chromosome_counts(site: &mut Site, genos: &[Geno]) {
     if site.alleles.len() > 1 {
         let counts: Vec<usize> = (1..site.alleles.len()).map(|i| genos.iter().filter(called).map(|g| g.alleles.iter().filter(|a| **a == Some(i)).count()).sum()).collect();
         site.set_attr("AC", counts.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(","));
-        site.set_attr("AF", counts.iter().map(|c| m2_genotype::javafmt::format_vcf_double(*c as f64 / an as f64)).collect::<Vec<_>>().join(","));
+        site.set_attr("AF", counts.iter().map(|c| m2_genotype::javafmt::format_vcf_double(if an == 0 { 0.0 } else { *c as f64 / an as f64 })).collect::<Vec<_>>().join(","));
     } else {
         site.remove_attr("AC");
         site.remove_attr("AF");

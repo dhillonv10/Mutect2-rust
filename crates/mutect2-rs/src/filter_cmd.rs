@@ -161,6 +161,12 @@ impl VariantIntervals {
             let fai = std::fs::read_to_string(format!("{r}.fai")).map_err(|e| format!("{r}.fai: {e}"))?;
             for l in fai.lines() { let f: Vec<&str> = l.split('\t').collect(); if f.len() >= 2 { dict.names.push(f[0].to_string()); dict.lengths.push(f[1].parse()?); } }
         }
+        if dict.names.is_empty() && reference.is_none() {
+            // no dictionary anywhere: GATK takes the contigs of the VCF's index (their lengths are not known)
+            for r in &input.records {
+                if dict.names.last() != Some(&r.contig) && !dict.names.contains(&r.contig) { dict.names.push(r.contig.clone()); dict.lengths.push(i32::MAX as i64); }
+            }
+        }
         if dict.names.is_empty() { return Err("A USER ERROR has occurred: We require a sequence dictionary from a reference, a source of reads, or a source of variants to process intervals.  Since reference and reads files generally contain sequence dictionaries, this error most commonly occurs for VariantWalkers that do not require a reference or reads.  You can fix the problem by passing a reference file with a sequence dictionary via the -R argument or you can run the tool UpdateVCFSequenceDictionary on your vcf.".into()); }
         let header = m2_active::MergedHeader::from_headers(&[("@HD\tVN:1.6\n".to_string(), dict)]).map_err(|e| e.to_string())?;
         let resolved = crate::intervals::resolve_with(&self.include, &self.exclude, self.padding, self.exclusion_padding, &header, self.rules)?;

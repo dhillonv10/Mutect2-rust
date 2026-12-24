@@ -201,6 +201,9 @@ impl<T> JavaPriorityQueue<T> {
     pub fn is_empty(&self) -> bool {
         self.q.is_empty()
     }
+    pub fn peek(&self) -> Option<&T> {
+        self.q.first()
+    }
     pub fn offer(&mut self, e: T, cmp: &dyn Fn(&T, &T) -> std::cmp::Ordering) {
         self.q.push(e);
         let mut k = self.q.len() - 1;

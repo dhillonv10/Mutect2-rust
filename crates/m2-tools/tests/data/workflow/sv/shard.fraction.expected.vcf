@@ -1,0 +1,152 @@
+##fileformat=VCFv4.2
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed">
+##FORMAT=<ID=AF,Number=A,Type=Float,Description="Allele fractions of alternate alleles in the tumor">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth (reads with MQ=255 or with bad mates are filtered)">
+##FORMAT=<ID=F1R2,Number=R,Type=Integer,Description="Count of reads in F1R2 pair orientation supporting each allele">
+##FORMAT=<ID=F2R1,Number=R,Type=Integer,Description="Count of reads in F2R1 pair orientation supporting each allele">
+##FORMAT=<ID=FAD,Number=R,Type=Integer,Description="Count of fragments supporting each allele.">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=PGT,Number=1,Type=String,Description="Physical phasing haplotype information, describing how the alternate alleles are phased in relation to one another; will always be heterozygous and is not intended to describe called alleles">
+##FORMAT=<ID=PID,Number=1,Type=String,Description="Physical phasing ID information, where each unique ID within a given sample (but not across samples) connects records within a phasing group">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phasing set (typically the position of the first variant in the set)">
+##FORMAT=<ID=SB,Number=4,Type=Integer,Description="Per-sample component statistics which comprise the Fisher's Exact Test to detect strand bias.">
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count in genotypes, for each ALT allele, in the same order as listed">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele Frequency, for each ALT allele, in the same order as listed">
+##INFO=<ID=AN,Number=1,Type=Integer,Description="Total number of alleles in called genotypes">
+##INFO=<ID=AS_SB_TABLE,Number=1,Type=String,Description="Allele-specific forward/reverse read counts for strand bias tests. Includes the reference and alleles separated by |.">
+##INFO=<ID=AS_UNIQ_ALT_READ_COUNT,Number=A,Type=Integer,Description="Number of reads with unique start and mate end positions for each alt at a variant site">
+##INFO=<ID=CONTQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to contamination">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth; some reads may have been filtered">
+##INFO=<ID=ECNT,Number=1,Type=Integer,Description="Number of potential somatic events in the assembly region">
+##INFO=<ID=ECNTH,Number=A,Type=Integer,Description="Number of somatic events in best supporting haplotype for each alt allele">
+##INFO=<ID=GERMQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles are not germline variants">
+##INFO=<ID=MBQ,Number=R,Type=Integer,Description="median base quality by allele">
+##INFO=<ID=MFRL,Number=R,Type=Integer,Description="median fragment length by allele">
+##INFO=<ID=MMQ,Number=R,Type=Integer,Description="median mapping quality by allele">
+##INFO=<ID=MPOS,Number=A,Type=Integer,Description="median distance from end of read">
+##INFO=<ID=NALOD,Number=A,Type=Float,Description="Log 10 odds of artifact in normal with same allele fraction as tumor">
+##INFO=<ID=NCount,Number=1,Type=Integer,Description="Count of N bases in the pileup">
+##INFO=<ID=NLOD,Number=A,Type=Float,Description="Normal log 10 likelihood ratio of diploid het or hom alt genotypes">
+##INFO=<ID=OCM,Number=1,Type=Integer,Description="Number of alt reads whose original alignment doesn't match the current contig.">
+##INFO=<ID=PON,Number=0,Type=Flag,Description="site found in panel of normals">
+##INFO=<ID=POPAF,Number=A,Type=Float,Description="negative log 10 population allele frequencies of alt alleles">
+##INFO=<ID=ROQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to read orientation artifact">
+##INFO=<ID=RPA,Number=R,Type=Integer,Description="Number of times tandem repeat unit is repeated, for each allele (including reference)">
+##INFO=<ID=RU,Number=1,Type=String,Description="Tandem repeat unit (bases)">
+##INFO=<ID=SEQQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles are not sequencing errors">
+##INFO=<ID=STR,Number=0,Type=Flag,Description="Variant is a short tandem repeat">
+##INFO=<ID=STRANDQ,Number=1,Type=Integer,Description="Phred-scaled quality of strand bias artifact">
+##INFO=<ID=STRQ,Number=1,Type=Integer,Description="Phred-scaled quality that alt alleles in STRs are not polymerase slippage errors">
+##INFO=<ID=TLOD,Number=A,Type=Float,Description="Log 10 likelihood ratio score of variant existing versus not existing">
+##Mutect2RsCommandLine=<ID=mutect2-rs,Version="0.1.0",CommandLine="/home/user/wt/wdl/target/release/mutect2-rs -R /home/user/data/human_g1k_v37.20.21.fasta -I /home/user/data/hcc/HCC1143.20_21.bam -I /home/user/data/hcc/HCC1143_normal.20_21.bam -normal HCC1143_BL -L lists/0001-scattered.interval_list --germline-resource /home/user/data/very-small-gnomad.vcf -O shard1.vcf --bam-output shard1.bam --f1r2-tar-gz shard1.f1r2.tar.gz --threads 4 --quiet">
+##MutectVersion=2.2
+##contig=<ID=1,length=249250621>
+##contig=<ID=2,length=243199373>
+##contig=<ID=3,length=198022430>
+##contig=<ID=4,length=191154276>
+##contig=<ID=5,length=180915260>
+##contig=<ID=6,length=171115067>
+##contig=<ID=7,length=159138663>
+##contig=<ID=8,length=146364022>
+##contig=<ID=9,length=141213431>
+##contig=<ID=10,length=135534747>
+##contig=<ID=11,length=135006516>
+##contig=<ID=12,length=133851895>
+##contig=<ID=13,length=115169878>
+##contig=<ID=14,length=107349540>
+##contig=<ID=15,length=102531392>
+##contig=<ID=16,length=90354753>
+##contig=<ID=17,length=81195210>
+##contig=<ID=18,length=78077248>
+##contig=<ID=19,length=59128983>
+##contig=<ID=20,length=63025520>
+##contig=<ID=21,length=48129895>
+##contig=<ID=22,length=51304566>
+##contig=<ID=X,length=155270560>
+##contig=<ID=Y,length=59373566>
+##contig=<ID=MT,length=16569>
+##contig=<ID=GL000207.1,length=4262>
+##contig=<ID=GL000226.1,length=15008>
+##contig=<ID=GL000229.1,length=19913>
+##contig=<ID=GL000231.1,length=27386>
+##contig=<ID=GL000210.1,length=27682>
+##contig=<ID=GL000239.1,length=33824>
+##contig=<ID=GL000235.1,length=34474>
+##contig=<ID=GL000201.1,length=36148>
+##contig=<ID=GL000247.1,length=36422>
+##contig=<ID=GL000245.1,length=36651>
+##contig=<ID=GL000197.1,length=37175>
+##contig=<ID=GL000203.1,length=37498>
+##contig=<ID=GL000246.1,length=38154>
+##contig=<ID=GL000249.1,length=38502>
+##contig=<ID=GL000196.1,length=38914>
+##contig=<ID=GL000248.1,length=39786>
+##contig=<ID=GL000244.1,length=39929>
+##contig=<ID=GL000238.1,length=39939>
+##contig=<ID=GL000202.1,length=40103>
+##contig=<ID=GL000234.1,length=40531>
+##contig=<ID=GL000232.1,length=40652>
+##contig=<ID=GL000206.1,length=41001>
+##contig=<ID=GL000240.1,length=41933>
+##contig=<ID=GL000236.1,length=41934>
+##contig=<ID=GL000241.1,length=42152>
+##contig=<ID=GL000243.1,length=43341>
+##contig=<ID=GL000242.1,length=43523>
+##contig=<ID=GL000230.1,length=43691>
+##contig=<ID=GL000237.1,length=45867>
+##contig=<ID=GL000233.1,length=45941>
+##contig=<ID=GL000204.1,length=81310>
+##contig=<ID=GL000198.1,length=90085>
+##contig=<ID=GL000208.1,length=92689>
+##contig=<ID=GL000191.1,length=106433>
+##contig=<ID=GL000227.1,length=128374>
+##contig=<ID=GL000228.1,length=129120>
+##contig=<ID=GL000214.1,length=137718>
+##contig=<ID=GL000221.1,length=155397>
+##contig=<ID=GL000209.1,length=159169>
+##contig=<ID=GL000218.1,length=161147>
+##contig=<ID=GL000220.1,length=161802>
+##contig=<ID=GL000213.1,length=164239>
+##contig=<ID=GL000211.1,length=166566>
+##contig=<ID=GL000199.1,length=169874>
+##contig=<ID=GL000217.1,length=172149>
+##contig=<ID=GL000216.1,length=172294>
+##contig=<ID=GL000215.1,length=172545>
+##contig=<ID=GL000205.1,length=174588>
+##contig=<ID=GL000219.1,length=179198>
+##contig=<ID=GL000224.1,length=179693>
+##contig=<ID=GL000223.1,length=180455>
+##contig=<ID=GL000195.1,length=182896>
+##contig=<ID=GL000212.1,length=186858>
+##contig=<ID=GL000222.1,length=186861>
+##contig=<ID=GL000200.1,length=187035>
+##contig=<ID=GL000193.1,length=189789>
+##contig=<ID=GL000194.1,length=191469>
+##contig=<ID=GL000225.1,length=211173>
+##contig=<ID=GL000192.1,length=547496>
+##contig=<ID=NC_007605,length=171823>
+##filtering_status=Warning: unfiltered Mutect 2 calls.  Please run FilterMutectCalls to remove false positives.
+##normal_sample=HCC1143_BL
+##source=Mutect2
+##source=SelectVariants
+##tumor_sample=HCC1143
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	HCC1143	HCC1143_BL
+20	29623139	.	A	G	.	.	AS_SB_TABLE=301,89|37,1;DP=445;ECNT=7;ECNTH=2;MBQ=32,35;MFRL=107,156;MMQ=33,23;MPOS=18;NALOD=5.61;NLOD=28.46;POPAF=6.00;TLOD=13.71	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:221,25:0.059:246:90,7:92,6:204,15:174,47,25,0	0/0:169,13:0.038:182:66,3:66,1:147,6:127,42,12,1
+20	29623147	.	C	T	.	.	AS_SB_TABLE=352,130|31,2;DP=517;ECNT=7;ECNTH=2;MBQ=34,30;MFRL=105,147;MMQ=34,23;MPOS=5;NALOD=14.67;NLOD=19.11;POPAF=6.00;TLOD=17.57	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:269,20:0.080:289:89,12:99,10:220,22:196,73,19,1	0/0:213,13:0.070:226:71,8:78,5:170,13:156,57,12,1
+20	29623233	.	C	G	.	.	AS_SB_TABLE=201,354|6,23;DP=586;ECNT=7;ECNTH=3;MBQ=35,31;MFRL=118,130;MMQ=34,25;MPOS=16;NALOD=12.00;NLOD=40.32;POPAF=6.00;TLOD=18.15	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:319,17:0.035:336:70,3:63,2:271,10:0|1:29623214_C_T:29623214:116,203,3,14	0|0:236,12:0.027:248:50,0:50,4:208,5:0|1:29623214_C_T:29623214:85,151,3,9
+20	29625865	.	A	C	.	.	AS_SB_TABLE=188,8|7,0;DP=203;ECNT=5;ECNTH=3;MBQ=33,35;MFRL=188,155;MMQ=37,29;MPOS=14;NALOD=0.588;NLOD=22.29;POPAF=6.00;TLOD=15.41	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:112,6:0.058:118:48,2:56,4:112,6:0|1:29625845_A_C:29625845:105,7,6,0	0|0:84,1:0.022:85:45,1:36,0:88,1:0|1:29625845_A_C:29625845:83,1,1,0
+20	29625875	.	T	C	.	.	AS_SB_TABLE=208,8|7,0;DP=229;ECNT=5;ECNTH=3;MBQ=32,34;MFRL=185,155;MMQ=37,29;MPOS=23;NALOD=0.486;NLOD=25.60;POPAF=6.00;TLOD=15.01	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:125,6:0.051:131:52,2:67,4:128,6:0|1:29625845_A_C:29625845:118,7,6,0	0|0:91,1:0.019:92:49,1:39,0:99,1:0|1:29625845_A_C:29625845:90,1,1,0
+20	29625895	.	G	A	.	.	AS_SB_TABLE=236,9|8,1;DP=262;ECNT=5;ECNTH=1;MBQ=36,30;MFRL=177,206;MMQ=29,46;MPOS=23;NALOD=2.43;NLOD=23.58;POPAF=6.00;TLOD=5.13	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:146,6:0.030:152:60,2:76,2:157,4:138,8,5,1	0/0:99,3:0.034:102:54,2:43,1:108,3:98,1,3,0
+20	29625947	.	T	C	.	.	AS_SB_TABLE=133,90|10,4;DP=239;ECNT=5;ECNTH=1;MBQ=32,38;MFRL=160,166;MMQ=29,29;MPOS=12;NALOD=4.42;NLOD=24.14;POPAF=6.00;TLOD=7.52	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:138,7:0.040:145:42,2:42,4:165,6:85,53,6,1	0/0:85,7:0.039:92:25,1:24,3:121,4:48,37,4,3
+20	29628261	.	T	C	.	.	AS_SB_TABLE=231,222|10,10;DP=483;ECNT=6;ECNTH=1;MBQ=26,36;MFRL=126,153;MMQ=36,36;MPOS=17;NALOD=16.42;NLOD=12.74;POPAF=6.00;TLOD=17.56	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:287,10:0.048:297:70,3:81,2:215,10:141,146,5,5	0/0:166,10:0.060:176:47,3:46,2:138,8:90,76,5,5
+20	29628278	.	G	A	.	.	AS_SB_TABLE=121,261|2,8;DP=407;ECNT=6;ECNTH=2;MBQ=35,31;MFRL=130,126;MMQ=29,36;MPOS=23;NALOD=5.12;NLOD=31.24;POPAF=6.00;TLOD=14.02	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:232,7:0.032:239:27,2:38,4:208,6:0|1:29628278_G_A:29628278:69,163,1,6	0|0:150,3:0.027:153:23,1:22,2:144,3:0|1:29628278_G_A:29628278:52,98,1,2
+20	29632605	.	T	C	.	.	AS_SB_TABLE=676,71|7,0;DP=754;ECNT=4;ECNTH=3;MBQ=32,36;MFRL=142,180;MMQ=36,29;MPOS=27;NALOD=4.53;NLOD=69.28;POPAF=6.00;TLOD=6.21	GT:AD:AF:DP:F1R2:F2R1:FAD:PGT:PID:PS:SB	0|1:460,4:0.011:464:190,2:200,2:429,4:0|1:29632605_T_C:29632605:414,46,4,0	0|0:287,3:0.014:290:129,0:126,3:272,3:0|1:29632605_T_C:29632605:262,25,3,0
+20	29632759	.	G	A	.	.	AS_SB_TABLE=31,458|0,21;DP=549;ECNT=5;ECNTH=1;MBQ=36,32;MFRL=160,205;MMQ=36,20;MPOS=16;NALOD=1.10;NLOD=62.91;POPAF=6.00;TLOD=7.22	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:293,15:0.035:308:16,6:12,8:375,14:18,275,0,15	0/0:196,6:0.024:202:5,2:13,3:252,6:13,183,0,6
+20	29632772	.	G	A	.	.	AS_SB_TABLE=3,416|0,16;DP=445;ECNT=5;ECNTH=1;MBQ=36,32;MFRL=174,163;MMQ=36,38;MPOS=29;NALOD=1.91;NLOD=53.55;POPAF=6.00;TLOD=6.17	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:257,10:0.021:267:12,1:15,0:329,8:3,254,0,10	0/0:162,6:0.018:168:5,0:7,0:210,4:0,162,0,6
+20	29632831	.	TA	GC	.	.	AS_SB_TABLE=0,222|0,12;DP=245;ECNT=5;ECNTH=1;MBQ=32,38;MFRL=221,216;MMQ=43,33;MPOS=26;NALOD=12.61;NLOD=3.72;POPAF=6.00;TLOD=7.44	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:137,5:0.040:142:6,0:13,1:139,5:0,137,0,5	0/0:85,7:0.082:92:3,1:9,2:87,7:0,85,0,7
+20	29633816	.	G	A	.	.	AS_SB_TABLE=16,0|2,0;DP=20;ECNT=4;ECNTH=1;MBQ=37,31;MFRL=178,108;MMQ=33,29;MPOS=7;NALOD=-9.999e-01;NLOD=2.71;POPAF=6.00;TLOD=3.52	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:8,2:0.229:10:7,1:2,1:9,2:8,0,2,0	0/0:8,0:0.091:8:5,0:3,0:9,0:8,0,0,0
+20	29633894	.	C	A	.	.	AS_SB_TABLE=115,48|11,2;DP=179;ECNT=4;ECNTH=1;MBQ=34,33;MFRL=136,164;MMQ=45,37;MPOS=25;NALOD=0.257;NLOD=11.12;POPAF=6.00;TLOD=5.53	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:104,9:0.046:113:44,1:36,3:85,4:74,30,7,2	0/0:59,4:0.051:63:18,0:26,2:52,2:41,18,4,0
+20	29633900	.	A	G	.	.	AS_SB_TABLE=117,64|10,0;DP=200;ECNT=4;ECNTH=1;MBQ=32,35;MFRL=132,168;MMQ=45,29;MPOS=20;NALOD=3.81;NLOD=6.84;POPAF=6.00;TLOD=8.72	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:110,6:0.078:116:41,2:34,4:81,6:73,37,6,0	0/0:71,4:0.078:75:20,3:29,1:56,4:44,27,4,0
+20	29637938	.	A	G	.	.	AS_SB_TABLE=29,39|1,4;DP=77;ECNT=1;ECNTH=1;MBQ=31,36;MFRL=147,142;MMQ=36,23;MPOS=20;NALOD=-1.494e+00;NLOD=8.42;POPAF=6.00;TLOD=5.01	GT:AD:AF:DP:F1R2:F2R1:FAD:SB	0/1:41,5:0.117:46:14,0:6,0:36,4:19,22,1,4	0/0:27,0:0.031:27:3,0:10,0:28,0:10,17,0,0

@@ -16,6 +16,7 @@ pub mod merge_vcfs;
 pub mod pileup_summary;
 pub mod pon;
 pub mod segmenter;
+pub mod select_variants;
 pub mod split_intervals;
 pub mod str_table;
 pub mod tribble_index;
