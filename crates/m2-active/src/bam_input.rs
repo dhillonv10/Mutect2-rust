@@ -473,19 +473,7 @@ impl MergedBamReader {
 /// Side table for the `OriginalAlignment` annotation (INFO `OCM`): which reads carry an `OA` tag, and whether its
 /// contig differs from the contig the read is aligned to now. [`m2_core::Read`] has no tag storage, so the reads
 /// are remembered by name and flags. Nothing is recorded unless [`original_alignment::enable_tracking`] was called.
-/// [engine-b] Flow-based likelihood engines (`--likelihood-calculation-engine FlowBased / FlowBasedHMM`) need the
-/// `tp` (and `t0`) tags of the reads. `Read` has no tag storage, so while this switch is on the reader stores the
-/// `tp` bytes in `Read::base_ins_quals` and the phred values of `t0` (or `NO_T0`) in `Read::base_del_quals`
-/// instead of the BI / BD qualities, which no flow code path reads. They are clipped with the bases, exactly like
-/// GATK clips these tags (`SAMRecordToGATKReadAdapter.hardClipAttributes`).
-pub mod flow_tags {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static ENABLED: AtomicBool = AtomicBool::new(false);
-    /// marks an absent `t0` tag
-    pub const NO_T0: u8 = 0xFF;
-    pub fn enable() { ENABLED.store(true, Ordering::Relaxed); }
-    #[inline] pub fn enabled() -> bool { ENABLED.load(Ordering::Relaxed) }
-}
+pub use m2_core::flow_tags; // [engine-b]
 
 pub mod original_alignment {
     use std::collections::HashMap;

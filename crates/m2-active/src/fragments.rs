@@ -68,7 +68,8 @@ pub fn adjust_quals_of_overlapping_paired_fragments(left: &mut Read, right: &mut
         }
         // setConflictingToZero == false: mismatching bases keep their qualities
     }
-    if let Some(max_indel_qual) = half_of_pcr_indel_qual {
+    // [engine-b] with a flow engine the indel quality slots hold the tp / t0 tags (bam_input::flow_tags), not BI / BD
+    if let Some(max_indel_qual) = half_of_pcr_indel_qual.filter(|_| !crate::bam_input::flow_tags::enabled()) {
         let cap = |r: &mut Read, from: usize| {
             let len = r.quals.len();
             for quals in [&mut r.base_ins_quals, &mut r.base_del_quals] {
@@ -85,7 +86,7 @@ pub fn adjust_quals_of_overlapping_paired_fragments(left: &mut Read, right: &mut
 /// With zero overlapping bases Java still writes the (unchanged, default Q45) indel quality arrays back to both
 /// reads when `halfOfPcrIndelQual` is present, which materialises the BI/BD attributes.
 fn return_after_indel(first: &mut Read, second: &mut Read, half_of_pcr_indel_qual: Option<i32>) {
-    if half_of_pcr_indel_qual.is_some() {
+    if half_of_pcr_indel_qual.is_some() && !crate::bam_input::flow_tags::enabled() {
         for r in [first, second] {
             let len = r.quals.len();
             r.base_ins_quals.get_or_insert_with(|| vec![DEFAULT_INSERTION_DELETION_QUAL; len]);

@@ -127,6 +127,9 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
         reference_context_window: original_padded,
         contig_reference: &contig,
     };
+    // the HC tag of the bamout reads is set by realignReadsToTheirBestHaplotype, before these steps change the haplotypes
+    let flow_hc: Option<Vec<Option<i32>>> = (w.bam.is_some() && crate::flow_cmd::changes_haplotypes(ap, ctx)).then(|| lik.best_alleles_breaking_ties_with(haplotype_alignment_tiebreaking_priority).iter()
+        .map(|best| best.is_informative().then(|| lik.alleles()[best.allele_index.expect("best haplotype")].java_hash_code())).collect());
     let (lik, flow_haplotypes) = crate::flow_cmd::after_likelihoods(lik, &region_input, ap, ctx);
     let bam_haplotypes: &[m2_core::haplotype::Haplotype] = flow_haplotypes.as_deref().unwrap_or(&asm.haplotypes);
     let bam_haplotype_index: Option<Vec<usize>> = (w.bam.is_some() && flow_haplotypes.is_some()).then(|| crate::flow_cmd::haplotype_indices(bam_haplotypes, lik.alleles()));
@@ -138,10 +141,10 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
         let mut annos: Vec<Vec<ReadAnnotation>> = reads.iter().map(|r| Vec::with_capacity(r.len())).collect();
         // realignReadsToTheirBestHaplotype (HC of informative reads) and annotateReadLikelihoodsWithRegions (AR)
         // look at the same best haplotypes: the realignment does not change the likelihoods
-        for best in lik.best_alleles_breaking_ties_with(haplotype_alignment_tiebreaking_priority) {
+        for (k, best) in lik.best_alleles_breaking_ties_with(haplotype_alignment_tiebreaking_priority).into_iter().enumerate() {
             let h = &lik.alleles()[best.allele_index.expect("best haplotype")];
             annos[best.sample_index].push(ReadAnnotation {
-                haplotype_hash: best.is_informative().then(|| h.java_hash_code()),
+                haplotype_hash: match &flow_hc { Some(hc) => hc[k], None => best.is_informative().then(|| h.java_hash_code()) },
                 alignment_region: h.genome_location.unwrap_or(asm.genotyping_padded_span),
                 supported_alleles: Vec::new(),
             });

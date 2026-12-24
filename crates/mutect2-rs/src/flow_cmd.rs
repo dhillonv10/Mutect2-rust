@@ -50,6 +50,9 @@ pub fn assembly_params(args: &Args, header: &MergedHeader) -> Res<AssemblyParams
     Ok(ap)
 }
 
+/// Whether [`after_likelihoods`] does anything.
+pub fn changes_haplotypes(ap: &AssemblyParams, ctx: &GenotypingContext) -> bool { ap.flow_assembly_collapse_hmer_size > 0 || ctx.params.filter_alleles }
+
 /// What `Mutect2Engine.callRegion` does between the read likelihoods and `callMutations` in flow mode:
 /// uncollapsing of the haplotypes over long reference hmers (`--flow-assembly-collapse-hmer-size`) and the allele
 /// filter (`--flow-filter-alleles`). Returns the likelihoods to genotype and, when a step ran, the haplotypes
@@ -57,7 +60,7 @@ pub fn assembly_params(args: &Args, header: &MergedHeader) -> Res<AssemblyParams
 pub fn after_likelihoods(lik: AlleleLikelihoods<Read, Haplotype>, region: &RegionInput, ap: &AssemblyParams, ctx: &GenotypingContext) -> (AlleleLikelihoods<Read, Haplotype>, Option<Vec<Haplotype>>) {
     let collapse_hmer_size = ap.flow_assembly_collapse_hmer_size;
     let filter = ctx.params.filter_alleles;
-    if collapse_hmer_size <= 0 && !filter { return (lik, None); }
+    if !changes_haplotypes(ap, ctx) { return (lik, None); }
     // the collapsing engine exists when the reference haplotype of the (untrimmed) assembly region has a long hmer
     let assembly_span = region.reference_context_window;
     let ref_haplotype_bases = &region.contig_reference[(assembly_span.start - 1) as usize..assembly_span.end as usize];

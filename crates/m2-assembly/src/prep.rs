@@ -54,6 +54,8 @@ pub fn adjust_quals_of_overlapping_paired_fragments(left: &mut Read, right: &mut
     }
     // halfOfPcrIndelQual is present: the (default Q45 if absent) BI/BD arrays are capped and written back, which
     // materialises them on both reads even when nothing overlaps
+    // [engine-b] with a flow engine the indel quality slots hold the tp / t0 tags (m2_core::flow_tags), not BI / BD
+    if m2_core::flow_tags::enabled() { return; }
     for (r, from) in [(first, fs), (second, so)] {
         let len = r.quals.len();
         for quals in [&mut r.base_ins_quals, &mut r.base_del_quals] {

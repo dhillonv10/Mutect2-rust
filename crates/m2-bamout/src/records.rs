@@ -171,6 +171,8 @@ pub fn haplotype_record(haplotype: &Haplotype, padded_ref_loc: Loc, is_among_bes
     rec.set_attribute(*b"HC", AuxValue::Int(haplotype.java_hash_code() as i64));
     rec.set_attribute(*b"RG", AuxValue::Str(DEFAULT_HAPLOTYPE_READ_GROUP_ID.to_string()));
     rec.set_attribute(*b"CR", AuxValue::Str(loc_string(contig, callable_region)));
+    // [engine-b] AssemblyBasedCallerUtils.EXT_COLLAPSED_TAG: a haplotype changed by the flow uncollapsing step
+    if haplotype.is_collapsed { rec.set_attribute(*b"XC", AuxValue::Str("1".to_string())); }
     rec
 }
 
@@ -399,12 +401,21 @@ pub fn region_records(writer_type: WriterType, jdk19_or_later: bool, haplotypes:
                     }
                 }
             }
+            if m2_active::bam_input::flow_tags::enabled() {
+                // [engine-b] flow engines: the indel quality slots carry the tp / t0 tags, hard-clipped with the bases
+                // (SAMRecordToGATKReadAdapter.hardClipAttributes); the BI / BD attributes stay those of the input
+                if let Some(tp) = &read.base_ins_quals { rec.set_attribute(*b"tp", AuxValue::ArrayI8(tp.iter().map(|&v| v as i8).collect())); }
+                if let Some(t0) = read.base_del_quals.as_ref().filter(|q| q.first() != Some(&m2_active::bam_input::flow_tags::NO_T0)) {
+                    rec.set_attribute(*b"t0", AuxValue::Str(t0.iter().map(|&v| v.wrapping_add(33) as char).collect()));
+                }
+            } else {
             // base insertion / deletion qualities travel with the read (clipped, capped by cleanOverlappingReadPairs)
             for (tag, quals) in [(*b"BI", &read.base_ins_quals), (*b"BD", &read.base_del_quals)] {
                 match quals {
                     Some(q) => rec.set_attribute(tag, AuxValue::Str(q.iter().map(|&v| (v.min(93) + 33) as char).collect())),
                     None => rec.remove_attribute(tag),
                 }
+            }
             }
             if let Some(h) = anno.haplotype_hash { rec.set_attribute(*b"HC", AuxValue::Int(h as i64)); }
             rec.set_attribute(*b"AR", AuxValue::Str(loc_string(&contig, anno.alignment_region)));
