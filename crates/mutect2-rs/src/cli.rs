@@ -129,6 +129,10 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
         a("annotations-to-exclude", &["-AX"], Val, "NAME", "remove an annotation (repeatable)"),
         a("disable-tool-default-annotations", &[], Flag, "", "do not run the default (StandardMutectAnnotation) annotations"),
         a("enable-all-annotations", &[], Flag, "", "run every annotation"),
+        a("dirichlet-prior-pseudo-count", &[], Val, "FLOAT", "AllelePseudoDepth: pseudo-count of the Dirichlet prior [1.0]"),
+        a("dirichlet-keep-prior-in-count", &[], Flag, "", "AllelePseudoDepth: do not subtract the prior from the pseudo-depths"),
+        a("pseudo-count-weight-decay-rate", &[], Val, "FLOAT", "AllelePseudoDepth: decay rate of the prior weight [1.0]"),
+        a("flow-order-for-annotations", &[], Val, "[RG:]ORDER", "flow order of the flow annotations; CycleSkipStatus needs it (repeatable)"),
         a("assembly-complexity-reference-mode", &[], Flag, "", "AssemblyComplexity: measure against the reference haplotype instead of the germline haplotypes"),
         a("pedigree", &["-ped"], Val, "FILE", "pedigree file for the pedigree annotations (which emit nothing on Mutect2 genotypes)"),
         a("founder-id", &[], Val, "NAME", "founder sample for the pedigree annotations (repeatable)"),
@@ -335,19 +339,18 @@ const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater
 const GATK_UNSUPPORTED: &[&str] = &[
     // deferred engine features: flow-based mode, DRAGstr PairHMM scores, the Mutect3 dataset, the Dirichlet / decay
     // parameters of the artifact prior model
-    "dirichlet-keep-prior-in-count", "dirichlet-prior-pseudo-count", "dont-use-dragstr-pair-hmm-scores",
-    "dragstr-het-hom-ratio", "dragstr-params-path", "flow-assembly-collapse-hmer-size",
-    "flow-assembly-collapse-partial-mode", "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value",
-    "flow-filter-alleles", "flow-filter-alleles-debug-graphs", "flow-filter-alleles-qual-threshold",
-    "flow-filter-alleles-sor-threshold", "flow-filter-lone-alleles", "flow-hmm-engine-flat-deletion-penatly",
-    "flow-hmm-engine-flat-insertion-penatly", "flow-hmm-engine-min-indel-adjust", "flow-likelihood-optimized-comp",
-    "flow-likelihood-parallel-threads", "flow-lump-probs", "flow-matrix-mods", "flow-mode",
-    "flow-order-cycle-length", "flow-order-for-annotations", "flow-probability-scaling-factor",
+    "dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
+    "flow-assembly-collapse-hmer-size", "flow-assembly-collapse-partial-mode",
+    "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
+    "flow-filter-alleles-debug-graphs", "flow-filter-alleles-qual-threshold", "flow-filter-alleles-sor-threshold",
+    "flow-filter-lone-alleles", "flow-hmm-engine-flat-deletion-penatly", "flow-hmm-engine-flat-insertion-penatly",
+    "flow-hmm-engine-min-indel-adjust", "flow-likelihood-optimized-comp", "flow-likelihood-parallel-threads",
+    "flow-lump-probs", "flow-matrix-mods", "flow-mode", "flow-order-cycle-length", "flow-probability-scaling-factor",
     "flow-quantization-bins", "flow-remove-non-single-base-pair-indels", "flow-remove-one-zero-probs",
     "flow-report-insertion-or-deletion", "flow-retain-max-n-probs-base-format", "flow-symmetric-indel-probs",
     "flow-use-t0-tag", "keep-boundary-flows", "likelihood-calculation-engine", "mutect3-alt-downsample",
     "mutect3-dataset", "mutect3-dataset-mode", "mutect3-non-artifact-ratio", "mutect3-ref-downsample",
-    "mutect3-training-mode", "mutect3-training-truth", "pseudo-count-weight-decay-rate",
+    "mutect3-training-mode", "mutect3-training-truth",
 ];
 
 pub fn usage() -> String {
@@ -454,6 +457,10 @@ impl Args {
             "annotations-to-exclude" => self.annotation_args.excluded.push(v.to_string()),
             "disable-tool-default-annotations" => self.annotation_args.disable_tool_default = flag()?,
             "enable-all-annotations" => self.annotation_args.enable_all = flag()?,
+            "dirichlet-prior-pseudo-count" => { self.annotation_args.dirichlet_prior_pseudo_count = num(long, v)?; self.annotation_args.dependent_given.push((long, m2_genotype::ann_config::Ann::AllelePseudoDepth)); }
+            "dirichlet-keep-prior-in-count" => { self.annotation_args.dirichlet_keep_prior_in_count = flag()?; self.annotation_args.dependent_given.push((long, m2_genotype::ann_config::Ann::AllelePseudoDepth)); }
+            "pseudo-count-weight-decay-rate" => { self.annotation_args.pseudo_count_weight_decay_rate = num(long, v)?; self.annotation_args.dependent_given.push((long, m2_genotype::ann_config::Ann::AllelePseudoDepth)); }
+            "flow-order-for-annotations" => self.annotation_args.flow_order.push(v.to_string()),
             "assembly-complexity-reference-mode" => { self.annotation_args.assembly_complexity_reference_mode = flag()?; self.annotation_args.dependent_given.push((long, m2_genotype::ann_config::Ann::AssemblyComplexity)); }
             "pedigree" => { if !std::path::Path::new(v).exists() { return Err(format!("A USER ERROR has occurred: Couldn't read file {v}. Error was: It doesn't exist.").into()); } self.annotation_args.pedigree_given = true; }
             "founder-id" => self.annotation_args.pedigree_given = true,

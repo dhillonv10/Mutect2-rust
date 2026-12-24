@@ -385,7 +385,11 @@ fn base_array_to_key(bases: &[u8], flow_order: &[u8]) -> Option<Vec<i32>> {
 /// emits nothing without it.
 fn flow_annotations(rec: &VariantRecord, data: &AnnotationData, cfg: &AnnotationConfig, info: &mut BTreeMap<String, Value>) {
     const MOTIF_SIZE: i64 = 5;
-    const FLOW_ORDER: &[u8] = b"TGCA";
+    // establishFlowOrder: the first `--flow-order-for-annotations` element without a read group (the read-group
+    // lookup of Java discards its result), else FlowBasedRead.DEFAULT_FLOW_ORDER
+    let given_flow_order: Option<&[u8]> = cfg.args.flow_order.iter().find(|e| e.split(':').count() == 1).map(|e| e.as_bytes());
+    #[allow(non_snake_case)]
+    let FLOW_ORDER: &[u8] = given_flow_order.unwrap_or(b"TGCA");
     let w = data.reference_context_window;
     let win_end = w.end.min(data.contig_reference.len() as i64);
     // ref.getBases() over ref.getWindow()
@@ -447,22 +451,33 @@ fn flow_annotations(rec: &VariantRecord, data: &AnnotationData, cfg: &Annotation
         if cfg.has(Ann::HmerIndelLength) { info.insert("X_HIL".to_string(), Value::Ints(hmer_len.clone())); }
         if cfg.has(Ann::HmerIndelNuc) { info.insert("X_HIN".to_string(), list(hmer_nuc)); }
     }
+    // getLeftMotif
+    let left_motif: Option<Vec<String>> = motif(rec.start - MOTIF_SIZE, MOTIF_SIZE).map(|m| alts.iter().map(|a| {
+        let mut s = String::from_utf8_lossy(&m).into_owned();
+        if a.len() != ref_len { s = format!("{}{}", &s[1..], reference.bases[0] as char); }
+        s
+    }).collect());
+    // getRightMotif
+    let right_motif: Option<Vec<String>> = if hmer_ok {
+        motif(rec.start + ref_len as i64, MOTIF_SIZE).map(|m| { let m = String::from_utf8_lossy(&m).into_owned(); right_motif.iter().map(|r| r.clone().unwrap_or_else(|| m.clone())).collect() })
+    } else { None };
     if cfg.has(Ann::HmerMotifs) {
-        // getLeftMotif
-        if let Some(m) = motif(rec.start - MOTIF_SIZE, MOTIF_SIZE) {
-            let left: Vec<Option<String>> = alts.iter().map(|a| {
-                let mut s = String::from_utf8_lossy(&m).into_owned();
-                if a.len() != ref_len { s = format!("{}{}", &s[1..], reference.bases[0] as char); }
-                Some(s)
-            }).collect();
-            info.insert("X_LM".to_string(), list(left));
-        }
-        // getRightMotif
-        if hmer_ok {
-            if let Some(m) = motif(rec.start + ref_len as i64, MOTIF_SIZE) {
-                let m = String::from_utf8_lossy(&m).into_owned();
-                info.insert("X_RM".to_string(), list(right_motif.iter().map(|r| Some(r.clone().unwrap_or_else(|| m.clone()))).collect()));
+        if let Some(l) = &left_motif { info.insert("X_LM".to_string(), list(l.iter().cloned().map(Some).collect())); }
+        if let Some(r) = &right_motif { info.insert("X_RM".to_string(), list(r.iter().cloned().map(Some).collect())); }
+    }
+    // cycleSkip (CycleSkipStatus is only calculated with a flow order from the command line)
+    if cfg.has(Ann::CycleSkipStatus) && given_flow_order.is_some() {
+        if let (Some(left), Some(right)) = (&left_motif, &right_motif) {
+            let mut css: Vec<Option<String>> = Vec::new();
+            let mut ok = true;
+            for (i, a) in alts.iter().enumerate() {
+                if special(a) || a.len() != ref_len { css.push(Some("NA".to_string())); continue; }
+                let hap = |allele: &[u8]| { let mut h = left[i].as_bytes().to_vec(); h.extend_from_slice(allele); h.extend_from_slice(right[i].as_bytes()); h };
+                let (Some(ref_key), Some(alt_key)) = (base_array_to_key(&hap(&reference.bases), FLOW_ORDER), base_array_to_key(&hap(&a.bases), FLOW_ORDER)) else { ok = false; break };
+                let v = if ref_key.len() != alt_key.len() { "cycle-skip" } else if ref_key.iter().zip(&alt_key).any(|(r, a)| (*r == 0) != (*a == 0)) { "possible-cycle-skip" } else { "non-skip" };
+                css.push(Some(v.to_string()));
             }
+            if ok { info.insert("X_CSS".to_string(), list(css)); }
         }
     }
     if cfg.has(Ann::GcContent) {
