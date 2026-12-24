@@ -217,12 +217,42 @@ pub fn open_indexed(path: &Path, reference: Option<&Path>) -> Result<bam::Indexe
                                           path.display(), index_candidates(path)[0].display(), index_candidates(path)[1].display(), so)));
         }
     }
-    let mut reader = bam::IndexedReader::from_path(path).map_err(|e| Error::msg(format!("cannot open {} with its index: {}", path.display(), e)))?;
+    let mut reader = match cram_without_crai(path, is_remote)? {
+        Some(crai) => bam::IndexedReader::from_path_and_index(path, crai.as_path()),
+        None => bam::IndexedReader::from_path(path),
+    }.map_err(|e| Error::msg(format!("cannot open {} with its index: {}", path.display(), e)))?;
     if let Some(r) = reference {
         // only CRAM decoding uses it; harmless for BAM
         reader.set_reference(r).map_err(|e| Error::msg(format!("cannot use reference {} for {}: {}", r.display(), path.display(), e)))?;
     }
     Ok(reader)
+}
+
+/// htsjdk (GATK) reads a CRAM through a BAI index (`x.cram.bai`, which older GATK / Picard versions wrote); htslib
+/// only reads `.crai`. For a local CRAM that has a BAI but no CRAI, a CRAI is built once by scanning the file and
+/// kept in the temporary directory under a name derived from the file's path, size and modification time.
+fn cram_without_crai(path: &Path, is_remote: bool) -> Result<Option<std::path::PathBuf>> {
+    use std::hash::{Hash, Hasher};
+    if is_remote { return Ok(None); }
+    let mut magic = [0u8; 4];
+    let is_cram = std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic)).is_ok() && &magic == b"CRAM";
+    if !is_cram || index_candidates(path).iter().any(|p| p.is_file() && p.extension().is_some_and(|e| e == "crai")) { return Ok(None); }
+    let meta = std::fs::metadata(path).map_err(|e| Error::msg(format!("cannot read {}: {}", path.display(), e)))?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()), meta.len(), meta.modified().ok()).hash(&mut h);
+    let crai = std::env::temp_dir().join(format!("mutect2-rs-{:016x}.crai", h.finish()));
+    static BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = BUILD.lock().unwrap_or_else(|e| e.into_inner());
+    if !crai.is_file() {
+        eprintln!("mutect2-rs: warning: {} has a BAI index but no CRAI index; building one in {} (samtools index {} avoids this)", path.display(), crai.display(), path.display());
+        let tmp = crai.with_extension(format!("{}.tmp", std::process::id()));
+        if let Err(e) = bam::index::build(path, Some(&tmp.as_path()), bam::index::Type::Bai, 1) {
+            std::fs::remove_file(&tmp).ok();
+            return Err(Error::msg(format!("cannot build a CRAI index for {} ({}): htslib cannot read this CRAM with its BAI index; rewrite the file with a current samtools (samtools view -C) and index it", path.display(), e)));
+        }
+        std::fs::rename(&tmp, &crai).map_err(|e| Error::msg(format!("cannot write {}: {}", crai.display(), e)))?;
+    }
+    Ok(Some(crai))
 }
 
 /// One index query: all records overlapping `span`, minus those starting at or before `prev_end` (they were

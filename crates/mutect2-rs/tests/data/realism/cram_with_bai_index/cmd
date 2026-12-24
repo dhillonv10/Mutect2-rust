@@ -1,0 +1,8 @@
+Mutect2
+-R
+{S}/mini.fasta
+-I
+{D}/t.cram
+-O
+{O}
+--quiet
