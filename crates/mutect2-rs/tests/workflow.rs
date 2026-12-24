@@ -152,3 +152,27 @@ fn variant_filtration() {
     assert!(run_err(&["VariantFiltration", "-V", &shard, "-O", &p(&d, "e.vcf"), "--filter-name", "x"]).contains("Inconsistent number"));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn left_align_and_trim_variants() {
+    let d = scratch("la");
+    let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/realism/filter_flag_value_and_vcf_dictionary/mt.fasta").to_string_lossy().to_string();
+    // the command of the mitochondria pipeline (SplitMultiAllelicsAndRemoveNonPassSites of AlignAndCall.wdl):
+    // Mutect2 records are split with their per-allele INFO / FORMAT values and the filters of AS_FilterStatus
+    let mito = fx("workflow/la/mito.initialFiltered.vcf");
+    run(&["LeftAlignAndTrimVariants", "-R", &reference, "-V", &mito, "-O", &p(&d, "split.vcf"), "--split-multi-allelics", "--dont-trim-alleles", "--keep-original-ac", "--suppress-reference-path"]);
+    same_vcf(&p(&d, "split.vcf"), &fx("workflow/la/mito.split.expected.vcf"));
+    // 80 synthetic germline records (indels that are not left-aligned, padded alleles, multi-allelic records,
+    // PLs, sample names that are not sorted): left-alignment and trimming, the genotype-subsetting split, limits
+    let germline = fx("workflow/la/germline.vcf");
+    run(&["LeftAlignAndTrimVariants", "-R", &reference, "-V", &germline, "-O", &p(&d, "g.vcf"), "--suppress-reference-path"]);
+    same_vcf(&p(&d, "g.vcf"), &fx("workflow/la/germline.expected.vcf"));
+    run(&["LeftAlignAndTrimVariants", "-R", &reference, "-V", &germline, "-O", &p(&d, "gs.vcf"), "--suppress-reference-path", "--split-multi-allelics", "--keep-original-ac"]);
+    same_vcf(&p(&d, "gs.vcf"), &fx("workflow/la/germline.split.expected.vcf"));
+    run(&["LeftAlignAndTrimVariants", "-R", &reference, "-V", &germline, "-O", &p(&d, "gn.vcf"), "--suppress-reference-path", "--dont-trim-alleles", "--max-leading-bases", "4", "--max-indel-length", "2", "-L", "chrM:1000-5000"]);
+    same_vcf(&p(&d, "gn.vcf"), &fx("workflow/la/germline.notrim.expected.vcf"));
+    run(&["LeftAlignAndTrimVariants", "-R", &reference, "-V", &germline, "-O", &p(&d, "gs.vcf.gz"), "--suppress-reference-path", "--split-multi-allelics", "--keep-original-ac"]);
+    same_vcf(&p(&d, "gs.vcf.gz"), &fx("workflow/la/germline.split.expected.vcf"));
+    assert!(Path::new(&p(&d, "gs.vcf.gz.tbi")).is_file());
+    let _ = std::fs::remove_dir_all(&d);
+}

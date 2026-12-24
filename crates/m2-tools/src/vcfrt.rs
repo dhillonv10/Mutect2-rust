@@ -303,7 +303,8 @@ pub fn encode_genotypes(genos: &[Geno]) -> Res<Option<String>> {
                     gt = g.alleles.iter().map(|a| a.map_or(".".to_string(), |i| i.to_string())).collect::<Vec<_>>().join(sep);
                 }
                 "FT" => fields.push(g.filters.clone().unwrap_or_else(|| "PASS".to_string())),
-                "GQ" => fields.push(g.gq.map_or(".".to_string(), |v| v.to_string())),
+                // IntGenotypeFieldAccessors.GQAccessor: at most 99
+                "GQ" => fields.push(g.gq.map_or(".".to_string(), |v| v.min(99).to_string())),
                 "DP" => fields.push(g.dp.map_or(".".to_string(), |v| v.to_string())),
                 "AD" => fields.push(ints(&g.ad)),
                 "PL" => fields.push(ints(&g.pl)),
@@ -354,7 +355,18 @@ pub struct Site {
 }
 
 impl Site {
-    pub fn from_record(r: &Record) -> Res<Site> {
+    /// `samples`: the samples of the header the record was read with. htsjdk keeps the genotype columns as text
+    /// only when those names are sorted; otherwise it decodes them at once (`AbstractVCFCodec`), and they are
+    /// written re-encoded.
+    pub fn from_record(r: &Record, samples: &[String]) -> Res<Site> {
+        let mut site = Self::lazy_from_record(r)?;
+        if !samples.windows(2).all(|w| java_cmp(&w[0], &w[1]) != std::cmp::Ordering::Greater) && r.cols.len() > 8 {
+            site.decode_genotypes(samples.len())?;
+        }
+        Ok(site)
+    }
+
+    fn lazy_from_record(r: &Record) -> Res<Site> {
         Ok(Site {
             contig: r.contig.clone(),
             pos: r.pos,
@@ -396,6 +408,16 @@ impl Site {
     }
     pub fn is_filtered(&self) -> bool {
         self.filters.as_ref().is_some_and(|f| !f.is_empty())
+    }
+
+    /// Decoded genotypes in another sample order (`order[i]`: the index of the sample written at column i);
+    /// genotype columns kept as text stay as they are.
+    pub fn reorder_samples(&mut self, order: &[usize]) {
+        if let Genos::Decoded(g) = &self.genotypes {
+            if g.len() == order.len() {
+                self.genotypes = Genos::Decoded(order.iter().map(|&i| g[i].clone()).collect());
+            }
+        }
     }
 
     /// Decodes the genotypes in place (a tool is about to change them) and returns them.
@@ -470,7 +492,24 @@ impl Site {
 
 /// The line htsjdk writes for a record it only decoded (no tool changed it).
 pub fn roundtrip_line(r: &Record, header: &VcfHeader) -> Res<String> {
-    Site::from_record(r)?.to_line(&header.info)
+    Site::from_record(r, &header.samples)?.to_line(&header.info)
+}
+
+/// `VCFHeader.getSampleNamesInOrder`: the indices of the samples in sorted order.
+pub fn sorted_sample_order(samples: &[String]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..samples.len()).collect();
+    order.sort_by(|&x, &y| java_cmp(&samples[x], &samples[y]));
+    order
+}
+
+/// A `#CHROM` line with other samples.
+pub fn chrom_line_with(chrom_line: &str, samples: &[&String]) -> String {
+    let mut l = chrom_line.split('\t').take(if samples.is_empty() { 8 } else { 9 }).collect::<Vec<_>>().join("\t");
+    for s in samples {
+        l.push('\t');
+        l.push_str(s);
+    }
+    l
 }
 
 /// A quoted header value as `VCFHeaderLine.toStringEncoding` writes it: htsjdk puts a backslash before every

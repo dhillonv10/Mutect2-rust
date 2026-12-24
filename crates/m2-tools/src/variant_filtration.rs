@@ -182,6 +182,7 @@ pub fn decode_as_filters(site: &Site) -> Vec<Vec<String>> {
 
 /// `VariantContextUtils.calculateChromosomeCounts(vc, attributes, true, allSamples)`
 pub fn chromosome_counts(site: &mut Site, genos: &[Geno]) {
+    // `VariantContext.getCalledChrCount`: filtered genotypes do not count
     let called = |g: &&Geno| g.filters.is_none();
     let an: usize = genos.iter().filter(called).map(|g| g.alleles.iter().filter(|a| a.is_some()).count()).sum();
     if an == 0 {
@@ -237,9 +238,11 @@ fn match_exps(pairs: &[(String, String)]) -> Res<Vec<(String, Expr)>> {
 }
 
 impl Tool<'_> {
-    fn matches(&self, site: &Site, genos: &[Geno], g: Option<usize>, name: &str, e: &Expr, invert: bool) -> Res<bool> {
-        let ctx = Ctx { site, samples: self.samples, genotypes: genos, g };
+    /// Whether the expression matches; `touched` is set when it read the genotypes.
+    fn matches(&self, site: &Site, genos: &[Geno], g: Option<usize>, name: &str, e: &Expr, invert: bool, touched: &mut bool) -> Res<bool> {
+        let ctx = Ctx { site, samples: self.samples, genotypes: genos, g, touched: Default::default() };
         let m = ctx.matches(e, name, true)?.unwrap_or(self.a.missing_values_evaluate_as_failing);
+        *touched |= ctx.touched.get();
         Ok(if invert { !m } else { m })
     }
 
@@ -297,7 +300,7 @@ impl Tool<'_> {
                 }
                 let mut names: Vec<String> = g.filters.as_ref().map(|f| f.split(';').map(str::to_string).collect()).unwrap_or_default();
                 for (name, e) in &self.genotype_exps {
-                    if self.matches(&vc, genos, Some(i), name, e, self.a.invert_genotype_filter_expression)? {
+                    if self.matches(&vc, genos, Some(i), name, e, self.a.invert_genotype_filter_expression, &mut false)? {
                         names.push(name.clone());
                     }
                 }
@@ -325,10 +328,15 @@ impl Tool<'_> {
         if self.clustered_snps(&vc) {
             add(CLUSTERED_SNP_FILTER_NAME, &mut filters);
         }
+        let mut touched = false;
         for (name, e) in &self.filter_exps {
-            if self.matches(&vc, genos, None, name, e, self.a.invert_filter_expression)? {
+            if self.matches(&vc, genos, None, name, e, self.a.invert_filter_expression, &mut touched)? {
                 add(name, &mut filters);
             }
+        }
+        // an expression that read the genotypes made htsjdk decode them: they are written re-encoded
+        if touched && matches!(out.genotypes, Genos::Raw(_)) {
+            out.genotypes = Genos::Decoded(genos.to_vec());
         }
         out.filters = if filters.is_empty() {
             if self.a.invalidate_previous_filters { None } else { Some(Vec::new()) }
@@ -494,7 +502,7 @@ pub fn run_variant_filtration(input: &VcfFile, traversed: &dyn Fn(usize) -> bool
         if !traversed(i) {
             continue;
         }
-        let site = Site::from_record(r)?;
+        let site = Site::from_record(r, &input.header.samples)?;
         let out = if a.apply_allele_specific_filters {
             tool.filter_alleles(&site)?
         } else {

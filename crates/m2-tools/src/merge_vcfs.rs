@@ -1,7 +1,7 @@
 //! Picard `MergeVcfs` (3.3.0, as bundled with GATK 4.6.1.0): merges sorted VCFs with the same samples by contig
 //! and position, with the merged header of `VCFUtils.smartMergeHeaders`.
 
-use crate::vcfrt::{header_line_id, header_line_key, java_cmp, roundtrip_line};
+use crate::vcfrt::{header_line_id, header_line_key, java_cmp};
 use crate::Res;
 use m2_filter::vcf::{merged_sorted_header, open_text, Record, VcfHeader};
 use std::collections::HashMap;
@@ -300,9 +300,11 @@ pub fn run_merge_vcfs(a: &MergeArgs) -> Res<usize> {
         if index_dict.is_none() {
             index_dict = Some(contigs.iter().map(|(n, l)| (n.clone(), l.unwrap_or(0))).collect());
         }
-        if samples.is_empty() {
-            samples = s.header.samples.clone();
-        } else if samples != s.header.samples {
+        // `VCFHeader.getSampleNamesInOrder`: the sorted names
+        let sorted: Vec<String> = crate::vcfrt::sorted_sample_order(&s.header.samples).into_iter().map(|i| s.header.samples[i].clone()).collect();
+        if headers.is_empty() {
+            samples = sorted;
+        } else if samples != sorted {
             return Err(format!("Input path {} has sample entries that don't match the other files.", absolute(Path::new(p)).display()).into());
         }
         let mut lines = s.header.meta_lines.clone();
@@ -314,7 +316,7 @@ pub fn run_merge_vcfs(a: &MergeArgs) -> Res<usize> {
     }
     let contig_index = contig_index.unwrap();
     let merged = merged_sorted_header(&smart_merge_headers(&headers)?, &[], &[]);
-    let mut out_header = VcfHeader { meta_lines: merged.clone(), ..Default::default() };
+    let mut out_header = VcfHeader { meta_lines: merged.clone(), samples: samples.clone(), ..Default::default() };
     for l in &merged {
         out_header.parse_info_line(l);
     }
@@ -370,7 +372,10 @@ pub fn run_merge_vcfs(a: &MergeArgs) -> Res<usize> {
                 return Err(format!("Key {name} found in VariantContext field FILTER at {}:{} but this key isn't defined in the VCFHeader.  We require all VCFs to have complete VCF headers by default.", head.rec.contig, head.rec.pos).into());
             }
         }
-        writeln!(w, "{}", roundtrip_line(&head.rec, &out_header)?)?;
+        let file_samples = &streams[head.stream].header.samples;
+        let mut site = crate::vcfrt::Site::from_record(&head.rec, file_samples)?;
+        site.reorder_samples(&crate::vcfrt::sorted_sample_order(file_samples));
+        writeln!(w, "{}", site.to_line(&out_header.info)?)?;
         n += 1;
     }
     w.flush()?;

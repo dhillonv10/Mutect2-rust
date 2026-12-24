@@ -236,6 +236,8 @@ pub fn tabix_index_bytes(vcf_gz: &Path) -> Res<Vec<u8>> {
     let mut refs: Vec<RefIndex> = Vec::new();
     let mut line: Vec<u8> = Vec::new();
     let mut line_start: u64 = 0;
+    let mut previous: Option<(i64, i64)> = None;
+    let mut prev_ref = 0usize;
     // the virtual offset after the last byte of a block is the start of the next block (as htsjdk reports it)
     for (bi, (file_off, data)) in blocks.iter().enumerate() {
         let mut i = 0usize;
@@ -270,6 +272,17 @@ pub fn tabix_index_bytes(vcf_gz: &Path) -> Res<Vec<u8>> {
                     }
                     refs.push(RefIndex { name: chrom.to_string(), ..Default::default() });
                 }
+                // TabixIndexCreator.addFeature
+                if let Some((prev_start, prev_end)) = previous.filter(|p| refs.len() == prev_ref && p.0 > pos) {
+                    return Err(format!(
+                        "java.lang.IllegalArgumentException: Features added out of order: previous (TabixFeature{{referenceIndex={r}, start={prev_start}, end={prev_end}}}) > next (TabixFeature{{referenceIndex={r}, start={pos}, end={end}}}) in {}: the records are not sorted, GATK cannot index such an output either",
+                        vcf_gz.display(),
+                        r = refs.len() - 1
+                    )
+                    .into());
+                }
+                previous = Some((pos, end));
+                prev_ref = refs.len();
                 let ri = refs.last_mut().unwrap();
                 let (beg0, end0) = (pos - 1, end.max(pos));
                 let bin = reg2bin(beg0, end0);

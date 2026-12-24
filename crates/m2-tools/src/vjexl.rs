@@ -464,6 +464,8 @@ pub struct Ctx<'a> {
     pub genotypes: &'a [Geno],
     /// the genotype of a `GenotypeJEXLContext`
     pub g: Option<usize>,
+    /// set when an expression read the genotypes (htsjdk then decodes them, and writes them re-encoded)
+    pub touched: std::cell::Cell<bool>,
 }
 
 /// `VariantContext.getType()` as its enum name.
@@ -730,10 +732,12 @@ impl Ctx<'_> {
     }
 
     fn geno(&self, i: usize) -> Result<&Geno, Fail> {
+        self.touched.set(true);
         self.genotypes.get(i).ok_or_else(|| Fail::Crash("the record has no such genotype".into()))
     }
 
     fn count(&self, name: &str) -> i64 {
+        self.touched.set(true);
         self.genotypes.iter().filter(|g| genotype_type_name(g) == name).count() as i64
     }
 
@@ -883,8 +887,18 @@ impl Ctx<'_> {
                     "getHetCount" => Val::Int(self.count("HET")),
                     "getHomVarCount" => Val::Int(self.count("HOM_VAR")),
                     "getNoCallCount" => Val::Int(self.count("NO_CALL")),
-                    "getCalledChrCount" => Val::Int(self.genotypes.iter().filter(|g| g.filters.is_none()).map(|g| g.alleles.iter().filter(|a| a.is_some()).count() as i64).sum()),
-                    "isPolymorphicInSamples" => Val::Bool(self.genotypes.iter().any(|g| g.filters.is_none() && g.alleles.iter().any(|a| a.is_some_and(|i| i > 0)))),
+                    "getCalledChrCount" => {
+                        self.touched.set(true);
+                        Val::Int(self.genotypes.iter().filter(|g| g.filters.is_none()).map(|g| g.alleles.iter().filter(|a| a.is_some()).count() as i64).sum())
+                    }
+                    "isPolymorphicInSamples" => {
+                        // !isMonomorphicInSamples: a variant whose called alleles are not all the reference
+                        let variant = s.alleles.len() > 1;
+                        if variant && !self.samples.is_empty() {
+                            self.touched.set(true);
+                        }
+                        Val::Bool(variant && (self.samples.is_empty() || self.genotypes.iter().any(|g| g.filters.is_none() && g.alleles.iter().any(|a| a.is_some_and(|i| i > 0)))))
+                    }
                     _ => return Err(Fail::Jexl(format!("unknown, ambiguous or inaccessible method {name}"))),
                 })
             }
@@ -1041,7 +1055,7 @@ mod tests {
         let s = site();
         let g = vec![Geno { alleles: vec![Some(0), Some(1)], dp: Some(246), ad: Some(vec![221, 25]), attrs: vec![("AF".into(), "0.059".into())], ..Default::default() }];
         let samples = vec!["tumor".to_string()];
-        Ctx { site: &s, samples: &samples, genotypes: &g, g: None }.matches(&parse(expr)?, "f", true)
+        Ctx { site: &s, samples: &samples, genotypes: &g, g: None, touched: Default::default() }.matches(&parse(expr)?, "f", true)
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub fn dispatch() -> Option<Res<()>> {
     let run: fn(&[String]) -> Res<()> = match tool.as_str() {
         "SplitIntervals" => split_intervals,
         "VariantFiltration" => return Some(variant_filtration(&crate::argv::args().skip(2).collect::<Vec<_>>())),
+        "LeftAlignAndTrimVariants" => return Some(left_align_and_trim(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "MergeVcfs" => return Some(merge_vcfs(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         _ => return None,
     };
@@ -493,6 +494,55 @@ pub fn variant_filtration(argv: &[String]) -> Res<()> {
     w.finish(output_filter)?;
     if !w.quiet {
         eprintln!("VariantFiltration: {} records, {} filtered -> {output}", summary.records, summary.filtered);
+    }
+    Ok(())
+}
+
+const LEFT_ALIGN_USAGE: &str = "mutect2-rs LeftAlignAndTrimVariants - port of GATK LeftAlignAndTrimVariants\n\n\
+usage: mutect2-rs LeftAlignAndTrimVariants -R ref.fasta -V in.vcf -O out.vcf [--split-multi-allelics] [--dont-trim-alleles]\n\n\
+  --split-multi-allelics             one record per alternate allele; records with FORMAT/AF (Mutect2) keep their\n\
+                                     per-allele INFO and FORMAT values and get the filters of AS_FilterStatus,\n\
+                                     other records keep AC / AF / AN only and get their genotypes subset\n\
+  -no-trim, --dont-trim-alleles      do not trim the bases common to all alleles\n\
+  --keep-original-ac                 AC_Orig, AF_Orig, AN_Orig for the split records without FORMAT/AF\n\
+  --max-indel-length N (200)         longer indels are written as they are\n\
+  --max-leading-bases N (1000)       how far to the left an indel may move\n\
+Not ported: splitting records with PL and a ploidy above 2, or with the SAC annotation (an error says so).\n";
+
+/// `mutect2-rs LeftAlignAndTrimVariants <args>`
+pub fn left_align_and_trim(argv: &[String]) -> Res<()> {
+    use m2_tools::left_align::{run_left_align, LaArgs};
+    let mut a = LaArgs::default();
+    let mut w = Walker::default();
+    let mut args = walker_args(argv)?;
+    while let Some(name) = args.next_name() {
+        let name = name?;
+        if w.parse(&name, &mut args)? {
+            continue;
+        }
+        match name.as_str() {
+            "split-multi-allelics" => a.split_multi_allelics = args.flag(),
+            "no-trim" | "dont-trim-alleles" => a.dont_trim_alleles = args.flag(),
+            "keep-original-ac" => a.keep_original_ac = args.flag(),
+            "max-indel-length" => a.max_indel_length = args.num()?,
+            "max-leading-bases" => a.max_leading_bases = args.num()?,
+            "suppress-reference-path" => a.suppress_reference_path = args.flag(),
+            "h" | "help" => {
+                print!("{LEFT_ALIGN_USAGE}{WALKER_USAGE}");
+                return Ok(());
+            }
+            o => return Err(format!("A USER ERROR has occurred: {o} is not a recognized option\n\n{LEFT_ALIGN_USAGE}{WALKER_USAGE}").into()),
+        }
+    }
+    a.tool_header_lines = tool_header_lines("LeftAlignAndTrimVariants");
+    let reference = w.reference.clone().ok_or_else(|| format!("A USER ERROR has occurred: Argument reference was missing: Argument 'reference' is required\n\n{LEFT_ALIGN_USAGE}"))?;
+    let mut reference = m2_active::reference::Reference::open(&reference).map_err(|e| e.to_string())?;
+    let (input, traversed, output_filter) = w.read(LEFT_ALIGN_USAGE)?;
+    let output = w.output.clone().unwrap();
+    let summary = run_left_align(&input, &|i| traversed.as_ref().is_none_or(|t| t[i]), &mut reference, &a, Path::new(&output)).map_err(boxed)?;
+    w.finish(output_filter)?;
+    if !w.quiet {
+        eprintln!("LeftAlignAndTrimVariants: {} records read, {} written, {} realigned or trimmed -> {output}", summary.records_in, summary.records_out, summary.realigned);
     }
     Ok(())
 }
