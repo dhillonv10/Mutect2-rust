@@ -191,11 +191,11 @@ None of these changes a call on input that both programs accept. They are differ
    `--alleles` are still loaded whole, about 200 bytes per record.
    Reproducer: `mutect2-rs Mutect2 -R Homo_sapiens_assembly38.fasta.gz -I hcc1143_T.slice.bam
    --germline-resource af-only-gnomad.hg38.vcf.gz -O x.vcf` is killed at 12 GB. Workaround: give `-L`.
-2. **Read-filter arguments in the locus-walker tools.** GATK accepts `--read-filter` / `-RF` (and
-   `--disable-read-filter` in CollectF1R2Counts and GetNormalArtifactData); `mutect2-rs` supports only
-   `-DF` in GetPileupSummaries. Reproducer: `mutect2-rs GetPileupSummaries -R ref -I t.bam -V sites.vcf
-   -L sites.vcf -RF PairedReadFilter -O x.table` gives "unknown argument -RF". Also
-   `CreateSomaticPanelOfNormals -L` is not accepted.
+2. *(closed in the final pass)* **Read-filter arguments in the locus-walker tools.** `--read-filter` / `-RF`,
+   `-XRF`, `-DF`, `--disable-tool-default-read-filters` and the arguments of the filters are now accepted by
+   GetPileupSummaries, CollectF1R2Counts and GetNormalArtifactData, and `CreateSomaticPanelOfNormals` takes
+   `-L` / `-XL`. 26 runs compared with GATK: 20 identical (tables, archives, filter summaries), 5 with the
+   same error, 1 where GATK crashes (`--disable-tool-default-read-filters` with unmapped reads, see 4).
 3. **Old htsjdk CRAM.** `CEUTrio.HiSeq.WGS.b37.NA12878.20.21.cram` from the GATK test resources (CRAM 2.x
    written by an old htsjdk, with a `.bai`) is read by GATK; htslib refuses its slice headers, so
    `mutect2-rs` stops with "cannot build a CRAI index ... rewrite the file with a current samtools".

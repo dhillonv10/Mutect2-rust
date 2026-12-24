@@ -31,11 +31,20 @@ pub struct PonArgs {
     pub germline_resource: Option<PathBuf>,
     /// `--max-germline-probability`
     pub max_germline_probability: f64,
+    /// `-L`, `-XL`, `-ip`, `-ixp`, `-isr`, `-imr`: only the variants overlapping the intervals are traversed
+    pub intervals: Vec<String>,
+    pub exclude_intervals: Vec<String>,
+    pub interval_padding: i64,
+    pub interval_exclusion_padding: i64,
+    pub interval_rules: crate::intervals::IntervalRules,
+    /// `-R`: its dictionary is used for the intervals when the VCF header has no contig lines
+    pub reference: Option<PathBuf>,
 }
 
 impl Default for PonArgs {
     fn default() -> Self {
-        PonArgs { variants: PathBuf::new(), output: PathBuf::new(), min_sample_count: 2, germline_resource: None, max_germline_probability: 0.5 }
+        PonArgs { variants: PathBuf::new(), output: PathBuf::new(), min_sample_count: 2, germline_resource: None, max_germline_probability: 0.5, intervals: Vec::new(),
+                  exclude_intervals: Vec::new(), interval_padding: 0, interval_exclusion_padding: 0, interval_rules: Default::default(), reference: None }
     }
 }
 
@@ -163,6 +172,46 @@ fn contig_line(line: &str) -> String {
     s
 }
 
+/// The traversal intervals of `-L` / `-XL` by contig name, sorted and disjoint; `None` without interval arguments.
+/// The dictionary is that of the VCF header (`VariantWalkerBase.getBestAvailableSequenceDictionary`), else the reference's.
+fn traversal_intervals(a: &PonArgs, contig_lines: &[String]) -> Res<Option<std::collections::HashMap<String, Vec<(i64, i64)>>>> {
+    if a.intervals.is_empty() && a.exclude_intervals.is_empty() {
+        return Ok(None);
+    }
+    let mut dict = m2_active::SeqDict { names: Vec::new(), lengths: Vec::new() };
+    for l in contig_lines {
+        let field = |k: &str| l.split(['<', ',', '>']).find_map(|f| f.strip_prefix(k));
+        if let (Some(n), Some(len)) = (field("ID="), field("length=").and_then(|x| x.parse::<i64>().ok())) {
+            dict.names.push(n.to_string());
+            dict.lengths.push(len);
+        }
+    }
+    if let (true, Some(r)) = (dict.names.is_empty(), &a.reference) {
+        let fai = format!("{}.fai", r.display());
+        for l in std::fs::read_to_string(&fai).map_err(|e| format!("{fai}: {e}"))?.lines() {
+            let f: Vec<&str> = l.split('\t').collect();
+            if f.len() >= 2 {
+                dict.names.push(f[0].to_string());
+                dict.lengths.push(f[1].parse()?);
+            }
+        }
+    }
+    if dict.names.is_empty() {
+        return Err("A USER ERROR has occurred: We require a sequence dictionary from a reference, a source of reads, or a source of variants to process intervals.".into());
+    }
+    let header = m2_active::MergedHeader::from_headers(&[("@HD\tVN:1.6\n".to_string(), dict)]).map_err(|e| e.to_string())?;
+    let locs = crate::intervals::resolve_with(&a.intervals, &a.exclude_intervals, a.interval_padding, a.interval_exclusion_padding, &header, a.interval_rules)?;
+    let mut by_contig: std::collections::HashMap<String, Vec<(i64, i64)>> = std::collections::HashMap::new();
+    for l in locs {
+        by_contig.entry(header.seq_dict.names[l.tid as usize].clone()).or_default().push((l.start, l.end));
+    }
+    for v in by_contig.values_mut() {
+        // overlapping-only merging can leave abutting intervals; overlap tests only need them sorted by start and end
+        v.sort();
+    }
+    Ok(Some(by_contig))
+}
+
 /// Runs the tool; returns (records read, records written).
 pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
     let p = a.variants.to_string_lossy();
@@ -177,6 +226,7 @@ pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
     let mut contigs: Vec<String> = Vec::new();
     let mut samples: Vec<String> = Vec::new();
     let mut header_written = false;
+    let mut traversal: Option<std::collections::HashMap<String, Vec<(i64, i64)>>> = None;
     let (mut n_read, mut n_written) = (0usize, 0usize);
     for line in open_text(&a.variants)?.lines() {
         let line = line.map_err(|e| format!("{}: {e}", a.variants.display()))?;
@@ -203,6 +253,7 @@ pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
                 writeln!(out, "{l}")?;
             }
             header_written = true;
+            traversal = traversal_intervals(a, &contigs)?;
             continue;
         }
         if line.is_empty() {
@@ -217,6 +268,13 @@ pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
         }
         let start: i64 = f[1].parse().map_err(|_| format!("{}: bad POS in: {line}", a.variants.display()))?;
         let end = record_end(start, f[3], f[7]);
+        if let Some(t) = &traversal {
+            // the intervals of a contig are sorted and disjoint: the first one ending at or after the start decides
+            let hit = t.get(f[0]).is_some_and(|iv| iv.get(iv.partition_point(|x| x.1 < start)).is_some_and(|x| x.0 <= end));
+            if !hit {
+                continue;
+            }
+        }
         n_read += 1;
         let alts: Vec<&str> = if f[4] == "." { Vec::new() } else { f[4].split(',').collect() };
         let n_alleles = 1 + alts.len();

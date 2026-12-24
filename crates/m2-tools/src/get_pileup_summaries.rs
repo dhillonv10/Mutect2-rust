@@ -65,6 +65,9 @@ pub struct GpsArgs {
     pub max_depth_per_sample: i32,
     /// `--disable-read-filter NAME`: bit i = `FILTER_NAMES[i]` off
     pub disabled_filters: u16,
+    /// read-filter arguments that go beyond switching default filters off (`-RF`, `-XRF`, arguments of the
+    /// filters, ...): the reads then go through the configurable chain with [`FILTER_NAMES`] as the tool defaults
+    pub read_filters: Option<m2_active::read_filters::ToolReadFilters>,
 }
 
 impl Default for GpsArgs {
@@ -85,6 +88,7 @@ impl Default for GpsArgs {
             max_mapping_quality: None,
             max_depth_per_sample: 0,
             disabled_filters: 0,
+            read_filters: None,
         }
     }
 }
@@ -98,6 +102,8 @@ pub struct GpsSummary {
     pub processed: u64,
     /// `--disable-read-filter` mask (disabled filters are not listed in the summary)
     pub disabled_filters: u16,
+    /// the per-filter lines of a run with a read-filter chain ([`GpsArgs::read_filters`])
+    pub chain_summary: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -105,6 +111,9 @@ impl GpsSummary {
     /// `CountingReadFilter.getSummaryLine()`
     pub fn filter_summary(&self) -> String {
         let mut s = String::new();
+        if let Some(c) = &self.chain_summary {
+            return format!("{c}{} total reads filtered out of {} reads processed", self.filtered.iter().sum::<u64>(), self.processed);
+        }
         for (i, (n, c)) in FILTER_NAMES.iter().zip(self.filtered.iter()).enumerate() {
             if self.disabled_filters & (1 << i) != 0 {
                 continue;
@@ -258,10 +267,19 @@ pub fn run_get_pileup_summaries(a: &GpsArgs) -> Res<GpsSummary> {
     let mut saw_without_af = false;
     let mut saw_with_af = false;
     let (mut filtered, mut processed) = ([0u64; 11], 0u64);
+    let chain = match &a.read_filters {
+        Some(rf) => Some(rf.chain(&FILTER_NAMES, &mut |s| intervals::resolve(s, &[], 0, 0, &header).map_err(|e| e.to_string()))?),
+        None => None,
+    };
+    let mut chain_counts: Vec<u64> = vec![0; chain.as_ref().map_or(0, |c| c.len())];
     {
         let filter = |read: &Read, extra: &RecordExtra, header: &MergedHeader| -> bool {
             processed += 1;
-            match first_failing_filter(read, extra, header, a) {
+            let failing = match &chain {
+                Some(c) => c.first_failing(read, extra, header).map(|i| { chain_counts[i] += 1; 0 }),
+                None => first_failing_filter(read, extra, header, a),
+            };
+            match failing {
                 Some(i) => {
                     filtered[i] += 1;
                     false
@@ -292,6 +310,10 @@ pub fn run_get_pileup_summaries(a: &GpsArgs) -> Res<GpsSummary> {
     }
     summary.filtered = filtered;
     summary.processed = processed;
+    if let Some(c) = &chain {
+        summary.chain_summary = Some(c.summary(&chain_counts));
+        summary.warnings.extend(c.warnings.iter().cloned());
+    }
 
     // apply(): one record per covered locus whose variant has an in-range AF
     let mut records: Vec<PileupSummary> = Vec::new();

@@ -46,7 +46,10 @@ fn vcf_text(path: &str) -> String {
 fn get_pileup_summaries() {
     let d = scratch("gps");
     let sites = fx("walkers/sites.vcf");
-    let cases: [(&str, Vec<&str>); 5] = [
+    let cases: [(&str, Vec<&str>); 6] = [
+        // read filters beyond the tool defaults go through the configurable chain (enabled, inverted and disabled filters)
+        ("rf.pileups.table", vec!["-I", "tumor.bam", "-I", "normal.bam", "-L", "SITES", "-min-af", "0", "-max-af", "1", "-RF", "OverclippedReadFilter", "--filter-too-short", "60",
+                                  "-XRF", "FirstOfPairReadFilter", "-DF", "NotDuplicateReadFilter"]),
         ("oa.pileups.table", vec!["-I", "oa.bam", "-L", "SITES"]),
         // reservoir + leveling downsamplers at about 100x
         ("oa.ds20.pileups.table", vec!["-I", "oa.bam", "-L", "SITES", "--max-depth-per-sample", "20", "-min-af", "0", "-max-af", "1"]),
@@ -150,6 +153,11 @@ fn collect_f1r2_counts() {
     let (got, expected) = (f1r2_members(&out), f1r2_members(&fx("walkers/f1r2_tn.tar.gz")));
     assert_eq!(got.len(), 6);
     assert!(got == expected, "f1r2_tn.tar.gz differs");
+    // read-filter arguments as in Mutect2
+    let out_rf = p(&d, "f1r2_rf.tar.gz");
+    run(&["CollectF1R2Counts", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-O", &out_rf,
+        "-XRF", "ProperlyPairedReadFilter", "-RF", "FragmentLengthReadFilter", "--max-fragment-length", "100000"]);
+    assert!(f1r2_members(&out_rf) == f1r2_members(&fx("walkers/f1r2_rf.tar.gz")), "f1r2_rf.tar.gz differs");
     // the archive feeds LearnReadOrientationModel; its 50 depth bins are fewer than the default --max-depth 200
     let priors = p(&d, "priors.tar.gz");
     run(&["LearnReadOrientationModel", "--quiet", "-I", &out, "-O", &priors]);
@@ -173,13 +181,24 @@ fn get_normal_artifact_data() {
     let out = p(&d, "nad2.tsv");
     run(&["GetNormalArtifactData", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "-L", "20:1-6000", "--error-prob", "0.02", "-O", &out]);
     same_file(Path::new(&out), &fx("walkers/nad2.tsv"));
+    let out = p(&d, "nad_rf.tsv");
+    run(&["GetNormalArtifactData", "--quiet", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "-O", &out,
+        "-RF", "MateDifferentStrandReadFilter", "--minimum-mapping-quality", "30", "-DF", "NotDuplicateReadFilter", "-RF", "ReadLengthReadFilter", "--min-read-length", "90"]);
+    same_file(Path::new(&out), &fx("walkers/nad_rf.tsv"));
+    // GATK's messages for a filter that does not exist and for an argument of a filter that is not enabled
+    let e = run_err(&["GetNormalArtifactData", "-R", &bam("mini.fasta"), "-I", &bam("tumor.bam"), "-I", &bam("normal.bam"), "-normal", normal, "-O", &out, "-RF", "NoSuchReadFilter"]);
+    assert!(e.contains("Unrecognized read filter name: NoSuchReadFilter"), "{e}");
+    let e = run_err(&["GetPileupSummaries", "-I", &bam("tumor.bam"), "-V", &fx("walkers/sites.vcf"), "-L", "20", "-O", &out, "--min-read-length", "80"]);
+    assert!(e.contains("Argument \"min-read-length\" is only valid when the argument \"ReadLengthReadFilter\" is specified"), "{e}");
     let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
 fn create_somatic_panel_of_normals() {
     let d = scratch("pon");
-    let cases: [(&str, &str, Vec<&str>); 5] = [
+    let cases: [(&str, &str, Vec<&str>); 6] = [
+        // only the variants overlapping the traversal intervals
+        ("real.pon.L.vcf", "real.merged.vcf", vec!["-L", "20:30500000-32000000", "-XL", "20:31000000-31200000", "-ip", "50", "--min-sample-count", "1"]),
         ("test.pon.vcf", "test.merged.vcf", vec![]),
         ("test.pon.min1.vcf", "test.merged.vcf", vec!["--min-sample-count", "1"]),
         ("real.pon.vcf", "real.merged.vcf", vec![]),

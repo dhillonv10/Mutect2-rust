@@ -37,6 +37,20 @@ pub struct WalkerInputs {
     pub interval_rules: crate::intervals::IntervalRules,
     /// `--max-depth-per-sample`
     pub max_depth_per_sample: i32,
+    /// the read-filter arguments (`-RF`, `-XRF`, `-DF`, ... and the arguments of the filters), if any were given
+    pub read_filters: Option<m2_active::read_filters::ToolReadFilters>,
+}
+
+/// The read-filter counts of a walker run, with the summary GATK logs for them.
+#[derive(Clone, Debug, Default)]
+pub struct WalkCounts {
+    pub counts: FilterCounts,
+    text: String,
+}
+
+impl WalkCounts {
+    /// `CountingReadFilter.getSummaryLine()` of the filters that ran
+    pub fn summary(&self) -> &str { &self.text }
 }
 
 /// `PileupElement` of a walker state (for a deletion the offset is that of the last base before it, as in GATK).
@@ -46,20 +60,29 @@ fn element_of(st: &State) -> PileupElement {
 
 /// Opens the reads, resolves the intervals and runs `on_locus` over every covered locus with Mutect2's standard
 /// read filters (`Mutect2Engine.makeStandardMutect2ReadFilters`). Returns the header and the filter counts.
-fn walk_with_mutect_filters(w: &WalkerInputs, on_locus: &mut dyn FnMut(&MergedHeader, i32, i64, &crate::locus::Pileup) -> Res<()>) -> Res<(MergedHeader, FilterCounts)> {
+fn walk_with_mutect_filters(w: &WalkerInputs, on_locus: &mut dyn FnMut(&MergedHeader, i32, i64, &crate::locus::Pileup) -> Res<()>) -> Res<(MergedHeader, WalkCounts)> {
     if w.max_depth_per_sample < 0 {
         return Err(format!("Argument max-depth-per-sample has a bad value: {} should be a positive number", w.max_depth_per_sample).into());
     }
     let (reader, header) = MergedBamReader::open_with_reference(&w.inputs, Some(w.reference.as_path())).map_err(err)?;
     let locs = intervals::resolve_with(&w.intervals, &w.exclude_intervals, w.interval_padding, w.interval_exclusion_padding, &header, w.interval_rules)?;
-    let params = m2_active::Params::default();
+    let mut params = m2_active::Params::default();
+    if let Some(rf) = &w.read_filters {
+        // the tool default filters are Mutect2's; anything but a changed mapping quality goes through the configurable chain
+        params.min_mapping_quality = rf.args.min_mapping_quality;
+        params.max_mapping_quality = rf.args.max_mapping_quality.unwrap_or(i32::MAX);
+        if !rf.only_mapping_quality {
+            let chain = rf.chain(&m2_active::read_filters::TOOL_DEFAULT_FILTERS, &mut |s| intervals::resolve(s, &[], 0, 0, &header).map_err(|e| e.to_string()))?;
+            params.read_filter_chain = Some(std::sync::Arc::new(chain));
+        }
+    }
     let mut counts = FilterCounts::default();
     {
         let filter = |read: &Read, extra: &RecordExtra, header: &MergedHeader| -> bool {
             counts.processed += 1;
             match first_failing_filter(read, extra, header, &params) {
                 Some(i) => {
-                    counts.filtered[i] += 1;
+                    counts.bump(i);
                     false
                 }
                 None => true,
@@ -69,11 +92,12 @@ fn walk_with_mutect_filters(w: &WalkerInputs, on_locus: &mut dyn FnMut(&MergedHe
         let mut walker = LocusWalker::new(reader, header.clone(), locs, w.max_depth_per_sample as usize, Box::new(filter))?;
         walker.walk(&mut |tid, pos, pileup| on_locus(&hdr, tid, pos, pileup))?;
     }
-    Ok((header, counts))
+    let text = counts.summary_for(&params);
+    Ok((header, WalkCounts { counts, text }))
 }
 
 /// GATK `CollectF1R2Counts`: writes the `.tar.gz` that `LearnReadOrientationModel` reads.
-pub fn run_collect_f1r2_counts(w: &WalkerInputs, params: &F1r2Params, output: &Path) -> Res<FilterCounts> {
+pub fn run_collect_f1r2_counts(w: &WalkerInputs, params: &F1r2Params, output: &Path) -> Res<WalkCounts> {
     let mut reference = m2_active::reference::Reference::open(&w.reference).map_err(err)?;
     let mut collector: Option<StandaloneF1r2> = None;
     let mut contig: Option<(i32, std::sync::Arc<Vec<u8>>)> = None;
@@ -151,7 +175,7 @@ fn artifact_base_counts(counts: &mut [i32; 6], st: &State, ref_base: u8) {
 }
 
 /// GATK `GetNormalArtifactData`
-pub fn run_get_normal_artifact_data(w: &WalkerInputs, normal_samples: &[String], error_prob: f64, output: &Path) -> Res<(usize, FilterCounts)> {
+pub fn run_get_normal_artifact_data(w: &WalkerInputs, normal_samples: &[String], error_prob: f64, output: &Path) -> Res<(usize, WalkCounts)> {
     if w.max_depth_per_sample != 0 {
         return Err("GetNormalArtifactData: --max-depth-per-sample is not supported by this port (the downsamplers and the tool share GATK's global random generator)".into());
     }

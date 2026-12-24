@@ -107,6 +107,115 @@ impl ReadFilterArgs {
     }
 }
 
+/// The read-filter arguments of a tool other than Mutect2 (the locus walkers), taken out of its command line.
+/// (Mutect2 parses the same arguments in its own argument table, `mutect2-rs/src/cli.rs`.)
+#[derive(Clone, Debug)]
+pub struct ToolReadFilters {
+    pub args: ReadFilterArgs,
+    /// `--keep-intervals`, as given (resolved against the reads' dictionary by [`ToolReadFilters::chain`])
+    pub keep_intervals: Vec<String>,
+    /// was any read-filter argument given?
+    pub given: bool,
+    /// were only `--minimum-mapping-quality` / `--maximum-mapping-quality` given (the tools have a fast path for it)?
+    pub only_mapping_quality: bool,
+}
+
+impl ToolReadFilters {
+    /// Splits `argv` into the read-filter arguments and the rest. `base` holds the tool's defaults
+    /// (e.g. the minimum mapping quality of its `MappingQualityReadFilter`).
+    pub fn extract(argv: &[String], base: ReadFilterArgs) -> Result<(ToolReadFilters, Vec<String>), String> {
+        let mut t = ToolReadFilters { args: base, keep_intervals: Vec::new(), given: false, only_mapping_quality: true };
+        let mut rest = Vec::new();
+        let mut i = 0;
+        fn num<T: std::str::FromStr>(k: &str, v: &str) -> Result<T, String> { v.parse::<T>().map_err(|_| format!("bad value '{v}' for {k}")) }
+        while i < argv.len() {
+            let k = argv[i].as_str();
+            let long: &'static str = match k {
+                "-RF" | "--read-filter" => "read-filter",
+                "-XRF" | "--inverted-read-filter" => "inverted-read-filter",
+                "-DF" | "--disable-read-filter" => "disable-read-filter",
+                _ => match k.strip_prefix("--").and_then(|l| TOOL_FILTER_ARGS.iter().find(|a| a.0 == l)) { Some(a) => a.0, None => { rest.push(argv[i].clone()); i += 1; continue; } },
+            };
+            let owner = TOOL_FILTER_ARGS.iter().find(|a| a.0 == long).map(|a| a.1).unwrap_or("");
+            let is_flag = matches!(long, "disable-tool-default-read-filters" | "dont-require-soft-clips-both-ends" | "keep-reverse-strand-only");
+            // a flag takes an optional boolean; everything else one value
+            let v: String = if is_flag {
+                match argv.get(i + 1).map(|s| s.to_ascii_lowercase()) { Some(b) if matches!(b.as_str(), "true" | "false" | "t" | "f") => { i += 1; b } _ => "true".to_string() }
+            } else {
+                i += 1;
+                argv.get(i).cloned().ok_or_else(|| format!("missing value for {k}"))?
+            };
+            i += 1;
+            let (v, a) = (v.as_str(), &mut t.args);
+            let flag = v.starts_with('t');
+            t.given = true;
+            if !matches!(long, "minimum-mapping-quality" | "maximum-mapping-quality") { t.only_mapping_quality = false; }
+            match long {
+                "read-filter" => a.enabled.push(v.to_string()),
+                "inverted-read-filter" => a.inverted.push(v.to_string()),
+                "disable-read-filter" => a.disabled.push(v.to_string()),
+                "disable-tool-default-read-filters" => a.disable_tool_default = flag,
+                "minimum-mapping-quality" => a.min_mapping_quality = num(k, v)?,
+                "maximum-mapping-quality" => a.max_mapping_quality = Some(num(k, v)?),
+                "min-read-length" => a.min_read_length = num(k, v)?,
+                "max-read-length" => a.max_read_length = num(k, v)?,
+                "ambig-filter-bases" => a.ambig_filter_bases = Some(num(k, v)?),
+                "ambig-filter-frac" => a.ambig_filter_frac = num(k, v)?,
+                "max-clipped-bases" => a.max_clipped_bases = num(k, v)?,
+                "read-filter-max-hmer" => a.read_filter_max_hmer = num(k, v)?,
+                "max-fragment-length" => a.max_fragment_length = num(k, v)?,
+                "min-fragment-length" => a.min_fragment_length = num(k, v)?,
+                "keep-intervals" => t.keep_intervals.push(v.to_string()),
+                "read-filter-expression" => a.read_filter_expressions.push(v.to_string()),
+                "library" => a.library.push(v.to_string()),
+                "mate-too-distant-length" => a.mate_too_distant_length = num(k, v)?,
+                "dont-require-soft-clips-both-ends" => a.dont_require_soft_clips_both_ends = flag,
+                "filter-too-short" => a.filter_too_short = num(k, v)?,
+                "platform-filter-name" => a.platform_filter_name.push(v.to_string()),
+                "black-listed-lanes" => a.black_listed_lanes.push(v.to_string()),
+                "read-group-black-list" => a.read_group_black_list.push(v.to_string()),
+                "keep-read-group" => a.keep_read_group = Some(v.to_string()),
+                "read-name" => a.read_name.push(v.to_string()),
+                "keep-reverse-strand-only" => a.keep_reverse_strand_only = Some(flag),
+                "read-filter-tag" => a.read_filter_tag = Some(v.to_string()),
+                "read-filter-tag-comp" => a.read_filter_tag_comp = num(k, v)?,
+                "read-filter-tag-op" => a.read_filter_tag_op = TagOp::parse(v).ok_or_else(|| format!("bad value '{v}' for {k} (LESS, LESS_OR_EQUAL, GREATER, GREATER_OR_EQUAL, EQUAL, NOT_EQUAL)"))?,
+                "sample" => a.sample.push(v.to_string()),
+                "max-soft-clipped-leading-trailing-ratio" => a.max_soft_clipped_leading_trailing_ratio = Some(num(k, v)?),
+                "max-soft-clipped-ratio" => a.max_soft_clipped_ratio = Some(num(k, v)?),
+                _ => unreachable!(),
+            }
+            if !owner.is_empty() { a.dependent_given.push((long, owner)); }
+        }
+        Ok((t, rest))
+    }
+
+    /// The filter chain of a tool with the default filters `defaults`; `resolve_intervals` turns the
+    /// `--keep-intervals` strings into locations of the reads' dictionary. Tags the filters read are captured from here on.
+    pub fn chain(&self, defaults: &[&str], resolve_intervals: &mut dyn FnMut(&[String]) -> Result<Vec<Loc>, String>) -> Result<ReadFilterChain, String> {
+        let mut a = self.args.clone();
+        if !self.keep_intervals.is_empty() { a.keep_intervals = resolve_intervals(&self.keep_intervals)?; }
+        let chain = ReadFilterChain::resolve_for(&a, defaults).map_err(|e| format!("A USER ERROR has occurred: {e}"))?;
+        aux::set_wanted(&chain.wanted_tags());
+        Ok(chain)
+    }
+}
+
+/// `(argument, owning read filter)` of the read-filter arguments with a long name only ("" = the plugin's own arguments)
+const TOOL_FILTER_ARGS: [(&str, &str); 31] = [
+    ("disable-tool-default-read-filters", ""), ("minimum-mapping-quality", "MappingQualityReadFilter"), ("maximum-mapping-quality", "MappingQualityReadFilter"),
+    ("min-read-length", "ReadLengthReadFilter"), ("max-read-length", "ReadLengthReadFilter"), ("ambig-filter-bases", "AmbiguousBaseReadFilter"),
+    ("ambig-filter-frac", "AmbiguousBaseReadFilter"), ("max-clipped-bases", "ExcessiveEndClippedReadFilter"), ("read-filter-max-hmer", "FlowBasedTPAttributeValidReadFilter"),
+    ("max-fragment-length", "FragmentLengthReadFilter"), ("min-fragment-length", "FragmentLengthReadFilter"), ("keep-intervals", "IntervalOverlapReadFilter"),
+    ("read-filter-expression", "JexlExpressionReadTagValueFilter"), ("library", "LibraryReadFilter"), ("mate-too-distant-length", "MateDistantReadFilter"),
+    ("dont-require-soft-clips-both-ends", "OverclippedReadFilter"), ("filter-too-short", "OverclippedReadFilter"), ("platform-filter-name", "PlatformReadFilter"),
+    ("black-listed-lanes", "PlatformUnitReadFilter"), ("read-group-black-list", "ReadGroupBlackListReadFilter"), ("keep-read-group", "ReadGroupReadFilter"),
+    ("read-name", "ReadNameReadFilter"), ("keep-reverse-strand-only", "ReadStrandFilter"), ("read-filter-tag", "ReadTagValueFilter"),
+    ("read-filter-tag-comp", "ReadTagValueFilter"), ("read-filter-tag-op", "ReadTagValueFilter"), ("sample", "SampleReadFilter"),
+    ("max-soft-clipped-leading-trailing-ratio", "SoftClippedReadFilter"), ("max-soft-clipped-ratio", "SoftClippedReadFilter"),
+    ("read-filter", ""), ("inverted-read-filter", ""),
+];
+
 #[derive(Clone, Debug)]
 enum Kind {
     AlignmentAgreesWithHeader, AllowAll, AmbiguousBase { max_bases: Option<i32>, frac: f64 }, CigarContainsNoN, ExcessiveEndClipped(i32), FirstOfPair,
@@ -144,9 +253,12 @@ fn tag2(s: &str) -> Result<[u8; 2], String> {
 
 impl ReadFilterChain {
     /// `GATKReadFilterPluginDescriptor.validateAndResolvePlugins` + `getResolvedInstances`. Errors carry GATK's message.
-    pub fn resolve(a: &ReadFilterArgs) -> Result<ReadFilterChain, String> {
+    pub fn resolve(a: &ReadFilterArgs) -> Result<ReadFilterChain, String> { Self::resolve_for(a, &TOOL_DEFAULT_FILTERS) }
+
+    /// [`ReadFilterChain::resolve`] for a tool whose default filters (`getDefaultReadFilters`) are `defaults`, in order.
+    pub fn resolve_for(a: &ReadFilterArgs, defaults: &[&str]) -> Result<ReadFilterChain, String> {
         let exists = |s: &str| !s.is_empty() && ALL_FILTERS.contains(&s);
-        let is_default = |s: &str| TOOL_DEFAULT_FILTERS.contains(&s);
+        let is_default = |s: &str| defaults.contains(&s);
         let dups = |v: &[String]| -> Vec<String> {
             let mut d: Vec<String> = Vec::new();
             for (i, x) in v.iter().enumerate() { if v[..i].contains(x) && !d.contains(x) { d.push(x.clone()); } }
@@ -182,7 +294,7 @@ impl ReadFilterChain {
 
         let mut filters: Vec<Filter> = Vec::new();
         if !a.disable_tool_default {
-            for n in TOOL_DEFAULT_FILTERS { if !a.disabled.iter().any(|d| d == n) { filters.push(Filter { name: n.to_string(), kind: Self::make(n, a)?, inverted: false }); } }
+            for &n in defaults { if !a.disabled.iter().any(|d| d == n) { filters.push(Filter { name: n.to_string(), kind: Self::make(n, a)?, inverted: false }); } }
         }
         for n in &a.enabled {
             if filters.iter().any(|f| !f.inverted && &f.name == n) { continue; } // redundant
@@ -747,6 +859,31 @@ pub mod jexl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_arguments_are_taken_out_of_the_command_line() {
+        let v = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
+        let argv = v("-I a.bam -RF PairedReadFilter --read-filter OverclippedReadFilter --filter-too-short 50 --dont-require-soft-clips-both-ends -XRF FirstOfPairReadFilter -DF NotDuplicateReadFilter -O x --keep-reverse-strand-only false --keep-intervals 20:1-5");
+        let (t, rest) = ToolReadFilters::extract(&argv, ReadFilterArgs::default()).unwrap();
+        assert_eq!(rest, v("-I a.bam -O x"));
+        assert!(t.given && !t.only_mapping_quality);
+        assert_eq!((t.args.enabled, t.args.inverted, t.args.disabled), (v("PairedReadFilter OverclippedReadFilter"), v("FirstOfPairReadFilter"), v("NotDuplicateReadFilter")));
+        assert_eq!((t.args.filter_too_short, t.args.dont_require_soft_clips_both_ends, t.args.keep_reverse_strand_only, t.keep_intervals), (50, true, Some(false), v("20:1-5")));
+        assert!(t.args.dependent_given.contains(&("filter-too-short", "OverclippedReadFilter")));
+        // nothing given: the tool's own path; the mapping-quality bounds alone do not need the chain
+        let (t, rest) = ToolReadFilters::extract(&v("-I a.bam"), ReadFilterArgs::default()).unwrap();
+        assert!(!t.given && rest.len() == 2);
+        let (t, _) = ToolReadFilters::extract(&v("--minimum-mapping-quality 30 --maximum-mapping-quality 59"), ReadFilterArgs::default()).unwrap();
+        assert!(t.given && t.only_mapping_quality && t.args.min_mapping_quality == 30 && t.args.max_mapping_quality == Some(59));
+        assert!(ToolReadFilters::extract(&v("-RF"), ReadFilterArgs::default()).is_err());
+        // a tool with other default filters: its defaults come first, and arguments of filters outside them need the filter
+        let defaults = ["MappedReadFilter", "NotDuplicateReadFilter"];
+        let (t, _) = ToolReadFilters::extract(&v("-RF PairedReadFilter -DF MappedReadFilter"), ReadFilterArgs::default()).unwrap();
+        assert_eq!(ReadFilterChain::resolve_for(&t.args, &defaults).unwrap().names(), v("NotDuplicateReadFilter PairedReadFilter"));
+        let (t, _) = ToolReadFilters::extract(&v("--min-read-length 80"), ReadFilterArgs::default()).unwrap();
+        assert_eq!(ReadFilterChain::resolve_for(&t.args, &defaults).unwrap_err(), "Argument \"min-read-length\" is only valid when the argument \"ReadLengthReadFilter\" is specified");
+        assert!(ReadFilterChain::resolve(&t.args).is_ok());
+    }
 
     #[test]
     fn resolution_order_and_errors() {

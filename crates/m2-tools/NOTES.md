@@ -43,6 +43,12 @@ Read filters in GATK's order: `MappingQualityAvailable`, `MappingQualityNotZero`
 `NotSecondaryAlignment`, `NotDuplicate`, `PassesVendorQualityCheck`, `NonZeroReferenceLengthAlignment`,
 `MateOnSameContigOrNoMappedMate`, `GoodCigar`, `Wellformed`, `MappingQuality(--minimum-mapping-quality 50)`.
 `-DF` disables one, `--disable-tool-default-read-filters` all (except the engine's `Wellformed`).
+Any other read-filter argument (`-RF`, `-XRF`, the arguments of the filters, `-DF` of a filter that is not a
+default) sends the reads through the configurable chain of `m2_active::read_filters`
+(`ReadFilterChain::resolve_for` with the eleven filters above as the tool defaults), with GATK's validation
+messages and per-filter counts. Compared with GATK: 14 runs on HCC1143 and NA12878 (enabled, inverted,
+disabled, `--disable-tool-default-read-filters`, interval, JEXL, strand, read-length and mapping-quality
+filters), tables and filter summaries identical, same errors.
 A site is used when its record is the first one overlapping the locus (`FeatureContext.getValues().get(0)`),
 is a biallelic SNP, and `min-af <= AF <= max-af`. No base-quality filter (GATK has none here).
 `-V` must have an `AF` INFO header line (GATK refuses the file otherwise). `-L` accepts interval strings,
@@ -64,6 +70,11 @@ Literal port, including the numerics that decide the output bit for bit:
   `--apply-coverage-ratio-thresholds` (not a GATK argument) makes the values take effect.
 
 ### CollectF1R2Counts
+Read-filter arguments (here and in GetNormalArtifactData) are those of Mutect2: `ToolReadFilters::extract`
+takes them out of the command line; a changed mapping-quality bound stays on the fast filter path, anything
+else builds the chain with Mutect2's twelve default filters. 6 runs compared with GATK, archives and tables
+identical.
+
 The locus walker above with Mutect2's standard read filters, feeding the existing `F1R2CountsCollector`
 port of `m2-active` through `m2_active::f1r2_standalone::StandaloneF1r2` (all samples are collected, as
 in the tool). Output: the `.tar.gz` of `<sample>.ref_histogram`, `<sample>.alt_histogram`,
@@ -87,7 +98,9 @@ GenomicsDB workspaces are not read (`-V gendb://...` gives an error that says so
 workspace can be exported with `gatk SelectVariants -V gendb://ws -O normals.vcf`; GATK's panel from the
 workspace and from that export are identical in all three test panels. Merging single-sample VCFs the way
 GenomicsDBImport does (spanning-deletion `*` records, `.` in `AD` of other samples' alleles) is not ported.
-`-L` is not supported for this tool.
+`-L`, `-XL`, the paddings and both interval rules restrict the traversal to the variants overlapping the
+intervals, as for any GATK `VariantWalker`; the dictionary is that of the VCF header, else of `-R`
+(4 runs compared with GATK, identical; GATK needs an index for `-V` then, the port does not).
 
 ### Output plumbing (`vcf_index.rs`)
 * `-O x.vcf.gz` / `.bgz`: BGZF with htsjdk's block size (65498 input bytes) and the EOF marker. The

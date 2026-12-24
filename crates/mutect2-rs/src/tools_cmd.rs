@@ -172,8 +172,8 @@ usage: mutect2-rs GetPileupSummaries -I sample.bam -V common_biallelic.vcf.gz -L
   -max-af, --maximum-population-allele-frequency X   (0.2)\n\
   --minimum-mapping-quality N (50)         --maximum-mapping-quality N\n\
   --max-depth-per-sample N                 downsample each sample to N reads per locus (0 = off)\n\
-  -DF, --disable-read-filter NAME          one of the tool's default read filters (repeatable)\n\
-  --disable-tool-default-read-filters\n\
+  -RF, --read-filter NAME  -XRF, --inverted-read-filter NAME  -DF, --disable-read-filter NAME\n\
+  --disable-tool-default-read-filters      and the arguments of the read filters, as in GATK (the filters: mutect2-rs --help)\n\
   --quiet\n";
 
 /// `mutect2-rs GetPileupSummaries <args>`
@@ -182,6 +182,21 @@ pub fn get_pileup_summaries(argv: &[String]) -> Res<()> {
     let mut a = GpsArgs::default();
     let (mut variants, mut output) = (None::<String>, None::<String>);
     let mut quiet = false;
+    let base = m2_active::read_filters::ReadFilterArgs { min_mapping_quality: a.min_mapping_quality, ..Default::default() };
+    let (rf, argv) = m2_active::read_filters::ToolReadFilters::extract(argv, base)?;
+    if rf.given {
+        // switching default filters off and the mapping-quality bounds stay on the tool's own filter path
+        let plain = rf.args.enabled.is_empty() && rf.args.inverted.is_empty() && rf.args.dependent_given.iter().all(|d| d.1 == "MappingQualityReadFilter")
+            && rf.args.disabled.iter().enumerate().all(|(i, d)| FILTER_NAMES.contains(&d.as_str()) && !rf.args.disabled[..i].contains(d));
+        if plain {
+            a.min_mapping_quality = rf.args.min_mapping_quality;
+            a.max_mapping_quality = rf.args.max_mapping_quality;
+            for d in &rf.args.disabled { a.disabled_filters |= 1 << FILTER_NAMES.iter().position(|n| n == d).unwrap(); }
+            if rf.args.disable_tool_default { a.disabled_filters = (1 << FILTER_NAMES.len()) - 1; }
+        } else {
+            a.read_filters = Some(rf);
+        }
+    }
     let mut it = argv.iter().cloned();
     while let Some(k) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
@@ -197,15 +212,7 @@ pub fn get_pileup_summaries(argv: &[String]) -> Res<()> {
             "-O" | "--output" => output = Some(val()?),
             "-min-af" | "--minimum-population-allele-frequency" => a.min_af = num(&k, val()?)?,
             "-max-af" | "--maximum-population-allele-frequency" => a.max_af = num(&k, val()?)?,
-            "--minimum-mapping-quality" => a.min_mapping_quality = num(&k, val()?)?,
-            "--maximum-mapping-quality" => a.max_mapping_quality = Some(num(&k, val()?)?),
             "--max-depth-per-sample" | "-max-depth-per-sample" => a.max_depth_per_sample = num(&k, val()?)?,
-            "-DF" | "--disable-read-filter" => {
-                let name = val()?;
-                let i = FILTER_NAMES.iter().position(|n| *n == name).ok_or_else(|| format!("{name} is not one of the default read filters of GetPileupSummaries ({})", FILTER_NAMES.join(", ")))?;
-                a.disabled_filters |= 1 << i;
-            }
-            "--disable-tool-default-read-filters" => a.disabled_filters = (1 << FILTER_NAMES.len()) - 1,
             "--quiet" => quiet = true,
             "-h" | "--help" => {
                 print!("{GPS_USAGE}");
@@ -251,7 +258,9 @@ const WALKER_ARGS: &str = "  -I, --input FILE              BAM or CRAM (repeatab
   -R, --reference FILE          indexed FASTA\n\
   -L, --intervals X  -XL, --exclude-intervals X  -ip, --interval-padding N  -ixp, --interval-exclusion-padding N\n\
   -isr, --interval-set-rule UNION|INTERSECTION  -imr, --interval-merging-rule ALL|OVERLAPPING_ONLY\n\
-  --max-depth-per-sample N      downsample each sample to N reads per locus (0 = off)\n";
+  --max-depth-per-sample N      downsample each sample to N reads per locus (0 = off)\n\
+  -RF, --read-filter NAME  -XRF, --inverted-read-filter NAME  -DF, --disable-read-filter NAME\n\
+  --disable-tool-default-read-filters  and the arguments of the read filters, as in Mutect2 (mutect2-rs --help)\n";
 
 /// `mutect2-rs CollectF1R2Counts <args>`
 pub fn collect_f1r2_counts(argv: &[String]) -> Res<()> {
@@ -262,6 +271,10 @@ pub fn collect_f1r2_counts(argv: &[String]) -> Res<()> {
     let mut p = m2_active::F1r2Params::default();
     let (mut reference, mut output) = (None::<String>, None::<String>);
     let mut quiet = false;
+    let (rf, argv) = m2_active::read_filters::ToolReadFilters::extract(argv, Default::default())?;
+    if rf.given {
+        w.read_filters = Some(rf);
+    }
     let mut it = argv.iter().cloned();
     while let Some(k) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
@@ -306,6 +319,10 @@ pub fn get_normal_artifact_data(argv: &[String]) -> Res<()> {
     let mut normals: Vec<String> = Vec::new();
     let mut error_prob = 0.001f64;
     let mut quiet = false;
+    let (rf, argv) = m2_active::read_filters::ToolReadFilters::extract(argv, Default::default())?;
+    if rf.given {
+        w.read_filters = Some(rf);
+    }
     let mut it = argv.iter().cloned();
     while let Some(k) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
@@ -387,7 +404,9 @@ usage: mutect2-rs CreateSomaticPanelOfNormals -V normals.vcf -O pon.vcf[.gz] [op
   --min-sample-count N               samples that must have the variant (2)\n\
   --germline-resource FILE           population VCF with AF, to keep germline variants out of the panel\n\
   --max-germline-probability X       skip genotypes with a germline probability above this (0.5)\n\
-  -R, --reference FILE               accepted, not needed\n\
+  -L, --intervals X  -XL, --exclude-intervals X  -ip N  -ixp N  -isr RULE  -imr RULE\n\
+                                     only the variants overlapping the intervals are read\n\
+  -R, --reference FILE               its dictionary is used for -L when the VCF header has no contig lines\n\
   --create-output-variant-index BOOL (true)   --create-output-variant-md5 BOOL (false)\n\
   --quiet\n";
     let mut a = m2_tools::pon::PonArgs::default();
@@ -404,9 +423,12 @@ usage: mutect2-rs CreateSomaticPanelOfNormals -V normals.vcf -O pon.vcf[.gz] [op
                 variants = Some(val()?)
             }
             "-O" | "--output" => output = Some(val()?),
-            "-R" | "--reference" => {
-                val()?;
-            }
+            "-R" | "--reference" => a.reference = Some(PathBuf::from(val()?)),
+            "-L" | "--intervals" => a.intervals.push(val()?),
+            "-XL" | "--exclude-intervals" => a.exclude_intervals.push(val()?),
+            "-ip" | "--interval-padding" => a.interval_padding = num(&k, val()?)?,
+            "-ixp" | "--interval-exclusion-padding" => a.interval_exclusion_padding = num(&k, val()?)?,
+            "-isr" | "--interval-set-rule" | "-imr" | "--interval-merging-rule" => { a.interval_rules.parse_arg(&k, &mut val).map_err(boxed)?; }
             "--min-sample-count" => a.min_sample_count = num(&k, val()?)?,
             "--germline-resource" => a.germline_resource = Some(PathBuf::from(val()?)),
             "--max-germline-probability" => a.max_germline_probability = num(&k, val()?)?,
