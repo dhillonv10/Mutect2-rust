@@ -192,7 +192,76 @@ pub struct AuxSource {
     /// per file: merged tid -> tid in that file
     tids: Vec<Vec<Option<u32>>>,
     record: bam::Record,
+    /// `--pileup-detection`: add the `MZ` tag `PileupBasedAlleles.addMismatchPercentageToRead` leaves on the reads
+    pub mismatch_tag: Option<MismatchTag>,
+    /// the bases of the contig of the next [`region_records`] call (upper case); only read for `MZ` of records
+    /// without an `NM` tag
+    pub contig_reference: Option<std::sync::Arc<Vec<u8>>>,
 }
+
+/// With `--pileup-detection`, `Mutect2Engine.isActive` calls `PileupBasedAlleles.addMismatchPercentageToRead` for
+/// every read of every pileup, so each read that covers a locus of the traversal intervals carries
+/// `MZ = (int) (1000.0 * (NM - indel bases) / aligned bases)` into the bamout.
+#[derive(Clone, Debug)]
+pub struct MismatchTag {
+    /// the traversal intervals, sorted; empty = everything
+    pub intervals: std::sync::Arc<Vec<Loc>>,
+}
+
+/// htsjdk `SequenceUtil.basesEqual`: equality of the IUPAC code sets (anything else is unequal)
+fn sam_bases_equal(a: u8, b: u8) -> bool {
+    fn mask(b: u8) -> u8 {
+        match b.to_ascii_uppercase() {
+            b'A' => 1, b'C' => 2, b'G' => 4, b'T' | b'U' => 8, b'M' => 3, b'R' => 5, b'W' => 9, b'S' => 6, b'Y' => 10, b'K' => 12,
+            b'V' => 7, b'H' => 11, b'D' => 13, b'B' => 14, b'N' | b'.' => 15, _ => 0,
+        }
+    }
+    mask(a) != 0 && mask(a) == mask(b)
+}
+
+impl MismatchTag {
+    /// The `MZ` value of a record, `None` if the read is in no pileup of the traversal.
+    fn value(&self, rec: &bam::Record, tid: i32, nm: Option<i64>, reference: Option<&[u8]>) -> Result<Option<i64>, String> {
+        use rust_htslib::bam::record::Cigar as C;
+        let mut pos = rec.pos() + 1;
+        let mut read_pos = 0usize;
+        let (mut in_pileup, mut indel, mut aligned, mut mismatches) = (false, 0i64, 0i64, 0i64);
+        let seq = rec.seq();
+        for c in rec.cigar().iter() {
+            let len = c.len() as i64;
+            match c {
+                C::Match(_) | C::Equal(_) | C::Diff(_) | C::Del(_) => {
+                    // LocusIteratorByState: one pileup element per reference position of M, =, X and D
+                    if !in_pileup {
+                        in_pileup = self.intervals.is_empty() || self.intervals.iter().any(|l| l.tid == tid && l.start <= pos + len - 1 && pos <= l.end);
+                    }
+                    if matches!(c, C::Del(_)) { indel += len; } else {
+                        aligned += len;
+                        if nm.is_none() {
+                            let reference = reference.ok_or("bamout: the reference is needed for the MZ tag of a read without NM")?;
+                            for i in 0..len as usize {
+                                let r = reference.get((pos - 1) as usize + i).copied().unwrap_or(0);
+                                if !sam_bases_equal(seq.encoded_base(read_pos + i).pipe_decode(), r) { mismatches += 1; }
+                            }
+                        }
+                        read_pos += len as usize;
+                    }
+                    pos += len;
+                }
+                C::Ins(_) => { indel += len; read_pos += len as usize; }
+                C::SoftClip(_) => read_pos += len as usize,
+                C::RefSkip(_) => pos += len,
+                C::HardClip(_) | C::Pad(_) => {}
+            }
+        }
+        if !in_pileup || aligned == 0 { return Ok(None); }
+        // SequenceUtil.calculateSamNmTag = mismatches + inserted and deleted bases
+        let nm = nm.unwrap_or(mismatches + indel);
+        Ok(Some((1000.0 * (nm - indel) as f64 / aligned as f64) as i32 as i64))
+    }
+}
+trait PipeDecode { fn pipe_decode(self) -> u8; }
+impl PipeDecode for u8 { fn pipe_decode(self) -> u8 { b"=ACMGRSVTWYHKDBN"[(self & 15) as usize] } }
 
 impl AuxSource {
     pub fn open(bam_paths: &[String], header: &MergedHeader) -> Result<Self, String> { Self::open_with_reference(bam_paths, header, None) }
@@ -210,7 +279,7 @@ impl AuxSource {
             tids.push(header.seq_dict.names.iter().map(|n| r.header().tid(n.as_bytes())).collect());
             readers.push(r);
         }
-        Ok(AuxSource { readers, tids, record: bam::Record::new() })
+        Ok(AuxSource { readers, tids, record: bam::Record::new(), mismatch_tag: None, contig_reference: None })
     }
 
     /// All records overlapping `loc`, by key.
@@ -230,6 +299,12 @@ impl AuxSource {
                     let v = AuxValue::from_aux(value);
                     if tag == b"RG" { if let AuxValue::Str(s) = &v { rg = Some(s.clone()); } }
                     aux.push(([tag[0], tag[1]], v));
+                }
+                if let Some(mz) = &self.mismatch_tag {
+                    if !rec.is_unmapped() && !aux.iter().any(|(t, _)| t == b"MZ") {
+                        let nm = aux.iter().find(|(t, _)| t == b"NM").and_then(|(_, v)| if let AuxValue::Int(i) = v { Some(*i) } else { None });
+                        if let Some(v) = mz.value(rec, loc.tid, nm, self.contig_reference.as_ref().map(|r| r.as_slice()))? { aux.push((*b"MZ", AuxValue::Int(v))); }
+                    }
                 }
                 // readTags keeps the attributes sorted; a repeated tag keeps its last value
                 aux.sort_by_key(|(t, _)| tag_key(*t));

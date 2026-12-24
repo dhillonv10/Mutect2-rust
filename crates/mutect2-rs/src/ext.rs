@@ -158,6 +158,7 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
                 if let Some(&(s, i)) = index.get(id) { annos[s][i].supported_alleles.push((*start, *allele)); }
             }
         }
+        bam.source.contig_reference = Some(contig.clone()); // [graph] MZ of reads without NM
         out.bam = Some(region_records(bam.writer_type, bam.jdk19_or_later, &asm.haplotypes, &extras.called_haplotypes_in_order, asm.padded_reference_loc, asm.genotyping_span, &reads, &annos,
                                       original_padded, &bam.header, &bam.bam_header, &mut bam.source)?);
     }
@@ -225,7 +226,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
             let bam = match bam_header {
                 None => None,
                 Some(bam_header) => match AuxSource::open_with_reference(&bams, &header, Some(&reference)) {
-                    Ok(source) => Some(BamCtx { writer_type, jdk19_or_later, header: header.clone(), bam_header, source }),
+                    Ok(mut source) => { source.mismatch_tag = crate::side::mismatch_tag(); Some(BamCtx { writer_type, jdk19_or_later, header: header.clone(), bam_header, source }) } // [graph] MZ
                     Err(e) => { let _ = res_tx.send((u64::MAX, Err(e))); return; }
                 },
             };
@@ -243,6 +244,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
                         Err(format!("internal error in region {}:{}-{}: {msg}", ctx.seq_dict.name(loc.tid), loc.start, loc.end))
                     }
                 };
+                crate::side::region(seq, &mut w.ws, &mut w.scratch); // [graph]
                 if res_tx.send((seq, r)).is_err() { break; }
             }
         })?);
@@ -315,6 +317,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
             // nothing to compute for a region without reads: every site has an empty pileup
             let r = RegionOut { tid, padded_start: region.padded_loc.start, contig, calls: Vec::new(), bam: None,
                                 items: vec![RefConfItem::EmptyRun { start: region.loc.start, end: region.loc.end, tlod: empty_tlod }] };
+            crate::side::none(seq); // [graph]
             if res_tx.send((seq, Ok(r))).is_err() { failed = true; break; }
         } else if job_tx.send(Job { seq, contig_len: hdr.seq_dict.len(tid), region, contig }).is_err() { failed = true; break; }
         seq += 1;
@@ -330,6 +333,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     out_opts.finish_bam(x.bam_output.as_ref())?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
+    crate::side::finish()?; // [graph]
 
     if let Some(p) = &args.timing_json {
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;

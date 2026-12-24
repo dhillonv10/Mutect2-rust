@@ -119,8 +119,9 @@ The other key type of Java (`--independent-mates`: the read itself, identity-ish
 * `changeEvidence` / `realignReadsToTheirBestHaplotype`: Java goes through a `HashMap<GATKRead, GATKRead>` keyed by
   read equality; here reads are replaced by position. Identical unless two distinct reads of one region are
   field-for-field equal SAM records.
-* Dynamic read disqualification (`--enable-dynamic-read-disqualification-for-genotyping`, off), DRAGstr imputation,
-  flow-based engines, `--pair-hmm-results-file`: not ported (hard-coded defaults, see comments in `engine.rs`).
+* DRAGstr PairHMM scores and the flow-based engines are not ported: `dragstr.rs`, `flow.rs` and the matching
+  `LikelihoodParams` fields are unverified work in progress that nothing on the command line can reach (see the
+  last section).
 * The `HMMQuals` transient attribute is not stored (its only use is its length = read length).
 * Java throws if a PairHMM result is > 0 / not a valid log10 probability; not checked here.
 * `Fragment` clones its reads (Java shares references).
@@ -201,3 +202,25 @@ bit for bit with the Java class (`tests/data/java/NonRefGen.java`). Not used unl
 The Java result is ordered by `HashMap<GATKRead, ..>` iteration (`SAMRecord.hashCode()` over every field and tag),
 which is not reproducible from `m2_core::Read`; the fragments are created in read order instead. See the
 m2-genotype notes for the verification status.
+
+## Dynamic read disqualification, double precision, PairHMM results file (p3/graph)
+
+* `--enable-dynamic-read-disqualification-for-genotyping` / `--dynamic-read-disqualification-threshold`
+  (`LikelihoodParams::dynamic_read_disqualification`, `read_disqualification_threshold_constant`):
+  `PairHMMLikelihoodCalculationEngine.daynamicLog10MinLiklihoodModel` with its 40-row lookup table
+  (`DYNAMIC_READ_QUAL_THRESH_LOOKUP_TABLE`); a read is poorly modelled if its best likelihood is below
+  `min(dynamic, uncapped expected-error threshold)`. The thresholds are computed from the base qualities the HMM saw
+  and kept per read id for the filter.
+* `--native-pair-hmm-use-double-precision`: the kernel skips the float pass and computes every pair in double
+  (`m2_math::pairhmm::set_double_precision`), like GKL with `useDoublePrecision`.
+* `--pair-hmm-results-file` (`collect_pair_hmm_results`): `PairHMM.writeToResultsFileIfApplicable`; the lines of a
+  region go to `EngineScratch::results_text` (read-major, haplotypes in list order, `String.format("%e")` through
+  `m2_math::javafmt`), the binary writes them in region order.
+* Verified against GATK 4.6.1.0 (records and `.stats` byte-identical): dynamic disqualification with the default
+  and with threshold 0.3, and double precision, each on NA12878 WGS 20:10.0-10.4 Mb (511 / 512 / 511 records),
+  DREAM set 4 tumor-normal 20:1-12 Mb (118) and NA12878 exome 20:1-8 Mb (788 / - / 787); the results file byte
+  for byte on WGS 20:10,000,000-10,030,000 (18.9 MB, 39,945 lines) with 1 and 4 threads and on the 1.5 kb fixture
+  of `crates/mutect2-rs/tests/graph_features.rs`.
+* NOT verified, NOT reachable: `dragstr.rs` (DRAGstr parameter file and STR period/repeat-length finder),
+  `flow.rs` (`FlowBasedArgs`), `LikelihoodParams::{dragstr_params, implementation, flow, flow_hmm_*}`. They only
+  compile; `--dragstr-params-path`, `--likelihood-calculation-engine`, `--flow-*` are rejected by the binary.

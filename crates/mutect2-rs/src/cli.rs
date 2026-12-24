@@ -64,6 +64,10 @@ pub struct Args {
     pub keep_intervals: Vec<String>,
     /// the filter set differs from the tool default by more than disabled default filters: a filter chain is built
     pub read_filter_chain: bool,
+    /// [graph] `--graph-output`, `--pair-hmm-results-file`, `--debug-assembly-variants-out`
+    pub side: crate::side::SideArgs,
+    /// [graph] `--kmer-length-for-read-error-correction` (only validated)
+    graph_kmer_length_for_read_error_correction: i64,
     /// warnings to log before the run (GATK logs the same)
     pub warnings: Vec<String>,
     /// long names of the arguments given explicitly
@@ -261,6 +265,16 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
         a("native-pair-hmm-use-double-precision", &[], Flag, "", "compute every PairHMM likelihood in double precision"),
         a("enable-dynamic-read-disqualification-for-genotyping", &[], Flag, "", ""),
         a("dynamic-read-disqualification-threshold", &[], Val, "FLOAT", "[1.0]"),
+        a("graph-output", &["graph"], Val, "FILE", "the assembly graphs of the last assembled region in dot format (vertex names, edge labels and line order differ from GATK, see NOTES)"),
+        a("debug-graph-transformations", &[], Flag, "", "only its effect on --graph-output (first graph with kmer < 50); the per-step .dot files are not written"),
+        a("debug-assembly-variants-out", &[], Val, "FILE", "the assembled variation events as GATK writes them (unsorted, with repeats; no index)"),
+        a("pair-hmm-results-file", &[], Val, "FILE", "every PairHMM input and result"),
+        a("error-correct-reads", &[], Flag, "", "GATK's kmer error corrector never corrects a base; this lowers the read tail quality cut to 6"),
+        a("kmer-length-for-read-error-correction", &[], Val, "INT", "[25] (without effect, as in GATK)"),
+        a("min-observations-for-kmer-to-be-solid", &[], Val, "INT", "[20] (without effect, as in GATK)"),
+        a("error-correction-log-odds", &[], Val, "FLOAT", "pileup-based read error correction before assembly below this log odds [off]"),
+        a("enable-legacy-assembly-region-trimming", &[], Flag, "", "trim regions as GATK did before 4.1.9"),
+        a("max-extension-into-assembly-region-padding-legacy", &[], Val, "INT", "[25]"),
     ]),
     // ---- [graph] end ----
     ("Read likelihoods", &[
@@ -305,47 +319,35 @@ const NO_EFFECT: &[(&str, bool)] = &[
     ("fallback-gga-if-pdhmm-fails", false), ("print-pileupcalling-status", false),
     ("pileup-detection-filter-assembly-alt-bad-read-tolerance", true), ("pileup-detection-edit-distance-read-badness-for-assembly-filtering-threshold", true),
     ("reference-model-deletion-quality", true),
+    // [graph] the allele likelihood matrix writer is only created by HaplotypeCallerEngine; the assembly failure BAM is
+    // only written when assembly throws (GATK then aborts); the last two are read by the flow-based likelihood engine only
+    // [graph] only log messages; the histogram file is written by HaplotypeCallerEngine alone (verified: GATK Mutect2 creates no file)
+    ("debug-assembly", false), ("haplotype-debug-histogram-output", true),
+    ("alm-path", true), ("alm-interval", true), ("capture-assembly-failure-bam", false), ("trim-to-haplotype", false), ("exact-matching", false),
 ];
 const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater"), ("-jdk-inflater", "use-jdk-inflater"), ("-VS", "read-validation-stringency"),
     ("-DBIC", "disable-bam-index-caching"), ("-CIPB", "cloud-index-prefetch-buffer"), ("-CPB", "cloud-prefetch-buffer"), ("-gcs-retries", "gcs-max-retries"),
     ("-OVI", "create-output-variant-index"), ("-OVM", "create-output-variant-md5"), ("-OBM", "create-output-bam-md5"),
-    ("-tumor", "tumor-sample"), ("-LE", "lenient")];
+    ("-tumor", "tumor-sample"), ("-LE", "lenient"), ("-debug", "debug-assembly")];
 
 /// The remaining arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden true`: recognised, not ported. All of them
 /// select engine features (assembly, likelihood, flow-based and Mutect3 code), none is a command-line engine argument.
 const GATK_UNSUPPORTED: &[&str] = &[
-"dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
-    
-    "flow-order-for-annotations", "graph-output", "-graph", 
-    "mutect3-alt-downsample", "mutect3-dataset",
-    "mutect3-non-artifact-ratio", "mutect3-ref-downsample", "mutect3-training-mode", "mutect3-training-truth",
-    
-    "debug-assembly", "-debug",
-    "flow-assembly-collapse-partial-mode", "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
-    "flow-filter-alleles-qual-threshold", "flow-filter-alleles-sor-threshold", "flow-filter-lone-alleles", "flow-lump-probs",
-    "flow-matrix-mods", "flow-mode", "flow-probability-scaling-factor", "flow-quantization-bins",
-    "flow-remove-non-single-base-pair-indels", "flow-remove-one-zero-probs", "flow-report-insertion-or-deletion",
-    "flow-retain-max-n-probs-base-format", "flow-symmetric-indel-probs", "flow-use-t0-tag", 
-    "keep-boundary-flows", "likelihood-calculation-engine", "mutect3-dataset-mode", "pair-hmm-results-file",
-    
-    "dirichlet-keep-prior-in-count", "dirichlet-prior-pseudo-count", "pseudo-count-weight-decay-rate",
-    // [cli] advanced / hidden assembly, trimming, pileup-detection, PDHMM and flow arguments (`--showHidden true`): engine
-    // features of the assembly and likelihood crates, not of the command line
-    "capture-assembly-failure-bam", "debug-assembly-variants-out", "debug-graph-transformations", 
-    "enable-legacy-assembly-region-trimming", "error-correct-reads", "error-correction-log-odds",
-    "flow-hmm-engine-flat-deletion-penatly", "flow-hmm-engine-flat-insertion-penatly",
-    "flow-hmm-engine-min-indel-adjust", "haplotype-debug-histogram-output", "kmer-length-for-read-error-correction",
-    "max-extension-into-assembly-region-padding-legacy", "min-observations-for-kmer-to-be-solid",
-    
-    
-    
-    
-    
-    
-    "alm-interval", "alm-path", "exact-matching",
-    "flow-assembly-collapse-hmer-size", "flow-filter-alleles-debug-graphs", "flow-likelihood-optimized-comp", "flow-likelihood-parallel-threads",
-    "flow-order-cycle-length", 
-    "trim-to-haplotype",
+    // deferred engine features: flow-based mode, DRAGstr PairHMM scores, the Mutect3 dataset, the Dirichlet / decay
+    // parameters of the artifact prior model
+    "dirichlet-keep-prior-in-count", "dirichlet-prior-pseudo-count", "dont-use-dragstr-pair-hmm-scores",
+    "dragstr-het-hom-ratio", "dragstr-params-path", "flow-assembly-collapse-hmer-size",
+    "flow-assembly-collapse-partial-mode", "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value",
+    "flow-filter-alleles", "flow-filter-alleles-debug-graphs", "flow-filter-alleles-qual-threshold",
+    "flow-filter-alleles-sor-threshold", "flow-filter-lone-alleles", "flow-hmm-engine-flat-deletion-penatly",
+    "flow-hmm-engine-flat-insertion-penatly", "flow-hmm-engine-min-indel-adjust", "flow-likelihood-optimized-comp",
+    "flow-likelihood-parallel-threads", "flow-lump-probs", "flow-matrix-mods", "flow-mode",
+    "flow-order-cycle-length", "flow-order-for-annotations", "flow-probability-scaling-factor",
+    "flow-quantization-bins", "flow-remove-non-single-base-pair-indels", "flow-remove-one-zero-probs",
+    "flow-report-insertion-or-deletion", "flow-retain-max-n-probs-base-format", "flow-symmetric-indel-probs",
+    "flow-use-t0-tag", "keep-boundary-flows", "likelihood-calculation-engine", "mutect3-alt-downsample",
+    "mutect3-dataset", "mutect3-dataset-mode", "mutect3-non-artifact-ratio", "mutect3-ref-downsample",
+    "mutect3-training-mode", "mutect3-training-truth", "pseudo-count-weight-decay-rate",
 ];
 
 pub fn usage() -> String {
@@ -410,7 +412,7 @@ impl Args {
             quiet: false, timing_json: None, assembly_region_out: None, interval_rules: Default::default(), sequence_dictionary: None, mitochondria: false, original_alignment_annotation: false,
             active: ActiveParams::default(), assembly: AssemblyParams::default(), likelihood: LikelihoodParams::default(),
             genotyping: GenotypingParams::default(), ext: crate::ext::ExtArgs::default(), f1r2_tar_gz: None, f1r2: m2_active::F1r2Params::default(),
-            gvcf_lod_bands: Vec::new(), annotation_args: Default::default(), read_filters: Default::default(), keep_intervals: Vec::new(), read_filter_chain: false, warnings: Vec::new(), set: HashSet::new(),
+            gvcf_lod_bands: Vec::new(), annotation_args: Default::default(), read_filters: Default::default(), keep_intervals: Vec::new(), read_filter_chain: false, graph_kmer_length_for_read_error_correction: 25, side: Default::default(), warnings: Vec::new(), set: HashSet::new(),
         }
     }
 
@@ -418,6 +420,8 @@ impl Args {
     fn apply(&mut self, long: &'static str, v: &str) -> Res<()> {
         fn num<T: std::str::FromStr>(long: &str, v: &str) -> Res<T> { v.parse::<T>().map_err(|_| format!("bad value '{v}' for --{long}").into()) }
         let flag = || -> Res<bool> { parse_bool(v).ok_or_else(|| format!("bad boolean '{v}' for --{long}").into()) };
+        // [graph] Double.parseDouble spellings of the infinities
+        fn java_double(long: &str, v: &str) -> Res<f64> { match v { "-Infinity" => Ok(f64::NEG_INFINITY), "Infinity" | "+Infinity" => Ok(f64::INFINITY), _ => num(long, v) } }
         // [graph] a double in [0, 1] (Barclay minValue = 0, maxValue = 1)
         fn unit(long: &str, v: &str) -> Res<f64> { let x: f64 = num(long, v)?; if (0.0..=1.0).contains(&x) { Ok(x) } else { Err(format!("--{long} must be between 0 and 1").into()) } }
         let first = self.set.insert(long);
@@ -608,6 +612,16 @@ impl Args {
             "native-pair-hmm-use-double-precision" => self.likelihood.native_double_precision = flag()?,
             "enable-dynamic-read-disqualification-for-genotyping" => self.likelihood.dynamic_read_disqualification = flag()?,
             "dynamic-read-disqualification-threshold" => self.likelihood.read_disqualification_threshold_constant = num(long, v)?,
+            "graph-output" => self.side.graph_output = Some(v.to_string()),
+            "debug-graph-transformations" => self.assembly.debug_graph_transformations = flag()?,
+            "debug-assembly-variants-out" => self.side.debug_assembly_variants_out = Some(v.to_string()),
+            "pair-hmm-results-file" => self.side.pair_hmm_results_file = Some(v.to_string()),
+            "error-correct-reads" => self.assembly.error_correct_reads = flag()?,
+            "kmer-length-for-read-error-correction" => self.graph_kmer_length_for_read_error_correction = num(long, v)?,
+            "min-observations-for-kmer-to-be-solid" => { let _: i64 = num(long, v)?; }
+            "error-correction-log-odds" => self.assembly.pileup_error_correction_log_odds = Some(java_double(long, v)?),
+            "enable-legacy-assembly-region-trimming" => self.assembly.enable_legacy_assembly_region_trimming = flag()?,
+            "max-extension-into-assembly-region-padding-legacy" => self.assembly.max_extension_into_region_padding = num(long, v)?,
             // ---- [graph] end ----
             "threads" => self.threads = num::<usize>(long, v)?.max(1),
             "timing-json" => self.timing_json = Some(v.to_string()),
@@ -721,6 +735,21 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
         if !p.ends_with(".tar.gz") { return Err(format!("--f1r2-tar-gz file must end in .tar.gz: {p}").into()); }
         args.active.f1r2 = Some(args.f1r2.clone());
     }
+    // [graph] ReadThreadingAssembler.setArtificialHaplotypeRecoveryMode: GATK rejects the flag exactly when it could matter
+    if args.assembly.disable_artificial_haplotype_recovery && args.assembly.linked_de_bruijn_graph {
+        return Err("A USER ERROR has occurred: Argument '--experimental-dangling-branch-recover' requires '--linked-de-bruijn-graph' to be set".into());
+    }
+    args.assembly.disable_artificial_haplotype_recovery = false;
+    // [graph] new NearbyKmerErrorCorrector(kmerLength, ...): kmerLength must be > 0
+    if args.assembly.error_correct_reads && args.assembly.pileup_error_correction_log_odds.is_none_or(|t| t == f64::NEG_INFINITY) && args.graph_kmer_length_for_read_error_correction <= 0 {
+        return Err(format!("kmerLength must be > 0 but got {}", args.graph_kmer_length_for_read_error_correction).into());
+    }
+    args.assembly.graph_output = args.side.graph_output.is_some();
+    args.assembly.debug_assembly_variants_out = args.side.debug_assembly_variants_out.is_some();
+    args.likelihood.collect_pair_hmm_results = args.side.pair_hmm_results_file.is_some();
+    if args.assembly.debug_graph_transformations { args.warnings.push("--debug-graph-transformations: the .dot files of the individual graph transformations are not written".into()); }
+    // the bad-read heuristics need the NM and SA tags of the reads, which the caller does not keep
+    if args.assembly.pileup.bad_read_threshold > 0.0 { return Err("--pileup-detection-bad-read-tolerance other than 0 is not supported".into()); }
     // [graph] ReadThreadingAssembler sorts the kmer sizes
     args.assembly.kmer_sizes.sort();
     if args.assembly.kmer_sizes.is_empty() { return Err("--kmer-size needs at least one value".into()); }
@@ -807,7 +836,7 @@ mod tests {
             let v = match d.kind { Flag => "true", Val => match d.long {
                 "pair-hmm-implementation" => "LOGLESS_CACHING", "pcr-indel-model" => "NONE", "annotation" => "OriginalAlignment", "interval-set-rule" => "UNION", "interval-merging-rule" => "ALL", "annotations-to-exclude" => "Coverage", "pedigree" => "/dev/null",
                 "annotation-group" => "StandardMutectAnnotation", "disable-read-filter" => "NotDuplicateReadFilter",
-                "emit-ref-confidence" => "GVCF", "read-filter" | "inverted-read-filter" => "PairedReadFilter", "read-filter-tag-op" => "LESS", "keep-reverse-strand-only" => "true", "bam-writer-type" => "NO_HAPLOTYPES", "create-output-bam-index" => "true", "minimum-allele-fraction" => "0.1", _ => "1" } };
+                "emit-ref-confidence" => "GVCF", "read-filter" | "inverted-read-filter" => "PairedReadFilter", "read-filter-tag-op" => "LESS", "keep-reverse-strand-only" => "true", "bam-writer-type" => "NO_HAPLOTYPES", "create-output-bam-index" => "true", "minimum-allele-fraction" => "0.1", "pileup-detection-active-region-phred-threshold" => "0", _ => "1" } };
             let mut a = Args::defaults();
             a.apply(d.long, v).unwrap_or_else(|e| panic!("--{}: {e}", d.long));
         }

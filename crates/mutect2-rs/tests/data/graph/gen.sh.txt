@@ -1,0 +1,12 @@
+G="java -Xmx3g -XX:ActiveProcessorCount=1 -jar /home/user/ref/gatk-4.6.1.0/gatk-package-4.6.1.0-local.jar Mutect2 -R /home/user/wt/graph/crates/mutect2-rs/tests/data/graph/ref.fasta -I /home/user/wt/graph/crates/mutect2-rs/tests/data/graph/wgs.bam"
+$G -O gatk.base.vcf > base.log 2>&1
+$G -O gatk.ldbg.vcf --linked-de-bruijn-graph > ldbg.log 2>&1
+$G -O gatk.pd.vcf --pileup-detection > pd.log 2>&1
+$G -O gatk.pdi.vcf --pileup-detection --pileup-detection-enable-indel-pileup-calling --pileup-detection-snp-alt-threshold 0.05 --pileup-detection-absolute-alt-depth 1 --bam-output gatk.pdi.bamout.bam -L 20:1500-6000 > pdi.log 2>&1
+$G -O gatk.trim.vcf --enable-legacy-assembly-region-trimming --max-extension-into-assembly-region-padding-legacy 10 > trim.log 2>&1
+$G -O gatk.pad.vcf --padding-around-indels 20 --padding-around-snps 3 --padding-around-strs 25 > pad.log 2>&1
+$G -O gatk.ec.vcf --error-correction-log-odds 3.0 --soft-clip-low-quality-ends --override-fragment-softclip-check > ec.log 2>&1
+$G -O gatk.ecr.vcf --error-correct-reads --enable-legacy-graph-cycle-detection --num-matching-bases-in-dangling-end-to-recover 3 > ecr.log 2>&1
+$G -O gatk.dyn.vcf --enable-dynamic-read-disqualification-for-genotyping --dynamic-read-disqualification-threshold 0.3 --native-pair-hmm-use-double-precision > dyn.log 2>&1
+$G -L 20:1-1500 -O gatk.side.vcf --pair-hmm-results-file gatk.side.hmm --debug-assembly-variants-out gatk.side.events.vcf --graph-output gatk.side.dot > side.log 2>&1
+$G -O gatk.edge.vcf --pileup-detection -L 20:1014-1319 --bam-output gatk.edge.bamout.bam

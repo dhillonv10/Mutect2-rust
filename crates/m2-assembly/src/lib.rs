@@ -4,7 +4,9 @@
 
 pub mod assembler;
 pub mod cigar_calc;
+pub mod dot;
 pub mod dump;
+pub mod error_correct;
 pub mod given;
 pub mod graph;
 pub mod javamath;
@@ -152,7 +154,7 @@ pub fn assemble_and_trim_given(region: RegionInput, reference: &[u8], contig_len
     observer.deduplicated_reads(&reads);
 
     // ---- AssemblyBasedCallerUtils.assembleReads ----
-    let (finalized, hard_clipped_pileup_reads) = prep::finalize_region_full(&reads, padded_loc, params.min_base_quality_score.saturating_sub(1), params.dont_use_soft_clipped_bases,
+    let (finalized, hard_clipped_pileup_reads) = prep::finalize_region_full(&reads, padded_loc, if params.error_correct_reads { error_correct::MIN_TAIL_QUALITY_WITH_ERROR_CORRECTION } else { params.min_base_quality_score.saturating_sub(1) }, params.dont_use_soft_clipped_bases,
         params.soft_clip_low_quality_ends, params.override_soft_clip_fragment_check, !good_pileup_events.is_empty());
     drop(reads);
     let padded_reference_loc = get_padded_reference_loc(padded_loc, params::REFERENCE_PADDING_FOR_ASSEMBLY, contig_len);
@@ -167,6 +169,8 @@ pub fn assemble_and_trim_given(region: RegionInput, reference: &[u8], contig_len
     events.sort_by(haplotype_event_comparator);
     events.dedup_by(|b, a| haplotype_event_comparator(a, b) == std::cmp::Ordering::Equal);
     observer.assembled(&finalized, padded_reference_loc, &untrimmed, &events);
+    // ReadThreadingAssembler.addAssembledVariantsToEventMapOutput(untrimmedAssemblyResult, ...)
+    if params.debug_assembly_variants_out { ws.debug_events = Some(events.clone()); }
     // givenAlleles.forEach(allVariationEvents::add)  (TreeSet: an event comparing equal to a present one is not added)
     // goodPileupEvents.forEach(allVariationEvents::add) comes first
     for given in good_pileup_events.iter().chain(given_alleles) {

@@ -788,12 +788,22 @@ impl ReadThreadingGraph {
     }
 
     /// `toSequenceGraph()`
-    pub fn to_sequence_graph(&self) -> Graph {
+    pub fn to_sequence_graph(&self) -> Graph { self.to_sequence_graph_marked(false) }
+
+    /// `--graph-output`: the vertices in the kmer map when the graph was built
+    pub fn unique_kmer_marks(&self) -> Vec<bool> {
+        let g = &self.g;
+        (0..g.vertex_capacity() as VId).map(|v| g.contains_vertex(v) && g.seq_len(v) == g.kmer_size && self.kmer_vertex(g.seq(v)) == Some(v)).collect()
+    }
+
+    /// [`Self::to_sequence_graph`]; with `mark` the `additionalInfo` of the vertices is carried over (`--graph-output`).
+    pub fn to_sequence_graph_marked(&self, mark: bool) -> Graph {
         let g = &self.g;
         let mut sg = Graph::new(g.kmer_size, false);
         let mut map: Vec<VId> = vec![u32::MAX; g.vertex_capacity()];
         for v in g.vertices() {
             map[v as usize] = sg.add_vertex(g.additional_sequence(v, g.is_source(v)));
+            if mark { sg.info_plus.push(g.seq_len(v) == g.kmer_size && self.kmer_vertex(g.seq(v)) == Some(v)); }
         }
         for e in g.edges() {
             sg.add_edge(map[g.source(e) as usize], map[g.target(e) as usize], g.is_ref(e), g.mult(e));

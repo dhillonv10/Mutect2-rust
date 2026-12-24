@@ -72,6 +72,7 @@ pub fn get_num_tandem_repeat_units(ref_bases: &[u8], window_start: i64, event: &
 /// `events` are all variation events sorted by `HAPLOTYPE_EVENT_COMPARATOR`; `reference`/`contig` semantics as in
 /// [`crate::assemble_and_trim`].
 pub fn trim(region: Loc, padded_span: Loc, events: &[Event], reference: &[u8], params: &AssemblyParams) -> Option<(Loc, Loc)> {
+    if params.enable_legacy_assembly_region_trimming { return trim_legacy(region, events, reference.len() as i64, params); }
     let events_in_region: Vec<&Event> = events.iter().filter(|e| e.start <= region.end && region.start <= e.stop).collect();
     if events_in_region.is_empty() { return None; }
     let mut min_start = events_in_region.iter().map(|e| e.start).min().unwrap();
@@ -95,6 +96,30 @@ pub fn trim(region: Loc, padded_span: Loc, events: &[Event], reference: &[u8], p
     }
     let padded_variant_span = Loc::new(region.tid, min_start, max_end).intersect(&padded_span);
     Some((variant_span, padded_variant_span))
+}
+
+/// `AssemblyRegionTrimmer.trimLegacy(originalRegion, allEventsInExtendedRegion)` (`--enable-legacy-assembly-region-trimming`).
+/// NOTE: the variant span is the span of the events overlapping the region and may extend beyond the region.
+pub fn trim_legacy(region: Loc, events: &[Event], contig_len: i64, params: &AssemblyParams) -> Option<(Loc, Loc)> {
+    let mut found_non_snp = false;
+    let mut variant_span: Option<Loc> = None;
+    for event in events {
+        if event.start <= region.end && region.start <= event.stop {
+            found_non_snp = found_non_snp || !event.is_snp();
+            variant_span = Some(match variant_span { None => Loc::new(region.tid, event.start, event.stop), Some(s) => Loc::new(region.tid, s.start.min(event.start), s.end.max(event.stop)) });
+        }
+    }
+    let padding = if found_non_snp { params.indel_padding_for_genotyping } else { params.snp_padding_for_genotyping };
+    // we don't actually have anything in the region after skipping out variants that don't overlap the region
+    let variant_span = variant_span?;
+    // SimpleInterval.expandWithinContig(padding, dictionary)
+    let expand = |l: Loc, p: i64| Loc::new(l.tid, (l.start - p).max(1), (l.end + p).min(contig_len));
+    let maximum_span = expand(region, params.max_extension_into_region_padding);
+    let ideal_span = expand(variant_span, padding);
+    let both = maximum_span.intersect(&ideal_span);
+    // mergeWithContiguous(variantSpan)
+    let final_span = Loc::new(region.tid, both.start.min(variant_span.start), both.end.max(variant_span.end));
+    Some((variant_span, final_span))
 }
 
 /// `AssemblyRegion.trim(span, paddedSpan)`: (new span, new padded span, reads hard-clipped to the new padded span,

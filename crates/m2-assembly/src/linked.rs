@@ -30,6 +30,8 @@ impl<T, F: Fn(&T, &T) -> Ordering> JavaPriorityQueue<T, F> {
     pub fn new(cmp: F) -> Self { JavaPriorityQueue { queue: Vec::new(), cmp } }
     pub fn len(&self) -> usize { self.queue.len() }
     pub fn is_empty(&self) -> bool { self.queue.is_empty() }
+    /// `iterator()` / `stream()`: the elements in the order of the backing array
+    pub fn as_slice(&self) -> &[T] { &self.queue }
     /// `offer(e)`
     pub fn add(&mut self, x: T) {
         self.queue.push(x);
@@ -523,7 +525,11 @@ pub fn assemble_linked(corrected_reads: &[Read], ref_haplotype: &Haplotype, acti
 
 /// The linked-graph branch of `ReadThreadingAssembler.runLocalAssembly`: the haplotype list of the result set.
 pub fn run_local_assembly_linked(corrected_reads: &[Read], ref_haplotype: &Haplotype, active_region_extended_location: Loc, params: &AssemblyParams, ws: &mut AssemblyWorkspace) -> Vec<Haplotype> {
-    assemble_linked(corrected_reads, ref_haplotype, active_region_extended_location, params, ws).0
+    let (haplotypes, saved) = assemble_linked(corrected_reads, ref_haplotype, active_region_extended_location, params, ws);
+    let mut saved = saved;
+    if params.graph_output { for r in saved.iter_mut() { r.graph.g.info_plus = r.graph.unique_kmer_marks(); } }
+    if params.graph_output { ws.graph_text = Some(crate::dot::print_graphs(saved.iter().map(|r| &r.graph.g), params.prune_factor(), params.debug_graph_transformations)); }
+    haplotypes
 }
 
 #[cfg(test)]

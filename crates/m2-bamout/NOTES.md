@@ -69,3 +69,15 @@ Tests: `header.rs` / `records.rs` unit tests (date normalisation, two-input head
   modelled; `Iso8601Date` normalisation assumes dates that parse in the JVM default pattern.
 * CRAM inputs were compared after the merge (see mutect2-rs notes); inputs with identical reads duplicated under one read group
   were not exercised.
+
+## `MZ` with `--pileup-detection` (p3/graph)
+
+With `--pileup-detection`, `Mutect2Engine.isActive` calls `PileupBasedAlleles.addMismatchPercentageToRead` for
+every read of every pileup, and the attribute stays on the read: every bamout read that covers a locus of the
+traversal intervals with an M/=/X/D base carries `MZ:i:(int)(1000.0 * (NM - inserted and deleted bases) / aligned
+bases)`. `AuxSource::mismatch_tag` (set by the binary) adds it when the original record is fetched; a read
+without `NM` gets `SequenceUtil.calculateSamNmTag` from the reference (`AuxSource::contig_reference`).
+Verified: 38,016 + 1,831 + 182 records identical to GATK, including two reads that end before the first interval
+and have no `MZ` (test `pileup_detection_with_indels_and_bamout`). Not verified: reads without an `NM` tag (no
+such input was run), and a read all of whose loci are force-called `--alleles` sites (GATK returns from `isActive`
+before the tagging there; ignored here).

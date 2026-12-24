@@ -19,6 +19,7 @@ use std::time::Instant;
 
 mod cli;
 mod intervals;
+mod side;
 mod filter_cmd;
 // companion tools (GetPileupSummaries, CalculateContamination, ...)
 mod tools_cmd;
@@ -101,6 +102,7 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     if let Some(d) = &args.sequence_dictionary { check_master_dictionary(d, &probe.header().seq_dict, args.active.skip_dictionary_validation, &[&args.intervals[..], &args.exclude_intervals[..]].concat())?; }
     let resolved = intervals::resolve_with(&args.intervals, &args.exclude_intervals, args.interval_padding, args.interval_exclusion_padding, probe.header(), args.interval_rules)?;
     let locs: Vec<Loc> = resolved.locs;
+    side::init(args, &locs, &probe.header().seq_dict.names)?; // [graph]
     drop(probe);
     if args.original_alignment_annotation { m2_active::bam_input::original_alignment::enable_tracking(); }
     let mut active_params = ActiveParams { threads: args.threads, ..args.active.clone() };
@@ -216,6 +218,7 @@ fn run() -> Res<()> {
                     let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
                     format!("internal error in region {}:{}-{}: {msg}", ctx.seq_dict.name(loc.tid), loc.start, loc.end)
                 });
+                side::region(seq, &mut ws, &mut scratch); // [graph]
                 if res_tx.send((seq, r)).is_err() { break; }
             }
         })?);
@@ -271,6 +274,7 @@ fn run() -> Res<()> {
     out_opts.finish_vcf(&args.output)?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
+    side::finish()?; // [graph]
 
     if let Some(p) = &args.timing_json {
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;

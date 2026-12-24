@@ -44,12 +44,12 @@ All arguments are declared in one table (`SECTIONS`) with GATK's long name, shor
   `--use-jdk-deflater/-inflater`, `--gcs-*`, `--cloud-*`, `--disable-bam-index-caching`, `--showHidden`,
   `--native-pair-hmm-threads`, `--smith-waterman` (all implementations give the same alignments),
   `--add-output-sam-program-record`.
-* `GATK_UNSUPPORTED` now only holds engine-feature arguments (rejected with "not supported"): linked de Bruijn
-  graph / artificial haplotypes, read error correction, legacy trimming and the `--padding-around-*` trimming
-  paddings, pileup detection, PDHMM, DRAGstr, flow-based options, Mutect3 dataset output, assembly debug outputs,
-  dynamic read disqualification, `--soft-clip-low-quality-ends`, `--likelihood-calculation-engine`,
-  `--native-pair-hmm-use-double-precision`, `--reference-model-deletion-quality`, and the AllelePseudoDepth /
-  flow annotation arguments (`--dirichlet-*`, `--pseudo-count-weight-decay-rate`, `--flow-order-for-annotations`).
+* `GATK_UNSUPPORTED` (rejected with "not supported") now only holds the deferred engine features: flow-based mode
+  (`--flow-*`, `--likelihood-calculation-engine`, `--keep-boundary-flows`, `--flow-order-for-annotations`), DRAGstr
+  (`--dragstr-*`, `--dont-use-dragstr-pair-hmm-scores`), the Mutect3 dataset (`--mutect3-*`) and
+  `--dirichlet-*` / `--pseudo-count-weight-decay-rate`: 42 names. Two more are accepted but rejected for some
+  values: `--pileup-detection-bad-read-tolerance` > 0 and `--pileup-detection-active-region-phred-threshold` != 0
+  (see the m2-assembly notes).
   All 255 names of `gatk Mutect2 --help --showHidden true` are in one of the three tables (checked by script).
 
 ## Intervals (`src/intervals.rs`)
@@ -137,3 +137,22 @@ and filteringStats identical; mitochondria chain (Mutect2 and FilterMutectCalls 
 
 Bamout of CRAM input: htslib regenerates the MD/NM tags samtools drops when writing CRAM, htsjdk does not; the
 aux reader therefore runs with `CRAM_OPT_DECODE_MD` off (and gets the reference passed explicitly).
+
+## Advanced assembly / likelihood arguments and debug outputs (p3/graph)
+
+* The arguments are in one marked block (`[graph]`) of `SECTIONS` and of `Args::apply`; what each does and how it
+  was verified is in the m2-assembly, m2-likelihood and m2-bamout notes.
+* `src/side.rs` writes the debug outputs in region order whatever the number of threads: the workers hand over
+  the text of each region with its sequence number (`side::region`, one line in each pipeline; `side::none` for
+  regions that never reach a worker), a `BTreeMap` holds what arrives early.
+  * `--pair-hmm-results-file`: header without line terminator, then one line per read and haplotype. Byte-identical
+    to GATK (18.9 MB on WGS 30 kb, DREAM 4 tumor-only 4 x 0.5 Mb with `-ERC GVCF`), 1 and 4 threads.
+  * `--debug-assembly-variants-out`: GATK keeps the events in a `PriorityQueue` it never polls; once the queue
+    holds 300 records, the first 200 of its backing array are written again before every further insertion, and
+    at shutdown the whole array is written. The file is therefore unsorted and full of repeats; it is reproduced
+    as is (same queue mechanics, `JavaPriorityQueue`). Byte-identical on the same runs. GATK's `.idx` next to it
+    is not written.
+  * `--graph-output`: see m2-assembly notes (structure identical, text not).
+* `side::init` also keeps the traversal intervals for the `MZ` tag of the bamout.
+* Tests: `tests/graph_features.rs` on `tests/data/graph` (8 kb of the public NA12878 WGS BAM, 2.2 MB with the
+  GATK outputs; commands in `gen.sh.txt`): 9 tests, each run with 1 and 4 threads.

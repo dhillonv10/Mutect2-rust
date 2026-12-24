@@ -105,10 +105,8 @@ pub struct LikelihoodParams {
     pub flow_hmm_min_usable_indel_score: i32,
     pub flow_hmm_flat_insertion_penalty: i32,
     pub flow_hmm_flat_deletion_penalty: i32,
-    // Hard-coded defaults of options that are not ported:
-    //   --enable-dynamic-read-disqualification-for-genotyping false (dynamic threshold table not ported)
-    //   --dragstr-params-path null (DRAGstr imputator not ported)
-    //   --likelihood-calculation-engine PairHMM (flow based engines not ported)
+    // `dragstr_params`, `implementation`, `flow*`: compiled but NOT verified against GATK and not reachable from the
+    // command line (the arguments are rejected); see NOTES.md
     //   handleSoftclips/modifySoftclippedBases = true for Mutect2: reads are NOT hard-clipped of soft clips here
 }
 

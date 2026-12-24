@@ -155,7 +155,7 @@ fn sharded_output_without_command_line() {
 
 #[test]
 fn unsupported_arguments_are_rejected() {
-    for bad in [&["--pileup-detection"][..], &["--no-such-argument"], &["--flow-mode", "STANDARD"]] {
+    for bad in [&["--mutect3-dataset", "x"][..], &["--no-such-argument"], &["--flow-mode", "STANDARD"]] {
         let out = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).current_dir(data())
             .args(["-R", "mini.fasta", "-I", "tumor.bam", "-O", "/dev/null"]).args(bad).output().unwrap();
         assert!(!out.status.success(), "{bad:?} must fail");

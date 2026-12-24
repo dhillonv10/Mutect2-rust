@@ -30,10 +30,14 @@ pub struct AssemblyWorkspace {
     pub aligner: SmithWatermanAligner,
     pub(crate) non_unique: NonUniqueScratch,
     pub(crate) cigar: CigarCalcScratch,
+    /// `--graph-output`: the file content for the last assembled region (set by each assembly when asked for)
+    pub graph_text: Option<String>,
+    /// `--debug-assembly-variants-out`: the variation events of the last assembled region
+    pub debug_events: Option<Vec<m2_core::haplotype::Event>>,
 }
 impl Default for AssemblyWorkspace { fn default() -> Self { Self::new() } }
 impl AssemblyWorkspace {
-    pub fn new() -> Self { AssemblyWorkspace { aligner: SmithWatermanAligner::new(), non_unique: NonUniqueScratch::default(), cigar: CigarCalcScratch::default() } }
+    pub fn new() -> Self { AssemblyWorkspace { aligner: SmithWatermanAligner::new(), non_unique: NonUniqueScratch::default(), cigar: CigarCalcScratch::default(), graph_text: None, debug_events: None } }
 }
 
 /// The reads as the read threading graph sees them: the ref-less `pending` map of `AbstractReadThreadingGraph`
@@ -150,7 +154,7 @@ pub fn create_graph(reads: &[Read], ref_bases: &[u8], kmer_size: usize, allow_lo
     // remove all heading and trailing paths
     rtgraph.remove_paths_not_connected_to_ref();
 
-    let mut seq_graph = rtgraph.to_sequence_graph();
+    let mut seq_graph = rtgraph.to_sequence_graph_marked(params.graph_output);
     // check whether recovering dangling ends created cycles
     let cycles_after_recovery = recover_all && rtgraph.g.has_cycles();
     drop(rtgraph);
@@ -224,6 +228,12 @@ pub fn assemble(reads: &[Read], ref_bases: &[u8], params: &AssemblyParams, ws: &
 /// haplotypes of the first graph that yields any, in k-best order; then the reference haplotype; then the
 /// haplotypes newly found in later graphs. If nothing is found the list is just the reference haplotype.
 pub fn run_local_assembly(reads: &[Read], ref_haplotype: &Haplotype, active_region_extended_location: Loc, params: &AssemblyParams, ws: &mut AssemblyWorkspace) -> Vec<Haplotype> {
+    // correctedReads = readErrorCorrector == null ? reads : readErrorCorrector.correctReads(reads)
+    let pileup_corrected: Vec<Read>;
+    let reads: &[Read] = match params.pileup_error_correction_log_odds {
+        Some(t) if t != f64::NEG_INFINITY => { pileup_corrected = crate::error_correct::pileup_correct_reads(reads, t); &pileup_corrected }
+        _ => reads,
+    };
     // correctedReads = reads.map(ReadClipper::hardClipSoftClippedBases)
     let clipped: Vec<Read>;
     let corrected_reads: &[Read] = if reads.iter().any(|r| r.cigar.iter().any(|e| e.op == CigarOp::S)) {
@@ -243,6 +253,7 @@ pub fn run_local_assembly(reads: &[Read], ref_haplotype: &Haplotype, active_regi
             non_ref_seq_graphs.push(g);
         }
     }
+    if params.graph_output { ws.graph_text = Some(crate::dot::print_graphs(non_ref_seq_graphs.iter(), params.prune_factor(), params.debug_graph_transformations)); }
     let haps = find_best_paths(&non_ref_seq_graphs, ref_haplotype, active_region_extended_location, params, ws);
     if haps.is_empty() { vec![ref_haplotype.clone()] } else { haps }
 }

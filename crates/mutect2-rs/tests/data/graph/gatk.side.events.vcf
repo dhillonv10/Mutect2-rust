@@ -1,0 +1,18 @@
+##fileformat=VCFv4.2
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+20	117	.	C	T	.	.	.
+20	117	.	C	T	.	.	.
+20	211	.	C	T	.	.	.
+20	202	.	G	A	.	.	.
+20	202	.	G	A	.	.	.
+20	211	.	C	T	.	.	.
+20	439	.	T	G	.	.	.
+20	598	.	T	A	.	.	.
+20	694	.	G	A	.	.	.
+20	598	.	T	A	.	.	.
+20	694	.	G	A	.	.	.
+20	758	.	T	A	.	.	.
+20	1019	.	T	G	.	.	.
+20	1298	.	T	A	.	.	.
+20	1436	.	A	AAGGCT	.	.	.
+20	1474	.	C	T	.	.	.
