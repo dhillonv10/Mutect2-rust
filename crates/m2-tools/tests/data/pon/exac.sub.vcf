@@ -1,0 +1,250 @@
+##fileformat=VCFv4.2
+##ALT=<ID=NON_REF,Description="Represents any possible alternative allele at this location">
+##FILTER=<ID=AC_Adj0_Filter,Description="AC_Adj == 0">
+##FILTER=<ID=InbreedingCoeff_Filter,Description="InbreedingCoeff <= -0.2">
+##FILTER=<ID=LowQual,Description="Low quality">
+##FILTER=<ID=NewCut_Filter,Description="VQSLOD > -2.632 && InbreedingCoeff >-0.8">
+##FILTER=<ID=VQSRTrancheINDEL95.00to96.00,Description="Truth sensitivity tranche level for INDEL model at VQS Lod: 0.9503 <= x < 1.2168">
+##FILTER=<ID=VQSRTrancheINDEL96.00to97.00,Description="Truth sensitivity tranche level for INDEL model at VQS Lod: 0.7622 <= x < 0.9503">
+##FILTER=<ID=VQSRTrancheINDEL97.00to99.00,Description="Truth sensitivity tranche level for INDEL model at VQS Lod: 0.0426 <= x < 0.7622">
+##FILTER=<ID=VQSRTrancheINDEL99.00to99.50,Description="Truth sensitivity tranche level for INDEL model at VQS Lod: -0.8363 <= x < 0.0426">
+##FILTER=<ID=VQSRTrancheINDEL99.50to99.90,Description="Truth sensitivity tranche level for INDEL model at VQS Lod: -8.5421 <= x < -0.8363">
+##FILTER=<ID=VQSRTrancheINDEL99.90to99.95,Description="Truth sensitivity tranche level for INDEL model at VQS Lod: -18.4482 <= x < -8.5421">
+##FILTER=<ID=VQSRTrancheINDEL99.95to100.00+,Description="Truth sensitivity tranche level for INDEL model at VQS Lod < -37254.4742">
+##FILTER=<ID=VQSRTrancheINDEL99.95to100.00,Description="Truth sensitivity tranche level for INDEL model at VQS Lod: -37254.4742 <= x < -18.4482">
+##FILTER=<ID=VQSRTrancheSNP99.60to99.80,Description="Truth sensitivity tranche level for SNP model at VQS Lod: -4.9627 <= x < -1.8251">
+##FILTER=<ID=VQSRTrancheSNP99.80to99.90,Description="Truth sensitivity tranche level for SNP model at VQS Lod: -31.4709 <= x < -4.9627">
+##FILTER=<ID=VQSRTrancheSNP99.90to99.95,Description="Truth sensitivity tranche level for SNP model at VQS Lod: -170.3725 <= x < -31.4709">
+##FILTER=<ID=VQSRTrancheSNP99.95to100.00+,Description="Truth sensitivity tranche level for SNP model at VQS Lod < -39645.8352">
+##FILTER=<ID=VQSRTrancheSNP99.95to100.00,Description="Truth sensitivity tranche level for SNP model at VQS Lod: -39645.8352 <= x < -170.3725">
+##GATKCommandLine=<ID=ApplyRecalibration,Version=3.1-163-g4284d7a,Date="Fri Jun 06 05:42:47 EDT 2014",Epoch=1402047767783,CommandLineOptions="analysis_type=ApplyRecalibration input_file=[] showFullBamList=false read_buffer_size=null phone_home=AWS gatk_key=null tag=NA read_filter=[] intervals=[/seq/dax/macarthur_joint_calling/v2/scattered/temp_0001_of_1000/scattered.intervals] excludeIntervals=null interval_set_rule=UNION interval_merging=ALL interval_padding=0 reference_sequence=/seq/references/Homo_sapiens_assembly19/v1/Homo_sapiens_assembly19.fasta nonDeterministicRandomSeed=false disableDithering=false maxRuntime=-1 maxRuntimeUnits=MINUTES downsampling_type=BY_SAMPLE downsample_to_fraction=null downsample_to_coverage=1000 baq=OFF baqGapOpenPenalty=40.0 refactor_NDN_cigar_string=false fix_misencoded_quality_scores=false allow_potentially_misencoded_quality_scores=false useOriginalQualities=false defaultBaseQualities=-1 performanceLog=null BQSR=null quantize_quals=0 disable_indel_quals=false emit_original_quals=false preserve_qscores_less_than=6 globalQScorePrior=-1.0 validation_strictness=SILENT remove_program_records=false keep_program_records=false sample_rename_mapping_file=null unsafe=null disable_auto_index_creation_and_locking_when_reading_rods=true num_threads=1 num_cpu_threads_per_data_thread=1 num_io_threads=0 monitorThreadEfficiency=false num_bam_file_handles=null read_group_black_list=null pedigree=[] pedigreeString=[] pedigreeValidationType=STRICT allow_intervals_with_unindexed_bam=false generateShadowBCF=false variant_index_type=DYNAMIC_SEEK variant_index_parameter=-1 logging_level=INFO log_to_file=null help=false version=false input=[(RodBinding name=input source=/seq/dax/macarthur_joint_calling/v2/scattered/temp_0001_of_1000/genotypes.unfiltered.vcf.gz)] recal_file=(RodBinding name=recal_file source=/seq/dax/macarthur_joint_calling/v2/macarthur_joint_calling.indels.recal) tranches_file=/seq/dax/macarthur_joint_calling/v2/macarthur_joint_calling.indels.tranches out=org.broadinstitute.gatk.engine.io.stubs.VariantContextWriterStub no_cmdline_in_header=org.broadinstitute.gatk.engine.io.stubs.VariantContextWriterStub sites_only=org.broadinstitute.gatk.engine.io.stubs.VariantContextWriterStub bcf=org.broadinstitute.gatk.engine.io.stubs.VariantContextWriterStub ts_filter_level=95.0 lodCutoff=null ignore_filter=null excludeFiltered=false mode=INDEL filter_reads_with_N_cigar=false filter_mismatching_base_and_quals=false filter_bases_not_stored=false">
+##GVCFBlock=minGQ=0(inclusive),maxGQ=5(exclusive)
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count in genotypes, for each ALT allele, in the same order as listed">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele Frequency, for each ALT allele, in the same order as listed">
+##INFO=<ID=AN,Number=1,Type=Integer,Description="Total number of alleles in called genotypes">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth; some reads may have been filtered">
+##LoF=Loss-of-function annotation (HC = High Confidence; LC = Low Confidence)
+##LoF_filter=Reason for LoF not being HC
+##LoF_flags=Possible warning flags for LoF
+##LoF_info=Info used for LoF annotation
+##VEP=v77 cache=/humgen/atgu1/fs03/konradk/vep/tin//homo_sapiens/77_GRCh37 db=.
+##contig=<ID=1,length=249250621,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=2,length=243199373,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=3,length=198022430,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=4,length=191154276,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=5,length=180915260,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=6,length=171115067,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=7,length=159138663,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=8,length=146364022,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=9,length=141213431,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=10,length=135534747,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=11,length=135006516,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=12,length=133851895,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=13,length=115169878,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=14,length=107349540,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=15,length=102531392,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=16,length=90354753,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=17,length=81195210,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=18,length=78077248,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=19,length=59128983,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=20,length=63025520,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=21,length=48129895,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=22,length=51304566,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=X,length=155270560,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=Y,length=59373566,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=MT,length=16569,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000207.1,length=4262,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000226.1,length=15008,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000229.1,length=19913,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000231.1,length=27386,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000210.1,length=27682,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000239.1,length=33824,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000235.1,length=34474,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000201.1,length=36148,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000247.1,length=36422,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000245.1,length=36651,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000197.1,length=37175,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000203.1,length=37498,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000246.1,length=38154,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000249.1,length=38502,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000196.1,length=38914,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000248.1,length=39786,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000244.1,length=39929,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000238.1,length=39939,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000202.1,length=40103,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000234.1,length=40531,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000232.1,length=40652,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000206.1,length=41001,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000240.1,length=41933,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000236.1,length=41934,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000241.1,length=42152,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000243.1,length=43341,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000242.1,length=43523,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000230.1,length=43691,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000237.1,length=45867,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000233.1,length=45941,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000204.1,length=81310,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000198.1,length=90085,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000208.1,length=92689,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000191.1,length=106433,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000227.1,length=128374,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000228.1,length=129120,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000214.1,length=137718,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000221.1,length=155397,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000209.1,length=159169,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000218.1,length=161147,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000220.1,length=161802,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000213.1,length=164239,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000211.1,length=166566,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000199.1,length=169874,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000217.1,length=172149,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000216.1,length=172294,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000215.1,length=172545,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000205.1,length=174588,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000219.1,length=179198,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000224.1,length=179693,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000223.1,length=180455,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000195.1,length=182896,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000212.1,length=186858,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000222.1,length=186861,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000200.1,length=187035,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000193.1,length=189789,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000194.1,length=191469,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000225.1,length=211173,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=GL000192.1,length=547496,assembly=Homo_sapiens_assembly19.fasta>
+##contig=<ID=NC_007605,length=171823,assembly=Homo_sapiens_assembly19.fasta>
+##reference=file:///seq/references/Homo_sapiens_assembly19/v1/Homo_sapiens_assembly19.fasta
+##source=SelectVariants
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+20	30064331	rs1006459	A	G	100353581.25	PASS	AF=0.357
+20	30070239	rs2233832	C	A	17682340.40	PASS	AF=0.120
+20	30137935	.	A	C	6195472.46	VQSRTrancheSNP99.90to99.95	AF=0.069
+20	30157026	rs4607	A	G	6898894.85	PASS	AF=0.144
+20	30193538	rs15817	A	G	11090776.71	PASS	AF=0.176
+20	30347832	rs6060930	A	G	100751774.95	PASS	AF=0.465
+20	30381758	rs1062794	G	C	121994836.71	PASS	AF=0.269
+20	30382315	rs3203770	A	G	68661968.29	PASS	AF=0.203
+20	30385192	rs6058463	C	T	88234701.32	PASS	AF=0.202
+20	30409452	rs6058469	T	C	28148330.57	PASS	AF=0.068
+20	30409573	rs6060970	C	T	4444730.79	PASS	AF=0.063
+20	30411427	rs6060971	T	C	7853008.85	PASS	AF=0.067
+20	30414560	rs41293108	C	G	9429227.21	PASS	AF=0.068
+20	30419954	rs6060980	A	G	3794051.58	PASS	AF=0.064
+20	30433352	rs6121246	C	T	31351786.16	PASS	AF=0.204
+20	30436641	rs12480322	G	C	4165815.83	PASS	AF=0.073
+20	30436666	rs12480325	G	A	3915840.30	PASS	AF=0.073
+20	30437522	rs3746599	A	G	7074952.88	PASS	AF=0.326
+20	30449181	rs12569	G	A	3115403.67	PASS	AF=0.105
+20	30449325	rs947310	C	G	5962840.85	PASS	AF=0.265
+20	30452709	rs41310803	A	G	25870042.65	PASS	AF=0.135
+20	30452782	rs4911536	C	T	75169011.06	PASS	AF=0.312
+20	30460869	rs6058475	T	C	4327147	PASS	AF=0.079
+20	30513735	rs4911195	C	T	9770551.30	PASS	AF=0.141
+20	30527065	rs6061043	T	C	57708795.64	PASS	AF=0.391
+20	30584710	rs61750849	C	T	10741389.98	PASS	AF=0.069
+20	30618787	rs6061112	T	C	3719949.69	PASS	AF=0.192
+20	30671875	rs242607	C	T	21199911.96	PASS	AF=0.242
+20	30729523	rs6089194	C	T	19133678.72	PASS	AF=0.060
+20	30742996	rs1205843	G	T	18489164.70	PASS	AF=0.099
+20	30777336	rs3813922	G	T	4258534.29	PASS	AF=0.074
+20	30777800	rs11907716	T	C	12276525.59	PASS	AF=0.474
+20	30914706	rs3746606	C	T	82765722.78	PASS	AF=0.414
+20	30915461	rs1129012	T	C	33768904.52	PASS	AF=0.168
+20	30954295	rs2295454	A	G	97968629.23	PASS	AF=0.419
+20	31024274	rs4911231	T	C	114559040.91	PASS	AF=0.418
+20	31025163	rs2295764	A	G	116891145.21	PASS	AF=0.406
+20	31035129	rs1737887	A	G	1401226.05	PASS	AF=0.087
+20	31196471	rs8114375	A	G	5054717.84	PASS	AF=0.318
+20	31238627	rs7272020	C	T	916748.10	PASS	AF=0.120
+20	31291625	rs28620238	A	G	4988933.79	PASS	AF=0.175
+20	31315862	rs2064936	G	A	40196942.98	PASS	AF=0.182
+20	31315867	rs2064937	C	T	41518070.35	PASS	AF=0.188
+20	31330413	rs4911105	G	A	94255.78	PASS	AF=0.252
+20	31367948	rs6058885	C	T	5318659.95	PASS	AF=0.069
+20	31383353	rs910085	T	G	97719331.70	PASS	AF=0.483
+20	31427635	rs2070090	C	T	89770199.82	PASS	AF=0.220
+20	31466534	rs13037496	C	T	16429465.60	PASS	AF=0.318
+20	31480936	rs62208906	C	T	3720751.90	PASS	AF=0.161
+20	31480938	rs2377733	C	T	8486889.93	PASS	AF=0.318
+20	31505189	rs13043425	C	T	6613970.99	PASS	AF=0.127
+20	31518298	rs6058961	A	G	10002069.43	PASS	AF=0.205
+20	31577394	rs6058991	G	A	50694925.40	PASS	AF=0.395
+20	31583384	rs2070310	A	G	104269516.94	PASS	AF=0.394
+20	31584178	rs6141862	G	A	59514909.47	PASS	AF=0.386
+20	31585432	rs41312288	G	T	18151836.91	PASS	AF=0.137
+20	31585545	rs440139	C	T	38463492.22	PASS	AF=0.394
+20	31587752	rs414191	G	C	10443433.95	PASS	AF=0.273
+20	31587793	rs15850	A	G	21256594.97	PASS	AF=0.450
+20	31598781	rs6120085	T	C	57983986.69	PASS	AF=0.286
+20	31608250	rs6057703	C	A	80540602.09	PASS	AF=0.386
+20	31609581	rs17124003	C	T	83059711.83	PASS	AF=0.289
+20	31619500	rs17301126	C	T	10583126.37	PASS	AF=0.095
+20	31622120	rs73256621	G	T	18415964.92	PASS	AF=0.101
+20	31622768	rs6059032	C	A	43316090.72	PASS	AF=0.419
+20	31622839	rs6059033	T	C	60473955.79	PASS	AF=0.436
+20	31624300	rs17373408	C	T	43140998.17	PASS	AF=0.102
+20	31624368	rs6059035	C	T	103396209.80	PASS	AF=0.422
+20	31627291	rs4911287	A	G	163012133.58	PASS	AF=0.450
+20	31630724	rs439255	G	A	11790101.36	PASS	AF=0.101
+20	31647864	rs6088084	C	A	59121277.34	PASS	AF=0.418
+20	31652596	rs2093066	C	T	20063533.17	PASS	AF=0.115
+20	31660543	rs378098	C	T	33248330.79	PASS	AF=0.121
+20	31669467	rs221983	T	A	2683603.48	PASS	AF=0.067
+20	31671599	rs4339026	A	G	42160704.50	PASS	AF=0.246
+20	31671619	rs2424943	G	T	16664906.52	PASS	AF=0.078
+20	31671628	rs2424944	C	T	16666051.40	PASS	AF=0.078
+20	31671663	rs2424945	T	C	51859040.89	PASS	AF=0.352
+20	31671693	rs3926669	C	T	25327192.73	PASS	AF=0.246
+20	31673846	rs2070325	A	G	157387976.54	PASS	AF=0.409
+20	31673983	rs41305787	C	T	11484757.29	PASS	AF=0.078
+20	31676804	rs2889732	A	C	218290808.92	PASS	AF=0.439
+20	31678534	rs2070326	T	C	43257733.03	PASS	AF=0.244
+20	31680234	rs2070327	C	T	18595283.96	PASS	AF=0.307
+20	31685405	rs13041016	C	T	95910261.60	PASS	AF=0.232
+20	31760708	rs6579083	G	A	12727249.20	PASS	AF=0.084
+20	31814348	rs1570033	G	A	43561742.23	PASS	AF=0.487
+20	31823390	rs2752903	T	C	46119.33	PASS	AF=0.130
+20	31826027	rs6059183	T	C	42787336.22	PASS	AF=0.234
+20	32245869	rs3746461	C	G	8255609.04	PASS	AF=0.373
+20	32248163	rs3746460	C	T	46804275.53	PASS	AF=0.289
+20	32251396	rs7260921	A	G	5747305.25	PASS	AF=0.060
+20	32319894	rs2281402	C	T	317997.54	PASS	AF=0.105
+20	32664926	rs2281209	G	A	3166956.81	PASS	AF=0.059
+20	32856998	rs6058017	A	G	761311.66	PASS	AF=0.081
+20	33037336	rs3736762	C	T	51565221.72	PASS	AF=0.456
+20	33057954	rs6059856	G	C	208592332.15	PASS	AF=0.483
+20	33068563	rs6059861	A	T	50630625.10	PASS	AF=0.463
+20	33342477	rs6087625	G	A	59019088.82	PASS	AF=0.356
+20	33451148	rs11546155	G	A	13074073.36	PASS	AF=0.135
+20	33500245	rs3787214	C	A	547242.33	PASS	AF=0.365
+20	33565528	rs117616040	G	C	3398172.31	PASS	AF=0.190
+20	33565755	rs11906160	G	A	52268029.42	PASS	AF=0.129
+20	33572979	rs3746448	C	T	16486877.83	PASS	AF=0.168
+20	33574765	rs3746446	T	C	42357335.31	PASS	AF=0.195
+20	33578251	rs3746444	A	G	29985049.07	PASS	AF=0.199
+20	33581955	rs2425012	G	A	163120146.44	PASS	AF=0.430
+20	33584289	.	C	T	45153813.19	PASS	AF=0.454
+20	33585437	rs55734215	C	T	10414314.18	PASS	AF=0.098
+20	33586193	rs3746436	C	T	44435771.90	PASS	AF=0.194
+20	33587198	rs3746435	G	C	6405120.78	PASS	AF=0.162
+20	33587596	rs80109502	G	A	7778443.93	PASS	AF=0.098
+20	33589107	rs36003887	G	A	14420849.19	PASS	AF=0.192
+20	33592248	rs752448	C	T	18149910.34	PASS	AF=0.192
+20	33645279	rs79791855	T	G	3934870.07	VQSRTrancheSNP99.90to99.95	AF=0.094
+20	33665831	rs78704804	A	C	17078198.82	PASS	AF=0.098
+20	33703607	rs3746429	C	T	26816001.62	PASS	AF=0.158
+20	33719400	rs56289894	G	A	85124292.33	PASS	AF=0.176
+20	33734905	rs945959	G	C	18577866.77	PASS	AF=0.416
+20	33764554	rs867186	A	G	16930099.16	PASS	AF=0.108
+20	33834708	rs3764733	G	A	52982047.18	PASS	AF=0.181
+20	33857711	rs2254207	A	C	11503753.84	PASS	AF=0.205
+20	33859675	rs11696548	C	T	5850696.20	PASS	AF=0.141
+20	33867924	rs2250205	G	A	55300361.41	PASS	AF=0.243
+20	33872311	rs2275275	G	C	58750829.20	PASS	AF=0.234
+20	33874720	rs2425049	C	T	58813975.14	PASS	AF=0.271
+20	33894463	rs878639	A	G	77207816.38	PASS	AF=0.432
+20	33971978	rs4911495	A	C	7150075.67	PASS	AF=0.088
+20	33972467	rs4911497	G	A	69347.02	InbreedingCoeff_Filter	AF=0.085
+20	33974051	rs6141549	T	C	3522997.32	PASS	AF=0.466
+20	33974163	rs6088812	T	A	7617829.93	PASS	AF=0.474
+20	33997291	rs6142378	T	A	445890.73	PASS	AF=0.354
