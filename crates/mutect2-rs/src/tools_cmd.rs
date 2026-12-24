@@ -1,6 +1,7 @@
 //! Subcommands for the companion tools of the somatic workflow (argument parsing only; the ports live in the
 //! `m2-tools` crate): `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`,
-//! `MergeMutectStats`, `CollectF1R2Counts`, `CreateSomaticPanelOfNormals`, `IndexFeatureFile`.
+//! `MergeMutectStats`, `CollectF1R2Counts`, `CreateSomaticPanelOfNormals`, `IndexFeatureFile`, and the DRAGstr tools
+//! `ComposeSTRTableFile` and `CalibrateDragstrModel`.
 
 use std::path::PathBuf;
 
@@ -19,7 +20,7 @@ fn boxed(e: Box<dyn std::error::Error + Send + Sync>) -> Box<dyn std::error::Err
     e.to_string().into()
 }
 
-const TOOLS: &[&str] = &["CalculateContamination", "GatherPileupSummaries", "GetPileupSummaries", "CollectF1R2Counts", "GetNormalArtifactData", "GatherNormalArtifactData", "MergeMutectStats", "CreateSomaticPanelOfNormals", "IndexFeatureFile"];
+const TOOLS: &[&str] = &["CalculateContamination", "GatherPileupSummaries", "GetPileupSummaries", "CollectF1R2Counts", "GetNormalArtifactData", "GatherNormalArtifactData", "MergeMutectStats", "CreateSomaticPanelOfNormals", "IndexFeatureFile", "ComposeSTRTableFile", "CalibrateDragstrModel"];
 
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
@@ -34,6 +35,8 @@ pub fn dispatch() -> Option<Res<()>> {
         Some("MergeMutectStats") => Some(merge_mutect_stats(&argv)),
         Some("CreateSomaticPanelOfNormals") => Some(create_somatic_panel_of_normals(&argv)),
         Some("IndexFeatureFile") => Some(index_feature_file(&argv)),
+        Some("ComposeSTRTableFile") => Some(compose_str_table_file(&argv)),
+        Some("CalibrateDragstrModel") => Some(calibrate_dragstr_model(&argv)),
         _ => None,
     }
 }
@@ -491,6 +494,200 @@ pub fn index_feature_file(argv: &[String]) -> Res<()> {
         if std::path::Path::new(&o) != made {
             std::fs::rename(&made, &o)?;
         }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// DRAGstr tools
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The command line as it goes into the `commandLine` annotation of the outputs.
+fn command_line_of(tool: &str) -> String {
+    let mut s = format!("mutect2-rs {tool}");
+    for a in crate::argv::args().skip(2) {
+        s.push(' ');
+        s.push_str(&a);
+    }
+    s
+}
+
+/// A GATK boolean argument: `--flag`, `--flag true` or `--flag false`.
+fn flag(it: &mut std::iter::Peekable<impl Iterator<Item = String>>) -> bool {
+    match it.peek().map(|v| v.to_ascii_lowercase()) {
+        Some(v) if matches!(v.as_str(), "true" | "false" | "t" | "f") => {
+            it.next();
+            v.starts_with('t')
+        }
+        _ => true,
+    }
+}
+
+/// Drops the read-filter arguments: the two DRAGstr tools take them, as every GATK tool does, but read the
+/// reference and the reads directly, without the engine's filters.
+fn drop_read_filter_args(argv: &[String]) -> Res<Vec<String>> {
+    let (_, rest) = m2_active::read_filters::ToolReadFilters::extract(argv, Default::default())?;
+    Ok(rest)
+}
+
+const COMPOSE_STR_USAGE: &str = "mutect2-rs ComposeSTRTableFile - port of GATK ComposeSTRTableFile\n\n\
+usage: mutect2-rs ComposeSTRTableFile -R ref.fasta -O ref.str.zip [options]\n\n\
+  -R, --reference FILE                     indexed FASTA (with its .dict, whose @SQ lines go into the table)\n\
+  -O, --output FILE                        STR table zip for CalibrateDragstrModel\n\
+  --decimation DEFAULT|NONE|FILE           how often each period / repeat-count combination is sampled (DEFAULT, made for\n\
+                                           genomes of 1 to 10 Gbp; a matrix file for other sizes)\n\
+  --max-period N                           longest repeat unit looked for (8; 1 to 20)\n\
+  --max-repeats N                          repeat counts from this one on share a sampling counter (20; 1 to 100)\n\
+  --generate-sites-text-output             also write the sites as text (sites.txt in the zip)\n\
+  --reference-sequence-buffer-size N       accepted without effect (the contigs are read whole)\n\
+  -L, --intervals X  -XL, --exclude-intervals X  -ip, --interval-padding N  -ixp, --interval-exclusion-padding N\n\
+  -isr, --interval-set-rule UNION|INTERSECTION  -imr, --interval-merging-rule ALL|OVERLAPPING_ONLY\n\
+  --quiet\n";
+
+/// `mutect2-rs ComposeSTRTableFile <args>`
+pub fn compose_str_table_file(argv: &[String]) -> Res<()> {
+    use m2_tools::compose_str_table::{run_compose_str_table, ComposeArgs};
+    let mut a = ComposeArgs { command_line: command_line_of("ComposeSTRTableFile"), ..Default::default() };
+    let (mut reference, mut output) = (None::<String>, None::<String>);
+    let mut quiet = false;
+    let argv = drop_read_filter_args(argv)?;
+    let mut it = argv.iter().cloned().peekable();
+    while let Some(k) = it.next() {
+        let missing = format!("missing value for {k}");
+        let mut val = || it.next().ok_or_else(|| missing.clone());
+        match k.as_str() {
+            "-R" | "--reference" => reference = Some(val()?),
+            "-O" | "--output" => output = Some(val()?),
+            "--decimation" => a.decimation = val()?,
+            "--max-period" => a.max_period = num(&k, val()?)?,
+            "--max-repeats" => a.max_repeats = num(&k, val()?)?,
+            "--generate-sites-text-output" => a.generate_sites_text_output = flag(&mut it),
+            "--reference-sequence-buffer-size" => {
+                let n: i64 = num(&k, val()?)?;
+                if !(1024..=100_000_000).contains(&n) {
+                    return Err(format!("A USER ERROR has occurred: Argument --reference-sequence-buffer-size has a bad value: {n}. Allowed range [1024, 100000000]").into());
+                }
+            }
+            // reads are optional for every GATK tool; this one does not look at them
+            "-I" | "--input" => { val()?; }
+            "-L" | "--intervals" => a.intervals.push(val()?),
+            "-XL" | "--exclude-intervals" => a.exclude_intervals.push(val()?),
+            "-ip" | "--interval-padding" => a.interval_padding = num(&k, val()?)?,
+            "-ixp" | "--interval-exclusion-padding" => a.interval_exclusion_padding = num(&k, val()?)?,
+            "-isr" | "--interval-set-rule" | "-imr" | "--interval-merging-rule" => { a.interval_rules.parse_arg(&k, &mut val).map_err(boxed)?; }
+            "--quiet" => quiet = true,
+            "-h" | "--help" => {
+                print!("{COMPOSE_STR_USAGE}");
+                return Ok(());
+            }
+            o => return Err(format!("unknown argument {o}\n\n{COMPOSE_STR_USAGE}").into()),
+        }
+    }
+    a.reference = PathBuf::from(reference.ok_or_else(|| format!("-R is required\n\n{COMPOSE_STR_USAGE}"))?);
+    a.output = PathBuf::from(output.ok_or_else(|| format!("-O is required\n\n{COMPOSE_STR_USAGE}"))?);
+    let t0 = std::time::Instant::now();
+    let s = run_compose_str_table(&a).map_err(boxed)?;
+    if !quiet {
+        for w in &s.warnings {
+            eprintln!("mutect2-rs: warning: {w}");
+        }
+        eprintln!("[{:8.2}s] ComposeSTRTableFile: {} STR sites found, {} sampled -> {}", t0.elapsed().as_secs_f64(), s.total, s.emitted, a.output.display());
+    }
+    Ok(())
+}
+
+const CALIBRATE_USAGE: &str = "mutect2-rs CalibrateDragstrModel - port of GATK CalibrateDragstrModel\n\n\
+usage: mutect2-rs CalibrateDragstrModel -R ref.fasta -I sample.bam -str ref.str.zip -O sample.dragstr-params.txt [options]\n\n\
+  -R, --reference FILE                     indexed FASTA the reads are aligned to\n\
+  -I, --input FILE                         BAM/CRAM of one sample (repeatable)\n\
+  -str, --str-table-path FILE              STR table zip of the reference (ComposeSTRTableFile)\n\
+  -O, --output FILE                        DRAGstr parameter file (for --dragstr-params-path)\n\
+  --parallel                               collect the reads and estimate in parallel\n\
+  --threads N                              threads of a parallel run (0: all processors; more than 1 implies --parallel)\n\
+  --shard-size N                           bases per unit of work of a parallel run (1000000)\n\
+  --down-sample-size N                     most sites used per period and repeat count (4096; at least 512)\n\
+  --force-estimation                       estimate even with fewer sites than the model needs (default: the default\n\
+                                           parameters are written)\n\
+  --debug-sites-output FILE                table of the sites: down-sampled out, skipped or used\n\
+  --gp-values A:STEP:B  --api-values A:STEP:B  --gop-values A:STEP:B\n\
+                                           Phred grids of the gap penalty (10:1.0:50), the indel prior (0:1.0:40) and the\n\
+                                           gap-open penalty (10:.25:50)\n\
+  --het-to-hom-ratio X (2.0)  --min-loci-count N (50)  --api-mono-threshold N (3)\n\
+  --max-period N (8)  --max-repeats N (20)\n\
+  -md, --minimum-depth N (10)  --pileup-padding N (5)  --sampling-min-mq N (20)\n\
+                                           reads must span the repeat and this many bases on either side; a site needs this\n\
+                                           depth and no read below this mapping quality\n\
+  -L, --intervals X  -XL, --exclude-intervals X  -ip, --interval-padding N  -ixp, --interval-exclusion-padding N\n\
+  -isr, --interval-set-rule UNION|INTERSECTION  -imr, --interval-merging-rule ALL|OVERLAPPING_ONLY\n\
+  --quiet\n";
+
+/// `mutect2-rs CalibrateDragstrModel <args>`
+pub fn calibrate_dragstr_model(argv: &[String]) -> Res<()> {
+    use m2_tools::calibrate_dragstr::{run_calibrate_dragstr_model, CalibrateArgs, DoubleSequence};
+    let mut a = CalibrateArgs { command_line: command_line_of("CalibrateDragstrModel"), ..Default::default() };
+    let (mut reference, mut output, mut str_table) = (None::<String>, None::<String>, None::<String>);
+    let mut quiet = false;
+    let argv = drop_read_filter_args(argv)?;
+    let mut it = argv.iter().cloned().peekable();
+    while let Some(k) = it.next() {
+        let missing = format!("missing value for {k}");
+        let mut val = || it.next().ok_or_else(|| missing.clone());
+        match k.as_str() {
+            "-I" | "--input" => a.inputs.push(PathBuf::from(val()?)),
+            "-R" | "--reference" => reference = Some(val()?),
+            "-O" | "--output" => output = Some(val()?),
+            "-str" | "--str-table-path" => str_table = Some(val()?),
+            "--parallel" => a.parallel = flag(&mut it),
+            "--threads" => a.threads = num(&k, val()?)?,
+            "--shard-size" => a.shard_size = num(&k, val()?)?,
+            "--down-sample-size" => a.down_sample_size = num(&k, val()?)?,
+            "--debug-sites-output" => a.debug_sites_output = Some(PathBuf::from(val()?)),
+            "--force-estimation" => a.force_estimation = flag(&mut it),
+            "--gp-values" => {
+                a.hyper.gp_values = DoubleSequence::new(&val()?).map_err(boxed)?;
+                a.hyper.gp_given = true;
+            }
+            "--api-values" => {
+                a.hyper.api_values = DoubleSequence::new(&val()?).map_err(boxed)?;
+                a.hyper.api_given = true;
+            }
+            "--gop-values" => a.hyper.gop_values = DoubleSequence::new(&val()?).map_err(boxed)?,
+            "--het-to-hom-ratio" => a.hyper.het_to_hom_ratio = num(&k, val()?)?,
+            "--min-loci-count" => a.hyper.min_loci_count = num(&k, val()?)?,
+            "--api-mono-threshold" => a.hyper.api_mono_threshold = num(&k, val()?)?,
+            "--max-period" => a.hyper.max_period = num(&k, val()?)?,
+            "--max-repeats" => a.hyper.max_repeat_length = num(&k, val()?)?,
+            "-md" | "--minimum-depth" => a.hyper.min_depth = num(&k, val()?)?,
+            "--pileup-padding" => a.hyper.str_padding = num(&k, val()?)?,
+            "--sampling-min-mq" => a.hyper.min_mq = num(&k, val()?)?,
+            "-L" | "--intervals" => a.intervals.push(val()?),
+            "-XL" | "--exclude-intervals" => a.exclude_intervals.push(val()?),
+            "-ip" | "--interval-padding" => a.interval_padding = num(&k, val()?)?,
+            "-ixp" | "--interval-exclusion-padding" => a.interval_exclusion_padding = num(&k, val()?)?,
+            "-isr" | "--interval-set-rule" | "-imr" | "--interval-merging-rule" => { a.interval_rules.parse_arg(&k, &mut val).map_err(boxed)?; }
+            "--quiet" => quiet = true,
+            "-h" | "--help" => {
+                print!("{CALIBRATE_USAGE}");
+                return Ok(());
+            }
+            o => return Err(format!("unknown argument {o}\n\n{CALIBRATE_USAGE}").into()),
+        }
+    }
+    a.reference = PathBuf::from(reference.ok_or_else(|| format!("-R is required\n\n{CALIBRATE_USAGE}"))?);
+    a.output = PathBuf::from(output.ok_or_else(|| format!("-O is required\n\n{CALIBRATE_USAGE}"))?);
+    a.str_table = PathBuf::from(str_table.ok_or_else(|| format!("--str-table-path is required\n\n{CALIBRATE_USAGE}"))?);
+    if a.inputs.is_empty() {
+        return Err(format!("-I is required\n\n{CALIBRATE_USAGE}").into());
+    }
+    let t0 = std::time::Instant::now();
+    let s = run_calibrate_dragstr_model(&a).map_err(boxed)?;
+    if !quiet {
+        for w in &s.warnings {
+            eprintln!("mutect2-rs: warning: {w}");
+        }
+        eprintln!("[{:8.2}s] CalibrateDragstrModel: sample {}, {} sites, {} after down-sampling, {} qualifying; parameters {} -> {}{}", t0.elapsed().as_secs_f64(),
+                  s.sample.as_deref().unwrap_or("<unspecified>"), s.all_sites, s.down_sampled_sites, s.qualifying_sites, s.status, a.output.display(),
+                  if s.parallel { format!(" ({} threads)", s.threads) } else { String::new() });
     }
     Ok(())
 }

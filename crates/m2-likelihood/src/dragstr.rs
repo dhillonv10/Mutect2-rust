@@ -67,6 +67,65 @@ impl DragstrParams {
     pub fn api(&self, period: usize, repeats: usize) -> f64 { self.lookup(&self.api, period, repeats) }
 }
 
+/// `DragstrParams.DEFAULT_GOP` (period 1..=8 by repeat count 1..=20; from Illumina's DRAGstr documentation)
+const DEFAULT_GOP: [[f64; 20]; 8] = [
+    [45.00, 45.00, 45.00, 45.00, 45.00, 45.00, 40.50, 33.50, 28.00, 24.00, 21.75, 21.75, 21.75, 21.75, 21.75, 21.75, 21.75, 21.75, 21.75, 21.75],
+    [39.50, 39.50, 39.50, 39.50, 36.00, 30.00, 27.25, 25.00, 24.25, 24.75, 26.25, 26.25, 26.25, 26.25, 26.25, 26.25, 26.25, 26.25, 26.25, 26.75],
+    [38.50, 41.00, 41.00, 41.00, 41.00, 37.50, 35.25, 34.75, 34.75, 33.25, 33.25, 33.25, 32.50, 30.75, 28.50, 29.00, 29.00, 29.00, 29.00, 29.00],
+    [37.50, 39.00, 39.00, 37.75, 34.00, 34.00, 30.25, 30.25, 30.25, 30.25, 30.25, 30.25, 30.25, 30.25, 30.25, 31.75, 31.75, 31.75, 31.75, 31.75],
+    [37.00, 40.00, 40.00, 40.00, 36.00, 35.00, 24.50, 24.50, 24.50, 24.50, 22.50, 22.50, 22.50, 23.50, 23.50, 23.50, 23.50, 23.50, 23.50, 23.50],
+    [36.25, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00, 40.00],
+    [36.00, 40.50, 40.50, 40.50, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75, 20.75],
+    [36.25, 39.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75, 32.75],
+];
+/// `DragstrParams.DEFAULT_API`
+const DEFAULT_API: [[f64; 20]; 8] = [
+    [39.00, 39.00, 37.00, 35.00, 32.00, 26.00, 20.00, 16.00, 12.00, 10.00, 8.00, 7.00, 7.00, 6.00, 6.00, 5.00, 5.00, 4.00, 4.00, 4.00],
+    [30.00, 30.00, 29.00, 22.00, 17.00, 14.00, 11.00, 8.00, 6.00, 5.00, 4.00, 4.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 2.00, 2.00],
+    [27.00, 27.00, 25.00, 18.00, 14.00, 12.00, 9.00, 7.00, 5.00, 4.00, 3.00, 3.00, 3.00, 3.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00],
+    [27.00, 27.00, 18.00, 9.00, 9.00, 9.00, 9.00, 3.00, 3.00, 3.00, 3.00, 3.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00],
+    [29.00, 29.00, 18.00, 8.00, 8.00, 8.00, 4.00, 3.00, 3.00, 3.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00, 2.00],
+    [25.00, 25.00, 10.00, 10.00, 10.00, 4.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00, 3.00],
+    [21.00, 21.00, 11.00, 11.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00, 5.00],
+    [18.00, 18.00, 10.00, 6.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00, 4.00],
+];
+
+impl DragstrParams {
+    /// `DragstrParams.DEFAULT`: the parameters used when there is not enough data for an estimation. The GCP of
+    /// period `p` is `Math.round(1000.0 / p) / 100.0`.
+    pub fn default_params() -> DragstrParams {
+        let gcp = (1..=8).map(|p| vec![(1000.0 / p as f64 + 0.5).floor() / 100.0; 20]).collect();
+        DragstrParams { max_period: 8, max_repeats: 20, gop: DEFAULT_GOP.iter().map(|r| r.to_vec()).collect(), gcp, api: DEFAULT_API.iter().map(|r| r.to_vec()).collect() }
+    }
+
+    /// `DragstrParamUtils.print(params, writer, annotations)`: the parameter file. `annotations` are the
+    /// `# name = value` lines of the header; a `None` value prints the name alone.
+    pub fn to_text(&self, annotations: &[(&str, Option<&str>)]) -> String {
+        use m2_math::javafmt::format_fixed;
+        let bar = "############################################################################################\n";
+        let mut s = String::from(bar);
+        s.push_str("# DragstrParams\n# -------------------------\n");
+        for (name, value) in annotations {
+            match value {
+                Some(v) => s.push_str(&format!("# {name} = {v}\n")),
+                None => s.push_str(&format!("# {name}\n")),
+            }
+        }
+        s.push_str(bar);
+        // String.format("%5s", ..) of every column, two blanks between columns
+        let line = |cells: Vec<String>| cells.iter().map(|c| format!("{c:>5}")).collect::<Vec<_>>().join("  ") + "\n";
+        s.push_str(&line((1..=self.max_repeats).map(|i| i.to_string()).collect()));
+        for (name, m) in [("GOP", &self.gop), ("GCP", &self.gcp), ("API", &self.api)] {
+            s.push_str(name);
+            s.push_str(":\n");
+            for i in 1..=self.max_period {
+                s.push_str(&line((1..=self.max_repeats).map(|j| format_fixed(self.lookup(m, i, j), 2)).collect()));
+            }
+        }
+        s
+    }
+}
+
 fn lines_to_matrix(lines: &[&str], cols: usize) -> Result<Vec<Vec<f64>>, String> {
     let mut out = Vec::with_capacity(lines.len());
     for (i, line) in lines.iter().enumerate() {
