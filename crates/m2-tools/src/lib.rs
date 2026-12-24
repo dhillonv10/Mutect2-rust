@@ -12,6 +12,7 @@ pub mod get_pileup_summaries;
 pub mod intervals;
 pub mod locus;
 pub mod left_align;
+pub mod liftover_vcf;
 pub mod merge_vcfs;
 pub mod pileup_summary;
 pub mod pon;

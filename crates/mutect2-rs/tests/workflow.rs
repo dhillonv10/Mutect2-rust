@@ -203,3 +203,45 @@ fn select_variants() {
     assert!(run_err(&["SelectVariants", "-V", &shard, "-O", &p(&d, "e.vcf"), "--concordance", "x.vcf"]).contains("not ported"));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A lifted VCF with the path of the target reference replaced, as in the expected files.
+fn same_lifted(got: &str, expected: &str, reference: &str) {
+    let text = std::fs::read_to_string(got).unwrap();
+    // File.toURI(): the absolute path, not normalized
+    assert!(Path::new(reference).is_absolute() && text.contains(&format!("\n##reference=file:{reference}\n")), "##reference line of {got}");
+    let normalized: String = text.lines().map(|l| if l.starts_with("##reference=file:") { "##reference=file:REFERENCE\n".to_string() } else { format!("{l}\n") }).collect();
+    let want = std::fs::read_to_string(expected).unwrap();
+    if normalized != want {
+        let line = normalized.lines().zip(want.lines()).position(|(x, y)| x != y).unwrap_or(normalized.lines().count().min(want.lines().count()));
+        panic!("{got} differs from {expected} at line {}:\n got      {:?}\n expected {:?}", line + 1, normalized.lines().nth(line), want.lines().nth(line));
+    }
+}
+
+fn same_bytes(got: &str, expected: &str) {
+    assert!(std::fs::read(got).unwrap() == std::fs::read(expected).unwrap(), "{got} differs from {expected}");
+}
+
+#[test]
+fn liftover_vcf() {
+    let d = scratch("lift");
+    // the mitochondria pipeline: calls on the reference shifted by 8000 bases back to chrM (legacy Picard syntax)
+    let mt = format!("{}/tests/data/realism/filter_flag_value_and_vcf_dictionary/mt.fasta", env!("CARGO_MANIFEST_DIR"));
+    let arg = |k: &str, v: &str| format!("{k}={v}");
+    run(&["LiftoverVcf", &arg("I", &fx("workflow/lift/shifted.vcf")), &arg("O", &p(&d, "back.vcf")), &arg("R", &mt), &arg("CHAIN", &fx("workflow/lift/shift_back.chain")), &arg("REJECT", &p(&d, "back.rejected.vcf"))]);
+    same_lifted(&p(&d, "back.vcf"), &fx("workflow/lift/shifted_back.expected.vcf"), &mt);
+    same_bytes(&p(&d, "back.rejected.vcf"), &fx("workflow/lift/shifted_back.rejected.expected.vcf"));
+    assert!(Path::new(&p(&d, "back.vcf.idx")).is_file());
+    // two chains with gaps, one to the reverse strand: reverse complement, left alignment, REF/ALT swaps, the
+    // four reasons for a rejection, records sorted by the target dictionary
+    let (tgt, chain, synthetic) = (fx("workflow/lift/tgt.fasta"), fx("workflow/lift/to_tgt.chain"), fx("workflow/lift/synthetic.vcf"));
+    run(&["LiftoverVcf", "-I", &synthetic, "-O", &p(&d, "recover.vcf"), "-R", &tgt, "-C", &chain, "--REJECT", &p(&d, "recover.rejected.vcf"), "--RECOVER_SWAPPED_REF_ALT", "true", "--WRITE_ORIGINAL_POSITION", "true", "--WRITE_ORIGINAL_ALLELES", "true"]);
+    same_lifted(&p(&d, "recover.vcf"), &fx("workflow/lift/synthetic.recover.expected.vcf"), &tgt);
+    same_bytes(&p(&d, "recover.rejected.vcf"), &fx("workflow/lift/synthetic.recover.rejected.expected.vcf"));
+    run(&["LiftoverVcf", &arg("I", &synthetic), &arg("O", &p(&d, "unsorted.vcf")), &arg("R", &tgt), &arg("C", &chain), &arg("REJECT", &p(&d, "unsorted.rejected.vcf")), "LIFTOVER_MIN_MATCH=0.5", "DISABLE_SORT=true", "TAGS_TO_REVERSE=null", "TAGS_TO_DROP=DP"]);
+    same_lifted(&p(&d, "unsorted.vcf"), &fx("workflow/lift/synthetic.unsorted.expected.vcf"), &tgt);
+    same_bytes(&p(&d, "unsorted.rejected.vcf"), &fx("workflow/lift/synthetic.unsorted.rejected.expected.vcf"));
+    assert!(!Path::new(&p(&d, "unsorted.vcf.idx")).exists());
+    // Picard fails on WRITE_ORIGINAL_ALLELES without WRITE_ORIGINAL_POSITION (no header line for the attribute)
+    assert!(run_err(&["LiftoverVcf", &arg("I", &synthetic), &arg("O", &p(&d, "e.vcf")), &arg("R", &tgt), &arg("C", &chain), &arg("REJECT", &p(&d, "e.rejected.vcf")), "WRITE_ORIGINAL_ALLELES=true"]).contains("Key OriginalAlleles found in VariantContext field INFO"));
+    let _ = std::fs::remove_dir_all(&d);
+}

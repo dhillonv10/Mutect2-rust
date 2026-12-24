@@ -23,6 +23,7 @@ pub fn dispatch() -> Option<Res<()>> {
         "LeftAlignAndTrimVariants" => return Some(left_align_and_trim(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "SelectVariants" => return Some(select_variants(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "MergeVcfs" => return Some(merge_vcfs(&crate::argv::args().skip(2).collect::<Vec<_>>())),
+        "LiftoverVcf" => return Some(liftover_vcf(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         _ => return None,
     };
     Some(crate::tool_args::drop_engine_args(&crate::argv::args().skip(2).collect::<Vec<_>>()).and_then(|argv| run(&argv)))
@@ -123,6 +124,85 @@ pub fn merge_vcfs(argv: &[String]) -> Res<()> {
     let n = run_merge_vcfs(&a).map_err(boxed)?;
     if !quiet {
         eprintln!("MergeVcfs: {} inputs, {n} records -> {}", a.inputs.len(), a.output.display());
+    }
+    Ok(())
+}
+
+const LIFTOVER_VCF_USAGE: &str = "mutect2-rs LiftoverVcf - port of Picard LiftoverVcf\n\n\
+usage: mutect2-rs LiftoverVcf I=in.vcf O=lifted.vcf CHAIN=a_to_b.chain REJECT=rejected.vcf R=b.fasta\n\n\
+  INPUT, I=FILE                      VCF to lift (plain or .gz)\n\
+  OUTPUT, O=FILE                     lifted VCF, sorted by the dictionary of the reference, with its .idx / .tbi\n\
+  CHAIN, C=FILE                      UCSC chain file from the build of the input to the build of the reference\n\
+  REJECT=FILE                        the records that cannot be lifted, in the coordinates of the input; FILTER is the\n\
+                                     reason (NoTarget, IndelStraddlesMultipleIntervals, MismatchedRefAllele, CannotLiftOver)\n\
+  REFERENCE_SEQUENCE, R=FILE         FASTA of the target build, with its .dict\n\
+  LIFTOVER_MIN_MATCH=X               fraction of a variant's reference span one chain must cover (1.0)\n\
+  RECOVER_SWAPPED_REF_ALT=BOOL       swap REF and ALT of a biallelic SNP whose ALT is the new reference base (false);\n\
+                                     TAGS_TO_REVERSE (AF) become 1-x, TAGS_TO_DROP (MAX_AF) are removed; values given\n\
+                                     for the two lists are added to these defaults, `null` empties a list\n\
+  WRITE_ORIGINAL_POSITION=BOOL       OriginalContig / OriginalStart INFO fields (false)\n\
+  WRITE_ORIGINAL_ALLELES=BOOL        OriginalAlleles INFO field where the alleles changed (false)\n\
+  WARN_ON_MISSING_CONTIG, WMC=BOOL   reject, not fail, a record lifted to a contig the reference lacks (false)\n\
+  ALLOW_MISSING_FIELDS_IN_HEADER=BOOL   write INFO / FILTER / FORMAT keys without header lines (false)\n\
+  DISABLE_SORT=BOOL                  write in input order, without an index (false)\n\
+  LOG_FAILED_INTERVALS, LFI          accepted without effect\n\
+Records on the reverse strand of a chain are reverse complemented and their indels left-aligned, as in Picard.\n";
+
+/// `mutect2-rs LiftoverVcf <args>`
+pub fn liftover_vcf(argv: &[String]) -> Res<()> {
+    use m2_tools::liftover_vcf::{run_liftover_vcf, LiftArgs};
+    let mut a = LiftArgs::default();
+    let (mut input, mut output, mut chain, mut reject, mut reference) = (None::<String>, None::<String>, None::<String>, None::<String>, None::<String>);
+    let (mut quiet, mut create_index) = (false, false);
+    const TOOL: &[(&str, &str, bool)] = &[
+        ("INPUT", "I", false), ("OUTPUT", "O", false), ("CHAIN", "C", false), ("REJECT", "", false), ("WARN_ON_MISSING_CONTIG", "WMC", true), ("LOG_FAILED_INTERVALS", "LFI", true),
+        ("WRITE_ORIGINAL_POSITION", "", true), ("WRITE_ORIGINAL_ALLELES", "", true), ("LIFTOVER_MIN_MATCH", "", false), ("ALLOW_MISSING_FIELDS_IN_HEADER", "", true),
+        ("RECOVER_SWAPPED_REF_ALT", "", true), ("TAGS_TO_REVERSE", "", false), ("TAGS_TO_DROP", "", false), ("DISABLE_SORT", "", true),
+    ];
+    for (k, v) in picard_args(argv, TOOL)? {
+        // a collection argument: values are added to the default, `null` empties the list
+        let collect = |list: &mut Vec<String>, v: String| if v == "null" { list.clear() } else { list.push(v) };
+        match k.as_str() {
+            "INPUT" => input = Some(v),
+            "OUTPUT" => output = Some(v),
+            "CHAIN" => chain = Some(v),
+            "REJECT" => reject = Some(v),
+            "REFERENCE_SEQUENCE" => reference = Some(v),
+            "WARN_ON_MISSING_CONTIG" => a.warn_on_missing_contig = picard_bool(&k, &v)?,
+            "WRITE_ORIGINAL_POSITION" => a.write_original_position = picard_bool(&k, &v)?,
+            "WRITE_ORIGINAL_ALLELES" => a.write_original_alleles = picard_bool(&k, &v)?,
+            "LIFTOVER_MIN_MATCH" => a.min_match = num(&k, v)?,
+            "ALLOW_MISSING_FIELDS_IN_HEADER" => a.allow_missing_fields_in_header = picard_bool(&k, &v)?,
+            "RECOVER_SWAPPED_REF_ALT" => a.recover_swapped_ref_alt = picard_bool(&k, &v)?,
+            "TAGS_TO_REVERSE" => collect(&mut a.tags_to_reverse, v),
+            "TAGS_TO_DROP" => collect(&mut a.tags_to_drop, v),
+            "DISABLE_SORT" => a.disable_sort = picard_bool(&k, &v)?,
+            "CREATE_INDEX" => create_index = picard_bool(&k, &v)?,
+            "QUIET" => quiet = picard_bool(&k, &v)?,
+            "help" => {
+                print!("{LIFTOVER_VCF_USAGE}{PICARD_COMMON_USAGE}");
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    let required = |v: Option<String>, name: &str| v.ok_or_else(|| format!("A USER ERROR has occurred: Argument {name} was missing: Argument '{name}' is required\n\n{LIFTOVER_VCF_USAGE}"));
+    a.input = required(input, "INPUT")?;
+    a.output = PathBuf::from(required(output, "OUTPUT")?);
+    a.chain = PathBuf::from(required(chain, "CHAIN")?);
+    a.reject = PathBuf::from(required(reject, "REJECT")?);
+    a.reference = PathBuf::from(required(reference, "REFERENCE_SEQUENCE")?);
+    if create_index && a.disable_sort {
+        return Err("CREATE_INDEX=true and DISABLE_SORT=true are mutually exclusive.".into());
+    }
+    let s = run_liftover_vcf(&a).map_err(boxed)?;
+    if !quiet {
+        let failed = s.failed_liftover + s.failed_allele_check;
+        eprintln!("LiftoverVcf: {} variants, {} lifted -> {}; {} failed to lift over, {} had a mismatching reference allele -> {}", s.total, s.lifted(), a.output.display(), s.failed_liftover, s.failed_allele_check, a.reject.display());
+        if !a.recover_swapped_ref_alt && s.swapped_ref_alt > 0 {
+            eprintln!("LiftoverVcf: {} variants with a swapped REF/ALT were identified, but were not recovered (RECOVER_SWAPPED_REF_ALT)", s.swapped_ref_alt);
+        }
+        let _ = failed;
     }
     Ok(())
 }

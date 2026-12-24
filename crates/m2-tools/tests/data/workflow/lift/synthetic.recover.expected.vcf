@@ -1,0 +1,196 @@
+##fileformat=VCFv4.2
+##ALT=<ID=DEL,Description="Deletion">
+##FILTER=<ID=LowQual,Description="Low quality">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth (reads with MQ=255 or with bad mates are filtered)">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count in genotypes, for each ALT allele, in the same order as listed">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele Frequency, for each ALT allele, in the same order as listed">
+##INFO=<ID=AN,Number=1,Type=Integer,Description="Total number of alleles in called genotypes">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth; some reads may have been filtered">
+##INFO=<ID=END,Number=1,Type=Integer,Description="Stop position of the interval">
+##INFO=<ID=MAX_AF,Number=1,Type=Float,Description="Maximum AF">
+##INFO=<ID=MQ,Number=1,Type=Float,Description="RMS Mapping Quality">
+##INFO=<ID=OriginalAlleles,Number=R,Type=String,Description="A list of the original alleles (including REF) of the variant prior to liftover.  If the alleles were not changed during liftover, this attribute will be omitted.">
+##INFO=<ID=OriginalContig,Number=1,Type=String,Description="The name of the source contig/chromosome prior to liftover.">
+##INFO=<ID=OriginalStart,Number=1,Type=String,Description="The position of the variant on the source contig prior to liftover.">
+##INFO=<ID=ReverseComplementedAlleles,Number=0,Type=Flag,Description="The REF and the ALT alleles have been reverse complemented in liftover since the mapping from the previous reference to the current one was on the negative strand.">
+##INFO=<ID=SwappedAlleles,Number=0,Type=Flag,Description="The REF and the ALT alleles have been swapped in liftover due to changes in the reference. It is possible that not all INFO annotations reflect this swap, and in the genotypes, only the GT, PL, and AD fields have been modified. You should check the TAGS_TO_REVERSE parameter that was used during the LiftOver to be sure.">
+##contig=<ID=ctgA,length=7576>
+##contig=<ID=ctgB,length=7990>
+##reference=file:REFERENCE
+##source=synthetic
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	Alpha	Zed
+ctgA	118	.	CTA	CAA	.	LowQual	AC=2;AF=0.500;AN=4;DP=169;MQ=60.00;OriginalContig=chrM;OriginalStart=9118	GT:AD:DP:GQ:PL	0/0:11,7:18:0:0,250,356	1/1:16,0:16:3:196,168,0
+ctgA	243	rs76052	CCCAGC	CAGC	.	LowQual	AC=2;AF=1.000;AN=2;DP=105;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=9243	GT:AD:DP:GQ:PL	1/1:33,12:45:48:295,360,0	./.
+ctgA	363	rs76336	A	ACCCCCC	.	LowQual	AC=2;AF=0.500;AN=4;DP=153;MQ=60.00;OriginalContig=chrM;OriginalStart=9363	GT:AD:DP:GQ:PL	0|0:9,24:33:99:0,337,394	1/1:2,18:20:67:192,48,0
+ctgA	388	.	TAA	TA,TAAA,T	.	PASS	AC=3,0,0;AF=0.750,0.000,0.000;AN=4;DP=172;MQ=60.00;OriginalContig=chrM;OriginalStart=9388	GT:AD:DP:GQ:PL	1/1:3,22,2,8:35:26:334,25,0,388,93,252,340,174,142,389	0/1:14,13,38,4:69:32:400,0,169,180,100,296,277,61,336,104
+ctgA	440	.	CCTTC	CACGGCA,*	1079.29	PASS	AC=0,2;AF=0.000,0.500;AN=4;DP=39;MQ=60.00;OriginalContig=chrM;OriginalStart=9440	GT:AD:DP:GQ:PL	2/2:31,0,3:34:53:261,311,206,72,281,0	0/0:15,24,18:57:99:0,368,71,334,352,343
+ctgA	496	.	T	C	.	PASS	AC=1;AF=0.500;AN=2;DP=200;END=496;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=9496	GT:AD:DP:GQ:PL	0/1:12,24:36:60:125,0,233	./.
+ctgA	635	.	A	C	1164.05	PASS	AC=1;AF=0.250;AN=4;DP=155;MQ=60.00;OriginalContig=chrM;OriginalStart=9635	GT:AD:DP:GQ:PL	0|1:4,10:14:69:202,0,219	0/0:21,38:59:0:0,127,156
+ctgA	715	.	G	C	1884.24	PASS	AC=4;AF=1.000;AN=4;DP=35;MQ=60.00;OriginalContig=chrM;OriginalStart=9715	GT:AD:DP:GQ:PL	1/1:2,16:18:37:162,159,0	1/1:34,18:52:86:77,92,0
+ctgA	789	.	TCA	TGCGT	1626.81	PASS	AC=2;AF=0.500;AN=4;DP=139;MQ=60.00;OriginalContig=chrM;OriginalStart=9789	GT:AD:DP:GQ:PL	1/1:17,28:45:86:25,144,0	0/0:3,27:30:99:0,306,153
+ctgA	1035	.	TTT	T	.	PASS	AC=3;AF=0.750;AN=4;DP=68;MQ=60.00;OriginalContig=chrM;OriginalStart=10035	GT:AD:DP:GQ:PL	1|1:23,7:30:8:338,341,0	0/1:3,23:26:13:28,0,81
+ctgA	1196	.	C	CGCCGCC	1616.84	PASS	AC=2;AF=0.500;AN=4;DP=78;MQ=60.00;OriginalContig=chrM;OriginalStart=10196	GT:AD:DP:GQ:PL	0/1:30,16:46:62:317,0,270	0/1:34,20:54:37:237,0,156
+ctgA	1286	.	ATGAG	ATTGAG	2290.83	PASS	AC=2;AF=0.500;AN=4;DP=164;MQ=60.00;OriginalContig=chrM;OriginalStart=10286	GT:AD:DP:GQ:PL	0/0:25,34:59:0:0,87,237	1|1:30,25:55:88:255,192,0
+ctgA	1328	.	AT	ATC,*	.	LowQual	AC=1,0;AF=0.250,0.000;AN=4;DP=88;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=10328	GT:AD:DP:GQ:PL	0/1:21,30,25:76:98:115,0,33,318,101,250	0|0:4,36,9:49:0:0,103,319,36,154,34
+ctgA	1389	.	TTA	TAA	.	LowQual	AC=2;AF=0.500;AN=4;DP=67;MQ=60.00;OriginalContig=chrM;OriginalStart=10389	GT:AD:DP:GQ:PL	0/1:15,21:36:87:225,0,366	0/1:34,32:66:70:155,0,137
+ctgA	1451	rs90226	T	TGATGATGAT	1055.96	LowQual	AC=3;AF=0.750;AN=4;DP=100;MQ=60.00;OriginalContig=chrM;OriginalStart=10451	GT:AD:DP:GQ:PL	1/1:15,23:38:53:197,73,0	0/1:32,38:70:67:323,0,321
+ctgA	1473	.	CCCCT	CACG	2827.39	LowQual	AC=1;AF=0.500;AN=2;DP=189;MQ=60.00;OriginalContig=chrM;OriginalStart=10473	GT:AD:DP:GQ:PL	./.	0|1:34,16:50:98:260,0,125
+ctgA	1608	.	A	ATAAC	.	PASS	AC=4;AF=1.000;AN=4;DP=34;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=10608	GT:AD:DP:GQ:PL	1/1:8,21:29:81:56,100,0	1/1:20,2:22:67:225,234,0
+ctgA	1729	.	TAG	TGG	.	LowQual	AC=3;AF=0.750;AN=4;DP=182;MQ=60.00;OriginalContig=chrM;OriginalStart=10729	GT:AD:DP:GQ:PL	1/1:33,13:46:55:246,31,0	0/1:4,22:26:35:341,0,351
+ctgA	1804	rs84984	ATGAC	A	272.46	PASS	AC=1;AF=0.250;AN=4;DP=42;MQ=60.00;OriginalContig=chrM;OriginalStart=10804	GT:AD:DP:GQ:PL	0/1:10,27:37:30:56,0,12	0/0:28,11:39:99:0,397,263
+ctgA	1875	.	TACTA	TTGC,*	.	PASS	AC=2,2;AF=0.500,0.500;AN=4;DP=69;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=10875	GT:AD:DP:GQ:PL	1|1:3,37,39:79:49:182,100,0,104,63,184	2/2:2,35,5:42:55:352,124,189,25,51,0
+ctgA	1986	.	CAA	CCA	611.52	PASS	AC=3;AF=0.750;AN=4;DP=184;MQ=60.00;OriginalContig=chrM;OriginalStart=10986	GT:AD:DP:GQ:PL	0/1:7,29:36:39:236,0,48	1/1:19,38:57:44:281,58,0
+ctgA	1995	.	CAAGCCAA	CCCAA	.	LowQual	AC=2;AF=1.000;AN=2;DP=68;MQ=60.00;OriginalContig=chrM;OriginalStart=10995	GT:AD:DP:GQ:PL	1/1:26,15:41:52:384,316,0	./.
+ctgA	2035	.	AA	AAGTT,*	.	LowQual	AC=2,1;AF=0.500,0.250;AN=4;DP=79;MQ=60.00;OriginalContig=chrM;OriginalStart=11035	GT:AD:DP:GQ:PL	1/1:1,26,6:33:52:294,344,0,262,59,186	0/2:19,10,7:36:31:25,256,314,0,20,385
+ctgA	2113	.	TTATA	T	100.53	PASS	AC=4;AF=1.000;AN=4;DP=145;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=11113	GT:AD:DP:GQ:PL	1/1:26,29:55:94:41,311,0	1/1:40,19:59:56:13,178,0
+ctgA	2137	.	TATCC	TGA,*	.	PASS	AC=0,2;AF=0.000,0.500;AN=4;DP=63;MQ=60.00;OriginalContig=chrM;OriginalStart=11137	GT:AD:DP:GQ:PL	0|0:30,38,22:90:99:0,160,169,344,19,76	2/2:33,27,8:68:77:169,19,386,281,126,0
+ctgA	2253	.	TTT	T	468.91	PASS	AC=3;AF=0.750;AN=4;DP=184;MQ=60.00;OriginalContig=chrM;OriginalStart=11253	GT:AD:DP:GQ:PL	0/1:24,25:49:60:115,0,86	1/1:37,28:65:87:112,350,0
+ctgA	2254	.	T	*,A	468.91	PASS	DP=10;OriginalContig=chrM;OriginalStart=11254	GT:AD	0/2:4,5,6	1/2:1,2,3
+ctgA	2272	rs60594	AGG	AGCGAGA	.	PASS	AC=2;AF=0.500;AN=4;DP=134;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=11272	GT:AD:DP:GQ:PL	0/1:23,3:26:1:340,0,175	0/1:38,31:69:10:246,0,245
+ctgA	2325	.	CCT	CTT	1729.52	PASS	AC=2;AF=0.500;AN=4;DP=185;MQ=60.00;OriginalContig=chrM;OriginalStart=11325	GT:AD:DP:GQ:PL	0/0:32,27:59:5:0,33,183	1/1:6,36:42:40:391,212,0
+ctgA	2329	.	AGCCA	AGGATG	178.16	PASS	AC=2;AF=0.500;AN=4;DP=90;END=2333;MQ=60.00;OriginalContig=chrM;OriginalStart=11329	GT:AD:DP:GQ:PL	0/1:39,28:67:78:247,0,78	0/1:24,3:27:45:76,0,136
+ctgA	2426	rs7960	GCCC	GCC	.	PASS	AC=3;AF=0.750;AN=4;DP=144;MQ=60.00;OriginalContig=chrM;OriginalStart=11426	GT:AD:DP:GQ:PL	0/1:6,32:38:89:74,0,124	1/1:35,13:48:96:376,139,0
+ctgA	2587	rs6451	C	CCTACCTACCTAC	.	LowQual	AC=3;AF=0.750;AN=4;DP=160;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=11587	GT:AD:DP:GQ:PL	1/1:13,12:25:1:61,56,0	0/1:32,33:65:36:157,0,362
+ctgA	2668	.	CCA	CC,*	2770.23	PASS	AC=2,1;AF=0.500,0.250;AN=4;DP=137;MQ=60.00;OriginalContig=chrM;OriginalStart=11668	GT:AD:DP:GQ:PL	1/1:15,8,14:37:42:361,382,0,113,135,161	0/2:37,26,26:89:48:290,170,166,0,106,282
+ctgA	2779	.	C	CATATAT	289.36	PASS	AC=2;AF=1.000;AN=2;DP=178;MQ=60.00;OriginalContig=chrM;OriginalStart=11779	GT:AD:DP:GQ:PL	1/1:22,2:24:27:231,132,0	./.
+ctgA	2847	rs64602	GC	GTCACCT,*	.	LowQual	AC=1,3;AF=0.250,0.750;AN=4;DP=184;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=11847	GT:AD:DP:GQ:PL	1/2:37,19,28:84:19:214,261,277,24,0,333	2/2:26,7,0:33:18:155,78,22,314,140,0
+ctgA	2953	.	CAA	CCA	.	PASS	AC=4;AF=1.000;AN=4;DP=155;MQ=60.00;OriginalContig=chrM;OriginalStart=11953	GT:AD:DP:GQ:PL	1/1:17,19:36:79:292,42,0	1/1:28,8:36:38:150,230,0
+ctgA	3034	.	TTAAC	T	67.43	PASS	AC=1;AF=0.250;AN=4;DP=167;MQ=60.00;OriginalContig=chrM;OriginalStart=12027	GT:AD:DP:GQ:PL	0/0:4,39:43:0:0,293,358	0|1:7,32:39:11:344,0,227
+ctgA	3145	.	G	GTA	1940.65	PASS	AC=2;AF=1.000;AN=2;DP=112;MQ=60.00;OriginalContig=chrM;OriginalStart=12138	GT:AD:DP:GQ:PL	./.	1|1:32,13:45:61:114,118,0
+ctgA	3179	.	G	A	.	PASS	AC=1;AF=0.500;AN=2;DP=197;MQ=60.00;OriginalContig=chrM;OriginalStart=12172;SwappedAlleles	GT:AD:DP:GQ:PL	./.	1/0:35,10:45:75:141,0,23
+ctgA	3194	.	CTT	C,CTTTT,CTTTTTT	878.68	PASS	AC=1,0,2;AF=0.250,0.000,0.500;AN=4;DP=151;MQ=60.00;OriginalContig=chrM;OriginalStart=12187	GT:AD:DP:GQ:PL	1/3:14,1,15,23:53:16:232,79,290,161,275,320,293,0,28,357	0/3:11,38,37,15:101:80:128,308,325,175,61,204,0,319,301,155
+ctgA	3234	.	CTA	CACGCA,*	1756.35	PASS	AC=0,1;AF=0.000,0.500;AN=2;DP=197;MQ=60.00;OriginalContig=chrM;OriginalStart=12227	GT:AD:DP:GQ:PL	0/2:30,39,9:78:38:269,247,278,0,362,279	./.
+ctgA	3307	rs79161	GGCC	GGCGCC	2978.28	LowQual	AC=2;AF=0.500;AN=4;DP=68;END=3310;MQ=60.00;OriginalContig=chrM;OriginalStart=12300	GT:AD:DP:GQ:PL	0/1:1,20:21:76:395,0,377	0/1:9,32:41:64:275,0,183
+ctgA	3396	.	CCATC	CC	.	PASS	AC=3;AF=0.750;AN=4;DP=125;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=12389	GT:AD:DP:GQ:PL	0|1:10,36:46:67:123,0,159	1/1:25,32:57:80:193,162,0
+ctgA	3671	.	T	TCA	.	PASS	AC=3;AF=0.750;AN=4;DP=71;MQ=60.00;OriginalContig=chrM;OriginalStart=12664	GT:AD:DP:GQ:PL	0/1:20,30:50:63:325,0,341	1/1:11,31:42:14:246,20,0
+ctgA	3720	.	T	TTACCTACC	.	PASS	AC=2;AF=0.500;AN=4;DP=160;MQ=60.00;OriginalContig=chrM;OriginalStart=12713	GT:AD:DP:GQ:PL	0|1:32,25:57:89:62,0,126	0|1:31,17:48:30:310,0,39
+ctgA	3784	.	A	C	2108.18	PASS	AC=3;AF=0.750;AN=4;DP=193;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=12777	GT:AD:DP:GQ:PL	1/1:9,29:38:87:293,328,0	0/1:5,2:7:70:25,0,110
+ctgA	3820	.	CG	CGCG	2372.86	PASS	AC=4;AF=1.000;AN=4;DP=100;MQ=60.00;OriginalContig=chrM;OriginalStart=12813	GT:AD:DP:GQ:PL	1/1:20,4:24:68:192,210,0	1/1:0,31:31:52:145,73,0
+ctgA	3881	.	ATCG	ATTGAT	2184.11	PASS	AC=3;AF=0.750;AN=4;DP=87;MQ=60.00;OriginalContig=chrM;OriginalStart=12874	GT:AD:DP:GQ:PL	0/1:14,8:22:96:22,0,79	1/1:38,30:68:11:388,191,0
+ctgA	3889	.	C	CATCC	1233.04	LowQual	AC=1;AF=0.250;AN=4;DP=116;MQ=60.00;OriginalContig=chrM;OriginalStart=12882	GT:AD:DP:GQ:PL	0/0:4,12:16:5:0,278,315	0/1:32,1:33:73:319,0,104
+ctgA	3997	rs58806	A	AGC	2303.12	PASS	AC=2;AF=0.500;AN=4;DP=171;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=12990	GT:AD:DP:GQ:PL	0/1:29,20:49:65:239,0,44	0/1:38,22:60:55:132,0,98
+ctgA	4057	.	AGG	ACG	.	PASS	AC=3;AF=0.750;AN=4;DP=98;MQ=60.00;OriginalContig=chrM;OriginalStart=13050	GT:AD:DP:GQ:PL	0/1:17,1:18:84:89,0,45	1/1:17,0:17:36:344,253,0
+ctgA	4088	rs78431	TCA	TGA	.	LowQual	AC=3;AF=0.750;AN=4;DP=97;MQ=60.00;OriginalContig=chrM;OriginalStart=13081	GT:AD:DP:GQ:PL	1/1:38,23:61:87:263,33,0	0/1:30,24:54:93:45,0,301
+ctgA	4187	rs63569	GCTA	GCCTA	.	PASS	AC=2;AF=0.500;AN=4;DP=135;END=4190;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=13180	GT:AD:DP:GQ:PL	0|1:36,20:56:52:328,0,194	0/1:31,17:48:50:241,0,221
+ctgA	4297	rs90588	C	CA	1898.97	PASS	AC=3;AF=0.750;AN=4;DP=30;MQ=60.00;OriginalContig=chrM;OriginalStart=13290	GT:AD:DP:GQ:PL	1/1:15,3:18:69:389,353,0	0/1:36,28:64:32:149,0,280
+ctgA	4437	.	C	G	.	LowQual	AC=3;AF=0.750;AN=4;DP=37;MQ=60.00;OriginalContig=chrM;OriginalStart=13430	GT:AD:DP:GQ:PL	1/1:18,1:19:89:27,209,0	0/1:31,5:36:69:81,0,356
+ctgA	4498	.	CCT	CACTT	2885.39	LowQual	AC=3;AF=0.750;AN=4;DP=19;MQ=60.00;OriginalContig=chrM;OriginalStart=13491	GT:AD:DP:GQ:PL	1|1:21,25:46:60:10,197,0	0/1:36,7:43:98:209,0,255
+ctgA	4570	.	ATCT	ACTTT,*	.	LowQual	AC=2,2;AF=0.500,0.500;AN=4;DP=187;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=13563	GT:AD:DP:GQ:PL	1/2:1,29,10:40:35:295,368,385,86,0,52	1/2:39,10,30:79:99:322,179,385,273,0,271
+ctgA	4609	rs15637	TAG	TATCT	.	LowQual	AC=1;AF=0.250;AN=4;DP=180;MQ=60.00;OriginalContig=chrM;OriginalStart=13602	GT:AD:DP:GQ:PL	0/1:2,3:5:86:118,0,138	0/0:32,11:43:30:0,117,94
+ctgA	4681	.	TAAC	TAACCAAC	773.75	PASS	AC=2;AF=0.500;AN=4;DP=185;MQ=60.00;OriginalContig=chrM;OriginalStart=13674	GT:AD:DP:GQ:PL	0/1:36,7:43:81:29,0,205	0/1:11,19:30:23:27,0,359
+ctgA	4733	rs75375	GCAGG	G	.	PASS	AC=0;AF=0.000;AN=2;DP=75;MQ=60.00;OriginalContig=chrM;OriginalStart=13726	GT:AD:DP:GQ:PL	./.	0/0:14,28:42:5:0,91,49
+ctgA	4891	rs8289	ACT	AGT	.	PASS	AC=3;AF=0.750;AN=4;DP=31;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=13884	GT:AD:DP:GQ:PL	0/1:28,13:41:36:195,0,386	1/1:1,19:20:77:246,327,0
+ctgA	5095	.	T	C	2398.21	LowQual	AC=4;AF=1.000;AN=4;DP=162;MQ=60.00;OriginalContig=chrM;OriginalStart=14088	GT:AD:DP:GQ:PL	1/1:38,27:65:34:201,391,0	1/1:14,35:49:20:302,257,0
+ctgA	5113	.	T	TT	.	PASS	AC=3;AF=0.750;AN=4;DP=167;MQ=60.00;OriginalContig=chrM;OriginalStart=14106	GT:AD:DP:GQ:PL	0/1:37,5:42:51:231,0,214	1/1:18,7:25:65:47,120,0
+ctgA	5114	.	T	*,A	.	PASS	DP=10;OriginalContig=chrM;OriginalStart=14107	GT:AD	0/2:4,5,6	1/2:1,2,3
+ctgA	5129	rs63101	ATC	ACGCG,*	.	PASS	AC=1,1;AF=0.250,0.250;AN=4;DP=136;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=14122	GT:AD:DP:GQ:PL	0/0:32,22,4:58:5:0,80,213,270,368,285	1/2:5,27,40:72:46:39,311,327,235,0,110
+ctgA	5191	.	CAC	C,CACAC	.	PASS	AC=2,0;AF=1.000,0.000;AN=2;DP=75;END=5193;MQ=60.00;OriginalContig=chrM;OriginalStart=14184	GT:AD:DP:GQ:PL	1/1:26,4,40:70:59:103,323,0,105,257,101	./.
+ctgA	5222	.	TA	T,TAA	.	PASS	AC=0,2;AF=0.000,0.500;AN=4;DP=102;MQ=60.00;OriginalContig=chrM;OriginalStart=14215	GT:AD:DP:GQ:PL	0/0:9,17,9:35:30:0,267,329,311,12,226	2/2:35,14,25:74:31:258,53,140,39,155,0
+ctgA	5318	.	T	TACAACAACA	2071.81	PASS	AC=2;AF=0.500;AN=4;DP=199;MQ=60.00;OriginalContig=chrM;OriginalStart=14311	GT:AD:DP:GQ:PL	1/1:38,33:71:16:381,200,0	0/0:11,26:37:30:0,68,159
+ctgA	5388	.	A	T	1516.21	PASS	AC=4;AF=1.000;AN=4;DP=167;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=14381	GT:AD:DP:GQ:PL	1/1:7,24:31:43:57,287,0	1/1:0,20:20:27:100,327,0
+ctgA	5424	.	A	ACCCC	.	PASS	AC=3;AF=0.750;AN=4;DP=88;MQ=60.00;OriginalContig=chrM;OriginalStart=14417	GT:AD:DP:GQ:PL	1/1:39,1:40:97:259,160,0	0|1:10,14:24:76:346,0,330
+ctgA	5521	.	TT	TTAAT	.	PASS	AC=3;AF=0.750;AN=4;DP=146;MQ=60.00;OriginalContig=chrM;OriginalStart=14514	GT:AD:DP:GQ:PL	0|1:23,5:28:69:348,0,54	1/1:9,3:12:12:207,360,0
+ctgA	5625	rs67451	C	A	.	PASS	AC=1;AF=0.750;AN=4;DP=28;MQ=60.00;OriginalContig=chrM;OriginalStart=14618;SwappedAlleles	GT:AD:DP:GQ:PL	1/1:11,20:31:30:304,180,0	1|0:37,5:42:42:362,0,380
+ctgA	5717	.	G	A	2982.30	PASS	AC=0;AF=0.000;AN=4;DP=189;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=14710	GT:AD:DP:GQ:PL	0|0:17,14:31:60:0,252,39	0/0:35,14:49:0:0,192,340
+ctgA	5788	.	AA	A	1047.88	PASS	AC=2;AF=1.000;AN=2;DP=17;MQ=60.00;OriginalContig=chrM;OriginalStart=14781	GT:AD:DP:GQ:PL	./.	1/1:22,32:54:27:132,387,0
+ctgA	6118	rs8800	CAA	C	2209.20	PASS	AC=2;AF=1.000;AN=2;DP=42;MQ=60.00;OriginalContig=chrM;OriginalStart=15111	GT:AD:DP:GQ:PL	1/1:19,28:47:41:122,394,0	./.
+ctgA	6219	.	ATTGGGA	AGA	945.07	PASS	AC=0;AF=0.000;AN=2;DP=184;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=15212	GT:AD:DP:GQ:PL	0/0:13,19:32:99:0,350,21	./.
+ctgA	6289	.	TTAC	TGATATT,*	2371.45	LowQual	AC=4,0;AF=1.000,0.000;AN=4;DP=101;MQ=60.00;OriginalContig=chrM;OriginalStart=15282	GT:AD:DP:GQ:PL	1/1:16,34,11:61:46:310,110,0,76,257,352	1/1:26,27,37:90:80:74,267,0,203,294,182
+ctgA	6339	rs38304	C	T	.	PASS	AC=1;AF=0.250;AN=4;DP=137;END=6339;MQ=60.00;OriginalContig=chrM;OriginalStart=15332	GT:AD:DP:GQ:PL	0/1:27,24:51:60:397,0,172	0/0:5,19:24:5:0,375,180
+ctgA	6405	rs23411	ATC	AGC	1836.15	PASS	AC=4;AF=1.000;AN=4;DP=186;MQ=60.00;OriginalContig=chrM;OriginalStart=15398	GT:AD:DP:GQ:PL	1|1:40,8:48:56:90,236,0	1|1:9,23:32:13:134,51,0
+ctgA	6439	.	CCCTCGG	CGG	.	PASS	AC=2;AF=1.000;AN=2;DP=97;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=15432	GT:AD:DP:GQ:PL	./.	1/1:27,18:45:65:398,59,0
+ctgA	6515	rs85270	C	A,T	474.48	PASS	AC=1,2;AF=0.250,0.500;AN=4;DP=52;MQ=60.00;OriginalContig=chrM;OriginalStart=15508	GT:AD:DP:GQ:PL	0/1:38,40,23:101:81:142,0,345,10,50,115	2/2:39,24,5:68:51:314,338,187,332,185,0
+ctgA	6541	rs78393	ACAC	A,ACACCAC	2662.26	PASS	AC=1,1;AF=0.250,0.250;AN=4;DP=136;MQ=60.00;OriginalContig=chrM;OriginalStart=15534	GT:AD:DP:GQ:PL	0/0:34,39,23:96:30:0,139,150,159,126,365	1/2:1,23,2:26:67:202,152,295,375,0,312
+ctgA	6569	.	A	T	.	PASS	AC=2;AF=1.000;AN=2;DP=41;MQ=60.00;OriginalContig=chrM;OriginalStart=15562	GT:AD:DP:GQ:PL	./.	1/1:2,22:24:94:253,49,0
+ctgA	6572	.	TTT	T	1447.55	PASS	AC=3;AF=0.750;AN=4;DP=176;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=15565	GT:AD:DP:GQ:PL	0/1:36,28:64:74:29,0,23	1/1:35,21:56:5:379,400,0
+ctgA	6873	.	AACAA	ATCAGAA,*	.	PASS	AC=0,1;AF=0.000,0.500;AN=2;DP=17;MQ=60.00;OriginalContig=chrM;OriginalStart=15866	GT:AD:DP:GQ:PL	./.	0/2:25,37,26:88:9:295,254,262,0,184,28
+ctgA	6889	rs50751	G	GGGCCGGCCGGCC	.	PASS	AC=4;AF=1.000;AN=4;DP=122;MQ=60.00;OriginalContig=chrM;OriginalStart=15882	GT:AD:DP:GQ:PL	1/1:25,33:58:61:40,358,0	1/1:27,4:31:13:250,329,0
+ctgA	7054	.	GGGTA	GCGAGT,*	.	LowQual	AC=1,1;AF=0.500,0.500;AN=2;DP=132;MAX_AF=0.25;MQ=60.00;OriginalContig=chrM;OriginalStart=16047	GT:AD:DP:GQ:PL	./.	1/2:15,10,32:57:38:74,242,200,243,0,52
+ctgB	46	.	GA	G	2603.18	LowQual	AC=2;AF=0.500;AN=4;DP=24;MAX_AF=0.25;MQ=60.00;OriginalAlleles=TT,T;OriginalContig=chrM;OriginalStart=7953;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/0:16,39:55:99:0,74,393	1/1:10,7:17:34:157,209,0
+ctgB	81	.	T	*,G	352.93	PASS	DP=10;OriginalAlleles=A,*,C;OriginalContig=chrM;OriginalStart=7920;ReverseComplementedAlleles	GT:AD	0/2:4,5,6	1/2:1,2,3
+ctgB	82	rs39754	C	G,T	352.93	PASS	AC=1,1;AF=0.250,0.250;AN=4;DP=86;MQ=60.00;OriginalAlleles=G,C,A;OriginalContig=chrM;OriginalStart=7919;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/0:13,28,19:60:99:0,75,360,136,383,374	1/2:4,31,30:65:20:158,171,350,267,0,267
+ctgB	581	.	TC	G	.	PASS	AC=1;AF=0.500;AN=2;DP=97;MQ=60.00;OriginalAlleles=CGA,CC;OriginalContig=chrM;OriginalStart=7418;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	./.	0|1:14,27:41:64:323,0,344
+ctgB	587	rs61485	G	GT	.	LowQual	AC=1;AF=0.250;AN=4;DP=135;MAX_AF=0.25;MQ=60.00;OriginalAlleles=CACA,CAACA;OriginalContig=chrM;OriginalStart=7412;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:30,38:68:59:189,0,318	0/0:14,1:15:0:0,399,356
+ctgB	615	.	T	G	.	PASS	AC=2;AF=0.500;AN=4;DP=195;MQ=60.00;OriginalAlleles=C,A;OriginalContig=chrM;OriginalStart=7386;ReverseComplementedAlleles;SwappedAlleles	GT:AD:DP:GQ:PL	0/0:7,23:30:35:0,46,84	1/1:2,20:0:0:357,369,0
+ctgB	751	.	T	TGTG	1496.92	PASS	AC=1;AF=0.500;AN=2;DP=13;MQ=60.00;OriginalAlleles=A,ACAC;OriginalContig=chrM;OriginalStart=7243;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	./.	0/1:13,24:37:37:297,0,313
+ctgB	804	.	CGAG	C	653.51	LowQual	AC=1;AF=0.500;AN=2;DP=72;MQ=60.00;OriginalAlleles=TCTCGG,TGG;OriginalContig=chrM;OriginalStart=7193;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:15,34:49:12:50,0,360	./.
+ctgB	1183	rs68959	G	GAA	143.44	PASS	AC=1;AF=0.500;AN=2;DP=71;MAX_AF=0.25;MQ=60.00;OriginalAlleles=A,ATT;OriginalContig=chrM;OriginalStart=6814;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	./.	0/1:14,26:40:45:181,0,122
+ctgB	1420	.	TCC	GATGA	.	PASS	AC=1;AF=0.500;AN=2;DP=48;MQ=60.00;OriginalAlleles=AGGA,ATCATC;OriginalContig=chrM;OriginalStart=6578;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:19,16:35:43:122,0,369	./.
+ctgB	1541	.	C	T,G	422.19	PASS	AC=1,1;AF=0.500,0.500;AN=2;DP=180;END=1541;MQ=60.00;OriginalAlleles=G,A,C;OriginalContig=chrM;OriginalStart=6460;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	./.	1/2:19,0,6:25:73:71,109,198,168,0,191
+ctgB	1688	rs47538	G	GAGT	919.32	PASS	AC=1;AF=0.250;AN=4;DP=51;MQ=60.00;OriginalAlleles=ACTA,ACTACTA;OriginalContig=chrM;OriginalStart=6307;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/0:34,8:42:60:0,55,288	0/1:1,18:19:36:270,0,87
+ctgB	1785	.	A	AG	1704.23	PASS	AC=1;AF=0.250;AN=4;DP=18;MQ=60.00;OriginalAlleles=TCT,TCCT;OriginalContig=chrM;OriginalStart=6214;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/0:39,6:45:99:0,166,266	0|1:26,33:59:59:208,0,259
+ctgB	1821	.	C	G	1052.65	PASS	AC=4;AF=1.000;AN=4;DP=171;MQ=60.00;OriginalAlleles=GGC,GCC;OriginalContig=chrM;OriginalStart=6179;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:30,25:55:42:56,367,0	1/1:37,33:70:88:208,241,0
+ctgB	2113	.	A	CTTC	94.13	LowQual	AC=2;AF=0.500;AN=4;DP=130;MQ=60.00;OriginalAlleles=TT,TGAAG;OriginalContig=chrM;OriginalStart=5887;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:20,34:54:18:73,0,89	0|1:25,19:44:89:344,0,296
+ctgB	2210	rs57740	CGA	C,*	.	PASS	AC=1,1;AF=0.250,0.250;AN=4;DP=170;MAX_AF=0.25;MQ=60.00;OriginalAlleles=TTCG,TG,*;OriginalContig=chrM;OriginalStart=5788;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/2:1,39,13:53:75:289,12,387,255,0,224	0|0:18,18,3:39:30:0,34,212,329,52,292
+ctgB	2223	rs75001	T	TCAAA	1206.87	PASS	AC=4;AF=1.000;AN=4;DP=118;MQ=60.00;OriginalAlleles=G,GTTTG;OriginalContig=chrM;OriginalStart=5773;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:5,13:18:33:311,148,0	1/1:13,38:51:98:311,38,0
+ctgB	2275	.	AT	CCCATG,*	1559.62	PASS	AC=0,1;AF=0.000,0.250;AN=4;DP=133;MQ=60.00;OriginalAlleles=AAT,ACATGGG,*;OriginalContig=chrM;OriginalStart=5724;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/2:35,20,25:80:29:355,60,375,0,200,26	0/0:30,24,22:76:99:0,230,180,240,69,35
+ctgB	2311	.	T	TAAAAAA	1169.29	PASS	AC=3;AF=0.750;AN=4;DP=149;MQ=60.00;OriginalAlleles=C,CTTTTTT;OriginalContig=chrM;OriginalStart=5687;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:33,39:72:4:217,0,66	1/1:26,0:26:30:88,66,0
+ctgB	2451	.	G	GCCC	1772.35	PASS	AC=1;AF=0.250;AN=4;DP=72;MAX_AF=0.25;MQ=60.00;OriginalAlleles=A,AGGG;OriginalContig=chrM;OriginalStart=5548;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/0:5,32:37:60:0,167,160	0/1:19,32:51:73:73,0,44
+ctgB	2669	.	A	AG	.	PASS	AC=2;AF=0.500;AN=4;DP=132;MQ=60.00;OriginalAlleles=C,CC;OriginalContig=chrM;OriginalStart=5330;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:30,4:34:47:97,0,247	0/1:1,37:38:86:367,0,186
+ctgB	2773	.	G	GCCTCCT	1164.28	PASS	AC=4;AF=1.000;AN=4;DP=161;END=2773;MQ=60.00;OriginalAlleles=A,AGGAGGA;OriginalContig=chrM;OriginalStart=5222;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:0,39:39:32:17,220,0	1/1:28,40:68:9:197,224,0
+ctgB	2889	.	C	CGGT	.	LowQual	AC=4;AF=1.000;AN=4;DP=190;MAX_AF=0.25;MQ=60.00;OriginalAlleles=TA,TACCA;OriginalContig=chrM;OriginalStart=5108;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:29,8:37:65:73,58,0	1/1:26,12:38:19:46,333,0
+ctgB	2969	.	CCTA	C	.	PASS	AC=4;AF=1.000;AN=4;DP=129;MQ=60.00;OriginalAlleles=CATAG,CA;OriginalContig=chrM;OriginalStart=5027;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:13,11:24:99:75,97,0	1/1:35,27:62:49:17,183,0
+ctgB	3028	.	AC	A,ACC	.	PASS	AC=3,1;AF=0.750,0.250;AN=4;DP=19;MQ=60.00;OriginalAlleles=GG,G,GGG;OriginalContig=chrM;OriginalStart=4971;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1|1:4,31,3:38:99:291,43,0,87,197,101	1|2:13,34,0:47:55:110,260,153,339,0,132
+ctgB	3063	.	G	TT	.	PASS	AC=3;AF=0.750;AN=4;DP=176;MQ=60.00;OriginalAlleles=ACTCT,ACTAAT;OriginalContig=chrM;OriginalStart=4935;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:3,8:11:97:261,66,0	0/1:9,34:43:60:178,0,141
+ctgB	3164	rs27826	G	T	.	LowQual	AC=3;AF=0.750;AN=4;DP=47;MAX_AF=0.25;MQ=60.00;OriginalAlleles=CCT,CAT;OriginalContig=chrM;OriginalStart=4836;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:24,20:44:24:192,278,0	0/1:27,30:57:29:265,0,219
+ctgB	3218	.	T	G	65.98	LowQual	AC=4;AF=1.000;AN=4;DP=56;MQ=60.00;OriginalAlleles=AAA,ACA;OriginalContig=chrM;OriginalStart=4782;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:11,22:33:14:89,83,0	1/1:16,21:37:28:389,102,0
+ctgB	3303	rs47800	T	G	1518.52	PASS	AC=3;AF=0.750;AN=4;DP=109;MQ=60.00;OriginalAlleles=A,C;OriginalContig=chrM;OriginalStart=4698;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:39,1:40:2:305,82,0	0/1:25,19:44:69:350,0,61
+ctgB	3426	.	TTA	C	.	PASS	AC=2;AF=0.500;AN=4;DP=11;MAX_AF=0.25;MQ=60.00;OriginalAlleles=ATAA,AG;OriginalContig=chrM;OriginalStart=4572;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:9,4:13:1:399,168,0	0|0:40,25:65:5:0,174,126
+ctgB	3539	.	G	GGAA	.	LowQual	AC=4;AF=1.000;AN=4;DP=47;MQ=60.00;OriginalAlleles=C,CCTT;OriginalContig=chrM;OriginalStart=4457;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:36,24:60:87:365,120,0	1/1:23,4:27:40:234,342,0
+ctgB	3580	.	CTT	C	.	PASS	AC=3;AF=0.750;AN=4;DP=183;MQ=60.00;OriginalAlleles=TAAGC,TGC;OriginalContig=chrM;OriginalStart=4418;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:17,26:43:33:333,0,350	1/1:11,0:11:61:309,365,0
+ctgB	3828	rs48198	T	G	758.83	LowQual	AC=3;AF=0.750;AN=4;DP=187;MQ=60.00;OriginalAlleles=TAT,TCT;OriginalContig=chrM;OriginalStart=4172;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:3,22:25:33:213,269,0	0|1:7,28:35:66:357,0,256
+ctgB	3858	rs31068	T	TCGGGCGGG	1100.55	PASS	AC=0;AF=0.000;AN=4;DP=116;END=3858;MAX_AF=0.25;MQ=60.00;OriginalAlleles=C,CCCCGCCCG;OriginalContig=chrM;OriginalStart=4138;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/0:12,10:22:0:0,362,261	0/0:1,20:21:99:0,116,366
+ctgB	3931	.	T	TAGAGAGAG	2779.43	PASS	AC=3;AF=0.750;AN=4;DP=70;MQ=60.00;OriginalAlleles=A,ACTCTCTCT;OriginalContig=chrM;OriginalStart=4065;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:38,12:50:35:126,0,142	1/1:2,8:10:88:269,149,0
+ctgB	4134	.	GATA	G	1926.96	PASS	AC=4;AF=1.000;AN=4;DP=77;MQ=60.00;OriginalAlleles=TTATCTCC,TCTCC;OriginalContig=chrM;OriginalStart=3863;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:1,2:3:45:175,201,0	1/1:3,24:27:64:309,163,0
+ctgB	4197	.	G	GATAATAATA	1561.33	PASS	AC=4;AF=1.000;AN=4;DP=192;MQ=60.00;OriginalAlleles=C,CTTATTATTA;OriginalContig=chrM;OriginalStart=3799;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:10,25:35:26:253,95,0	1/1:25,31:56:8:260,206,0
+ctgB	4312	rs71302	G	CGT,*	1232.05	PASS	AC=1,2;AF=0.250,0.500;AN=4;DP=63;MQ=60.00;OriginalAlleles=GC,GACG,*;OriginalContig=chrM;OriginalStart=3688;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0|2:25,38,15:78:63:30,106,87,0,273,314	1/2:7,1,20:28:50:240,52,205,176,0,141
+ctgB	4312	.	G	*,C	1232.05	PASS	DP=10;OriginalAlleles=C,*,G;OriginalContig=chrM;OriginalStart=3689;ReverseComplementedAlleles	GT:AD	0/2:4,5,6	1/2:1,2,3
+ctgB	4481	.	T	C	.	LowQual	AC=2;AF=0.500;AN=4;DP=130;MQ=60.00;OriginalAlleles=CAT,CGT;OriginalContig=chrM;OriginalStart=3519;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:13,25:38:28:314,0,249	0/1:24,3:27:28:224,0,187
+ctgB	4532	.	GTTT	G	.	PASS	AC=1;AF=0.250;AN=4;DP=68;MQ=60.00;OriginalAlleles=AAAA,A;OriginalContig=chrM;OriginalStart=3465;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:16,7:23:71:133,0,224	0/0:25,35:60:5:0,251,227
+ctgB	4597	rs18951	A	G	.	PASS	AC=4;AF=1.000;AN=4;DP=20;MAX_AF=0.25;MQ=60.00;OriginalAlleles=T,C;OriginalContig=chrM;OriginalStart=3404;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:20,26:46:60:196,367,0	1/1:5,32:37:22:203,140,0
+ctgB	4718	.	CT	C	.	PASS	AC=4;AF=1.000;AN=4;DP=56;MQ=60.00;OriginalAlleles=GAGG,GGG;OriginalContig=chrM;OriginalStart=3281;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:12,38:50:92:36,303,0	1/1:15,16:31:63:288,123,0
+ctgB	4784	rs42049	T	C	539.69	PASS	AC=1;AF=0.500;AN=2;DP=137;MQ=60.00;OriginalAlleles=A,G;OriginalContig=chrM;OriginalStart=3217;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0|1:39,29:68:97:309,0,206	./.
+ctgB	4805	.	CTA	C	1611.76	PASS	AC=1;AF=0.500;AN=2;DP=160;MQ=60.00;OriginalAlleles=TTAGT,TGT;OriginalContig=chrM;OriginalStart=3193;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	./.	0/1:4,28:32:68:47,0,281
+ctgB	4992	rs86771	G	C,T	2371.47	PASS	AC=2,1;AF=0.500,0.250;AN=4;DP=70;MAX_AF=0.25;MQ=60.00;OriginalAlleles=C,G,A;OriginalContig=chrM;OriginalStart=2999;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/2:5,10,14:29:40:71,373,363,110,0,147	0/1:3,6,19:28:93:170,0,150,225,375,79
+ctgB	5109	rs38712	A	T,G	.	LowQual	AC=2,0;AF=0.500,0.000;AN=4;DP=46;END=5109;MQ=60.00;OriginalAlleles=T,A,C;OriginalContig=chrM;OriginalStart=2882;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:22,37,14:73:6:166,25,0,242,170,167	0/0:34,36,29:0:0:0,382,163,22,176,98
+ctgB	5182	.	G	GA	2997.83	PASS	AC=4;AF=1.000;AN=4;DP=70;MQ=60.00;OriginalAlleles=TTCGG,TTTCGG;OriginalContig=chrM;OriginalStart=2807;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:33,15:48:70:166,346,0	1/1:15,7:22:58:134,267,0
+ctgB	5228	.	A	C	1575	PASS	AC=3;AF=0.750;AN=4;DP=39;MQ=60.00;OriginalAlleles=T,G;OriginalContig=chrM;OriginalStart=2763;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1|1:31,29:60:89:219,232,0	0/1:31,38:69:14:250,0,186
+ctgB	5397	.	C	A	.	PASS	AC=3;AF=0.250;AN=4;DP=196;MQ=60.00;OriginalAlleles=T,G;OriginalContig=chrM;OriginalStart=2594;ReverseComplementedAlleles;SwappedAlleles	GT:AD:DP:GQ:PL	0/0:23,5:28:35:0,73,247	1/0:12,40:52:11:135,0,79
+ctgB	5515	rs33277	G	C	.	PASS	AC=2;AF=0.500;AN=4;DP=95;MQ=60.00;OriginalAlleles=C,G;OriginalContig=chrM;OriginalStart=2476;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:19,28:47:14:295,0,203	0/1:39,20:59:32:348,0,321
+ctgB	5583	.	A	C,G	.	LowQual	AC=1,2;AF=0.250,0.500;AN=4;DP=41;MQ=60.00;OriginalAlleles=T,G,C;OriginalContig=chrM;OriginalStart=2408;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0|1:12,25,2:39:60:313,0,370,56,61,126	2|2:40,21,28:89:49:57,62,82,328,58,0
+ctgB	5594	rs72822	G	GGTGTGT	2862.27	PASS	AC=3;AF=0.750;AN=4;DP=148;MAX_AF=0.25;MQ=60.00;OriginalAlleles=A,AACACAC;OriginalContig=chrM;OriginalStart=2394;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:13,39:52:20:158,331,0	0/1:0,24:24:92:373,0,253
+ctgB	5683	.	T	TATA	.	PASS	AC=3;AF=0.750;AN=4;DP=29;MQ=60.00;OriginalAlleles=G,GTAT;OriginalContig=chrM;OriginalStart=2304;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:33,31:64:21:169,0,171	1/1:12,26:38:25:359,56,0
+ctgB	5729	.	G	GGTGT	.	PASS	AC=4;AF=1.000;AN=4;DP=156;MQ=60.00;OriginalAlleles=TCA,TCACACA;OriginalContig=chrM;OriginalStart=2256;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1|1:40,39:79:35:274,283,0	1/1:15,26:41:78:90,222,0
+ctgB	5751	.	GTT	G,GTTT,GT	2587.73	LowQual	AC=3,1,0;AF=0.750,0.250,0.000;AN=4;DP=33;MQ=60.00;OriginalAlleles=AAA,A,AAAA,AA;OriginalContig=chrM;OriginalStart=2237;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/2:11,17,25,11:64:97:169,330,290,291,0,255,143,258,216,185	1/1:29,1,37,30:97:5:170,65,0,111,104,193,121,311,130,317
+ctgB	5790	.	CT	C	613.09	PASS	AC=3;AF=0.750;AN=4;DP=52;MAX_AF=0.25;MQ=60.00;OriginalAlleles=AA,A;OriginalContig=chrM;OriginalStart=2199;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:9,15:24:95:93,335,0	0/1:34,40:74:4:278,0,195
+ctgB	5967	.	GAC	G	2294.13	PASS	AC=2;AF=0.500;AN=4;DP=143;MQ=60.00;OriginalAlleles=TGTCCAA,TCCAA;OriginalContig=chrM;OriginalStart=2021;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:27,15:42:92:122,0,260	0|1:5,17:22:95:63,0,170
+ctgB	6062	rs51151	T	A	2216.50	PASS	AC=3;AF=0.750;AN=4;DP=109;END=6062;MQ=60.00;OriginalAlleles=AAC,ATC;OriginalContig=chrM;OriginalStart=1928;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:23,23:46:4:196,0,356	1/1:33,19:52:59:172,123,0
+ctgB	6244	.	C	CTAT	.	PASS	AC=2;AF=0.500;AN=4;DP=29;MAX_AF=0.25;MQ=60.00;OriginalAlleles=TA,TATAA;OriginalContig=chrM;OriginalStart=1743;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1|1:13,21:34:44:263,391,0	0/0:34,17:51:0:0,356,92
+ctgB	6251	.	T	A	.	PASS	AC=2;AF=0.500;AN=4;DP=138;MQ=60.00;OriginalAlleles=AAA,ATA;OriginalContig=chrM;OriginalStart=1739;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:40,17:57:97:132,107,0	0/0:30,7:37:60:0,168,269
+ctgB	6342	rs83833	G	A	1366.66	LowQual	AC=1;AF=0.250;AN=4;DP=180;MQ=60.00;OriginalAlleles=C,T;OriginalContig=chrM;OriginalStart=1649;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:22,33:55:20:73,0,196	0/0:15,38:53:99:0,68,35
+ctgB	6403	rs56298	CAC	ACCCA	.	PASS	AC=2;AF=0.500;AN=4;DP=195;MQ=60.00;OriginalAlleles=AGTG,ATGGGT;OriginalContig=chrM;OriginalStart=1585;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0|0:24,3:27:5:0,393,213	1|1:1,0:1:99:135,309,0
+ctgB	6483	rs64949	G	GTA	.	PASS	AC=3;AF=0.750;AN=4;DP=108;MAX_AF=0.25;MQ=60.00;OriginalAlleles=TATAC,TATATAC;OriginalContig=chrM;OriginalStart=1504;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:4,35:39:77:352,0,398	1/1:6,16:22:33:151,184,0
+ctgB	6501	rs15043	AC	GAG,*	.	LowQual	AC=3,1;AF=0.750,0.250;AN=4;DP=40;MQ=60.00;OriginalAlleles=CGTC,CCTCC,*;OriginalContig=chrM;OriginalStart=1488;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:25,36,11:72:69:49,209,0,273,264,338	1/2:30,6,0:36:46:337,329,35,128,0,149
+ctgB	6600	.	A	T	2414.46	PASS	AC=1;AF=0.250;AN=4;DP=58;MQ=60.00;OriginalAlleles=ATA,AAA;OriginalContig=chrM;OriginalStart=1390;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:20,5:25:91:332,0,217	0/0:29,23:52:99:0,199,217
+ctgB	6659	.	T	G,A	1172.65	PASS	AC=0,0;AF=0.000,0.000;AN=2;DP=34;MQ=60.00;OriginalAlleles=A,C,T;OriginalContig=chrM;OriginalStart=1332;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	./.	0/0:11,7,13:31:0:0,154,354,58,306,41
+ctgB	6726	rs15128	G	T	2734.12	PASS	AC=1;AF=0.250;AN=4;DP=184;MAX_AF=0.25;MQ=60.00;OriginalAlleles=C,A;OriginalContig=chrM;OriginalStart=1265;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:25,40:65:88:19,0,59	0/0:5,16:21:30:0,59,232
+ctgB	6852	rs30496	T	C	.	PASS	AC=1;AF=0.250;AN=4;DP=171;MQ=60.00;OriginalAlleles=A,G;OriginalContig=chrM;OriginalStart=1139;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:40,26:66:68:325,0,91	0/0:32,39:71:5:0,377,111
+ctgB	6913	.	T	TAATCAATCAATC	.	PASS	AC=2;AF=0.500;AN=4;DP=17;MQ=60.00;OriginalAlleles=G,GGATTGATTGATT;OriginalContig=chrM;OriginalStart=1073;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:30,33:63:41:65,108,0	0/0:34,29:63:30:0,216,147
+ctgB	6926	rs3638	A	G	1509.52	PASS	AC=1;AF=0.750;AN=4;DP=115;END=6926;MQ=60.00;OriginalAlleles=C,T;OriginalContig=chrM;OriginalStart=1065;ReverseComplementedAlleles;SwappedAlleles	GT:AD:DP:GQ:PL	1/0:34,9:43:68:303,0,149	1/1:35,32:67:5:353,169,0
+ctgB	7135	.	T	A	.	PASS	AC=2;AF=0.500;AN=4;DP=176;MQ=60.00;OriginalAlleles=A,T;OriginalContig=chrM;OriginalStart=856;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:35,36:71:84:267,0,185	0|1:14,5:19:53:379,0,208
+ctgB	7235	.	G	A	598.02	PASS	AC=1;AF=0.250;AN=4;DP=29;MQ=60.00;OriginalAlleles=GCA,GTA;OriginalContig=chrM;OriginalStart=755;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:6,40:46:69:345,0,337	0/0:29,12:41:0:0,146,131
+ctgB	7244	rs36455	T	C	.	LowQual	AC=3;AF=0.750;AN=4;DP=169;MQ=60.00;OriginalAlleles=A,G;OriginalContig=chrM;OriginalStart=747;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:40,33:73:64:354,171,0	0/1:17,10:27:15:240,0,251
+ctgB	7271	.	A	ACTC	.	PASS	AC=2;AF=0.500;AN=4;DP=74;MAX_AF=0.25;MQ=60.00;OriginalAlleles=T,TGAG;OriginalContig=chrM;OriginalStart=716;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:21,28:49:64:133,0,177	0/1:39,31:70:33:15,0,198
+ctgB	7276	rs67987	C	CTGGATGGA	.	LowQual	AC=2;AF=0.500;AN=4;DP=187;MQ=60.00;OriginalAlleles=T,TTCCATCCA;OriginalContig=chrM;OriginalStart=710;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/0:16,26:42:99:0,179,208	1|1:37,0:37:78:46,51,0
+ctgB	7280	.	A	*,T	.	LowQual	DP=10;OriginalAlleles=T,*,A;OriginalContig=chrM;OriginalStart=711;ReverseComplementedAlleles	GT:AD	0/2:4,5,6	1/2:1,2,3
+ctgB	7367	.	GTC	G	2379.80	PASS	AC=2;AF=0.500;AN=4;DP=198;MQ=60.00;OriginalAlleles=TAG,T;OriginalContig=chrM;OriginalStart=620;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:28,34:62:48:387,0,32	0/1:38,40:78:10:256,0,44
+ctgB	7465	rs43381	C	CG	1086.44	PASS	AC=1;AF=0.500;AN=2;DP=43;MQ=60.00;OriginalAlleles=CCG,CCCG;OriginalContig=chrM;OriginalStart=524;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:2,11:13:37:198,0,281	./.
+ctgB	7579	rs73318	C	A	379.20	PASS	AC=4;AF=1.000;AN=4;DP=54;MAX_AF=0.25;MQ=60.00;OriginalAlleles=G,T;OriginalContig=chrM;OriginalStart=412;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	1/1:25,16:41:54:315,261,0	1|1:38,5:43:54:34,63,0
+ctgB	7615	.	T	TGTTA	.	PASS	AC=2;AF=0.500;AN=4;DP=157;MQ=60.00;OriginalAlleles=C,CCTAA;OriginalContig=chrM;OriginalStart=370;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:23,39:62:59:75,0,310	0/1:18,24:42:10:48,0,56
+ctgB	7641	.	T	TGGCAGGCAGGCA	2593	PASS	AC=1;AF=0.250;AN=4;DP=10;MQ=60.00;OriginalAlleles=T,TCTGCCTGCCTGC;OriginalContig=chrM;OriginalStart=344;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:26,24:50:15:212,0,225	0/0:3,29:32:30:0,100,359
+ctgB	7744	.	C	T	.	PASS	AC=3;AF=0.750;AN=4;DP=14;MQ=60.00;OriginalAlleles=G,A;OriginalContig=chrM;OriginalStart=247;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	0/1:36,6:42:52:65,0,158	1/1:35,5:40:91:140,171,0
+ctgB	7799	.	ATG	A,ATGTG,ATGTGTG	.	PASS	AC=1,1,0;AF=0.500,0.500,0.000;AN=2;DP=19;END=7801;MAX_AF=0.25;MQ=60.00;OriginalAlleles=AAC,A,AACAC,AACACAC;OriginalContig=chrM;OriginalStart=188;ReverseComplementedAlleles	GT:AD:DP:GQ:PL	./.	1/2:5,34,40,2:81:77:212,241,344,388,0,325,342,90,329,17

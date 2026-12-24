@@ -1,0 +1,61 @@
+##fileformat=VCFv4.2
+##ALT=<ID=DEL,Description="Deletion">
+##FILTER=<ID=CannotLiftOver,Description="Liftover of a variant that needed reverse-complementing failed for unknown reasons.">
+##FILTER=<ID=IndelStraddlesMultipleIntervals,Description="Reference allele in Indel is straddling multiple intervals in the chain, and so the results are not well defined.">
+##FILTER=<ID=LowQual,Description="Low quality">
+##FILTER=<ID=MismatchedRefAllele,Description="Reference allele does not match reference genome sequence after liftover.">
+##FILTER=<ID=NoTarget,Description="Variant could not be lifted between genome builds.">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth (reads with MQ=255 or with bad mates are filtered)">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count in genotypes, for each ALT allele, in the same order as listed">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele Frequency, for each ALT allele, in the same order as listed">
+##INFO=<ID=AN,Number=1,Type=Integer,Description="Total number of alleles in called genotypes">
+##INFO=<ID=AttemptedAlleles,Number=1,Type=String,Description="The alleles of the variant in the TARGET prior to failing due to reference allele mismatching to the target reference.">
+##INFO=<ID=AttemptedLocus,Number=1,Type=String,Description="The locus of the variant in the TARGET prior to failing due to reference allele mismatching to the target reference.">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth; some reads may have been filtered">
+##INFO=<ID=END,Number=1,Type=Integer,Description="Stop position of the interval">
+##INFO=<ID=MAX_AF,Number=1,Type=Float,Description="Maximum AF">
+##INFO=<ID=MQ,Number=1,Type=Float,Description="RMS Mapping Quality">
+##contig=<ID=chrM,length=16569>
+##source=synthetic
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	Zed	Alpha
+chrM	371	.	C	<DEL>	.	IndelStraddlesMultipleIntervals	DP=10;END=376	GT	0/1	0/0
+chrM	974	rs64564	T	TAAAAAAAA	1411.69	CannotLiftOver	AC=3;AF=0.750;AN=4;DP=185;MAX_AF=0.25;MQ=60.00	GT:AD:DP:GQ:PL	0/1:32,5:37:5:235,0,185	1/1:13,4:17:55:27,98,0
+chrM	1065	rs3638	C	T	1509.52	MismatchedRefAllele	AC=1;AF=0.250;AN=4;AttemptedAlleles=G*->A;AttemptedLocus=ctgB:6926-6926;DP=115;END=1065;MQ=60.00	GT:AD:DP:GQ:PL	0/0:32,35:67:5:0,169,353	0/1:9,34:43:68:149,0,303
+chrM	1841	.	TAT	TGGCTGA	.	CannotLiftOver	AC=2;AF=0.500;AN=4;DP=187;MQ=60.00	GT:AD:DP:GQ:PL	0/1:36,36:72:63:360,0,247	0/1:13,38:51:11:365,0,165
+chrM	2594	.	T	G	.	MismatchedRefAllele	AC=3;AF=0.750;AN=4;AttemptedAlleles=A*->C;AttemptedLocus=ctgB:5397-5397;DP=196;MQ=60.00	GT:AD:DP:GQ:PL	0/1:40,12:52:11:79,0,135	1/1:5,23:28:35:247,73,0
+chrM	2727	.	CCT	CCCT	.	CannotLiftOver;LowQual	AC=2;AF=0.500;AN=4;DP=61;MAX_AF=0.25;MQ=60.00	GT:AD:DP:GQ:PL	0/1:38,35:73:10:242,0,26	0|1:24,39:63:76:337,0,400
+chrM	3282	.	A	<DEL>	.	IndelStraddlesMultipleIntervals	DP=10;END=3287	GT	0/1	0/0
+chrM	3708	rs28339	AGC	AAC	.	CannotLiftOver	AC=4;AF=1.000;AN=4;DP=12;MAX_AF=0.25;MQ=60.00	GT:AD:DP:GQ:PL	1/1:25,8:33:50:274,192,0	1/1:8,2:10:4:392,332,0
+chrM	4636	rs8251	CC	CGG,*	2260.69	CannotLiftOver	AC=1,1;AF=0.500,0.500;AN=2;DP=101;MQ=60.00	GT:AD:DP:GQ:PL	1|2:15,28,36:79:93:34,100,23,96,0,285	./.
+chrM	5439	.	C	CCACA	.	CannotLiftOver;LowQual	AC=2;AF=0.500;AN=4;DP=40;MQ=60.00	GT:AD:DP:GQ:PL	0|1:31,23:54:19:273,0,212	0/1:39,16:55:85:384,0,252
+chrM	6236	.	CCT	CAT	331.28	CannotLiftOver	AC=3;AF=0.750;AN=4;DP=196;MAX_AF=0.25;MQ=60.00	GT:AD:DP:GQ:PL	0/1:34,39:73:45:71,0,93	1/1:23,6:29:92:158,321,0
+chrM	7386	.	C	A	.	MismatchedRefAllele	AC=2;AF=0.500;AN=4;AttemptedAlleles=G*->T;AttemptedLocus=ctgB:615-615;DP=195;MQ=60.00	GT:AD:DP:GQ:PL	0/0:20,2:0:0:0,369,357	1/1:23,7:30:35:84,46,0
+chrM	7387	.	T	<DEL>	.	IndelStraddlesMultipleIntervals	DP=10;END=7392	GT	0/1	0/0
+chrM	7743	.	CTAA	CCCTG	2056.85	CannotLiftOver;LowQual	AC=3;AF=0.750;AN=4;DP=141;MQ=60.00	GT:AD:DP:GQ:PL	1/1:35,37:72:52:90,369,0	0/1:22,30:52:72:67,0,264
+chrM	8093	.	TT	TTC,*	837.89	NoTarget	AC=1,1;AF=0.250,0.250;AN=4;DP=95;MQ=60.00	GT:AD:DP:GQ:PL	0/1:33,27,20:80:60:149,0,363,105,23,341	0/2:21,3,1:25:38:282,307,327,0,165,247
+chrM	8108	.	ATT	ATTT,AT,A	.	NoTarget	AC=2,1,0;AF=0.500,0.250,0.000;AN=4;DP=58;MQ=60.00	GT:AD:DP:GQ:PL	1/2:20,25,4,21:70:7:191,161,279,337,0,282,222,120,218,130	0/1:27,27,30,26:110:98:332,0,294,338,266,138,310,287,224,16
+chrM	8134	rs7352	TTT	TGT	581.54	LowQual;NoTarget	AC=0;AF=0.000;AN=0;DP=37;END=8136;MQ=60.00	GT	./.	./.
+chrM	8146	.	ACGAC	ACCGAC	.	LowQual;NoTarget	AC=3;AF=0.750;AN=4;DP=200;MAX_AF=0.25;MQ=60.00	GT:AD:DP:GQ:PL	1|1:25,15:40:88:325,219,0	0/1:3,36:39:61:216,0,18
+chrM	8258	.	TTT	TCT	.	NoTarget	AC=2;AF=1.000;AN=2;DP=63;MQ=60.00	GT:AD:DP:GQ:PL	./.	1/1:12,16:28:5:57,372,0
+chrM	8429	rs8728	CTCA	CTT,*	2463.84	NoTarget	AC=2,2;AF=0.500,0.500;AN=4;DP=159;MQ=60.00	GT:AD:DP:GQ:PL	1|2:38,5,34:77:76:382,184,298,374,0,210	1|2:5,39,24:68:29:213,163,110,392,0,232
+chrM	8523	rs55053	CAA	CGA	1989.82	LowQual;NoTarget	AC=3;AF=0.750;AN=4;DP=170;MQ=60.00	GT:AD:DP:GQ:PL	1/1:1,8:9:97:309,176,0	0/1:36,21:57:68:263,0,177
+chrM	8614	.	TTGAT	T	1618.50	NoTarget	AC=1;AF=0.500;AN=2;DP=147;MAX_AF=0.25;MQ=60.00	GT:AD:DP:GQ:PL	./.	0/1:13,24:37:91:150,0,84
+chrM	8636	rs29282	T	A,C	1827.86	NoTarget	AC=2,1;AF=0.500,0.250;AN=4;DP=155;MQ=60.00	GT:AD:DP:GQ:PL	0/1:16,1,31:48:8:366,0,308,24,350,159	1/2:23,20,21:64:28:252,369,170,24,0,236
+chrM	9000	rs91161	A	G	.	NoTarget	AC=3;AF=0.750;AN=4;DP=151;MQ=60.00	GT:AD:DP:GQ:PL	0|1:34,37:71:4:58,0,175	1/1:4,6:10:54:20,366,0
+chrM	9954	rs16473	CTA	CGA	.	MismatchedRefAllele	AC=3;AF=0.750;AN=4;AttemptedAlleles=CTA*->CGA;AttemptedLocus=ctgA:954-956;DP=128;MAX_AF=0.25;MQ=60.00	GT:AD:DP:GQ:PL	0/1:14,30:44:23:379,0,247	1/1:20,35:55:51:133,170,0
+chrM	10684	rs82369	CGGTG	CGGTGGTG	1693.22	MismatchedRefAllele	AC=4;AF=1.000;AN=4;AttemptedAlleles=CGGTG*->CGGTGGTG;AttemptedLocus=ctgA:1684-1688;DP=129;END=10688;MQ=60.00	GT:AD:DP:GQ:PL	1/1:10,33:43:68:221,273,0	1/1:9,3:12:21:168,68,0
+chrM	11036	.	A	<DEL>	.	IndelStraddlesMultipleIntervals;LowQual	DP=10;END=11041	GT	0/1	0/0
+chrM	11240	rs74277	CTCAT	CTTCAT	2545.74	LowQual;MismatchedRefAllele	AC=3;AF=0.750;AN=4;AttemptedAlleles=CTCAT*->CTTCAT;AttemptedLocus=ctgA:2240-2244;DP=19;MQ=60.00	GT:AD:DP:GQ:PL	1/1:22,32:54:98:148,278,0	0/1:16,13:29:23:125,0,390
+chrM	11838	.	TTC	TC	.	MismatchedRefAllele	AC=4;AF=1.000;AN=4;AttemptedAlleles=TTC*->TC;AttemptedLocus=ctgA:2838-2840;DP=32;MQ=60.00	GT:AD:DP:GQ:PL	1/1:34,35:69:49:284,133,0	1/1:12,7:19:62:154,124,0
+chrM	12172	.	A	G	.	MismatchedRefAllele	AC=1;AF=0.500;AN=2;AttemptedAlleles=A*->G;AttemptedLocus=ctgA:3179-3179;DP=197;MAX_AF=0.25;MQ=60.00	GT:AD:DP:GQ:PL	0/1:10,35:45:75:23,0,141	./.
+chrM	12473	.	TCAGT	T,TCAGTCAGT,TCAGTCAGTCAGT	711.50	MismatchedRefAllele	AC=1,1,2;AF=0.250,0.250,0.500;AN=4;AttemptedAlleles=TCAGT*->T,TCAGTCAGT,TCAGTCAGTCAGT;AttemptedLocus=ctgA:3480-3484;DP=131;MQ=60.00	GT:AD:DP:GQ:PL	3/3:0,36,38,27:101:42:106,316,359,148,184,290,273,311,33,0	1/2:22,18,31,10:81:57:128,116,234,128,0,226,189,317,148,248
+chrM	13126	.	CAC	CT,*	.	MismatchedRefAllele	AC=1,3;AF=0.250,0.750;AN=4;AttemptedAlleles=CAC*->CT,*;AttemptedLocus=ctgA:4133-4135;DP=72;MQ=60.00	GT:AD:DP:GQ:PL	2/2:8,38,23:69:85:177,156,358,188,390,0	1/2:27,25,11:63:12:384,66,89,164,0,207
+chrM	13727	.	C	<DEL>	.	IndelStraddlesMultipleIntervals	DP=10;END=13732	GT	0/1	0/0
+chrM	14091	.	ACT	AAT	1419.93	MismatchedRefAllele	AC=4;AF=1.000;AN=4;AttemptedAlleles=ACT*->AAT;AttemptedLocus=ctgA:5098-5100;DP=30;MQ=60.00	GT:AD:DP:GQ:PL	1|1:21,23:44:42:36,134,0	1/1:27,19:46:49:295,118,0
+chrM	14618	rs67451	A	C	.	MismatchedRefAllele	AC=1;AF=0.250;AN=4;AttemptedAlleles=A*->C;AttemptedLocus=ctgA:5625-5625;DP=28;MQ=60.00	GT:AD:DP:GQ:PL	0|1:5,37:42:42:380,0,362	0/0:20,11:31:30:0,180,304
+chrM	14973	.	GC	GTCGAGA	.	MismatchedRefAllele	AC=1;AF=0.250;AN=4;AttemptedAlleles=GC*->GTCGAGA;AttemptedLocus=ctgA:5980-5981;DP=55;MQ=60.00	GT:AD:DP:GQ:PL	0/0:36,24:0:0:0,144,357	0/1:2,12:14:1:170,0,300
+chrM	15860	rs64877	A	T,C	.	LowQual;MismatchedRefAllele	AC=2,1;AF=0.500,0.250;AN=4;AttemptedAlleles=A*->T,C;AttemptedLocus=ctgA:6867-6867;DP=50;MQ=60.00	GT:AD:DP:GQ:PL	1/2:4,34,33:71:61:388,276,370,357,0,44	0/1:15,12,11:38:97:190,0,94,381,89,346
