@@ -134,14 +134,21 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     let mut ctx = GenotypingContext::from_header(&header, &args.normals,
         m2_genotype::GenotypingParams { emit_ref_conf: erc, original_alignment_annotation: args.original_alignment_annotation, ..args.genotyping.clone() });
     let mut active_res = ActiveRegionResources::default();
+    // Resource VCFs: only the records near the traversal intervals are kept in memory (a genome-wide gnomAD does
+    // not fit otherwise). No query reaches further out of an interval than the padded span of an assembly region.
+    let resource_windows: Option<Vec<(i32, i64, i64)>> = (!args.intervals.is_empty() || !args.exclude_intervals.is_empty()).then(|| {
+        let margin = args.active.assembly_region_padding.max(0) + args.active.max_assembly_region_size as i64 + args.active.max_prob_propagation_distance as i64 + 1000;
+        locs.iter().map(|l| (l.tid, (l.start - margin).max(1), l.end + margin)).collect()
+    });
+    let open_resource = |p: &str| match &resource_windows { Some(w) => VcfSites::open_within(p, &header.seq_dict, w), None => VcfSites::open(p, &header.seq_dict) };
     if let Some(p) = &args.germline {
-        let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
+        let g = Arc::new(open_resource(p)?);
         log(&format!("germline resource: {} records", g.len()));
         active_res.germline_resource = Some(g.clone());
         ctx = ctx.with_germline_resource(g);
     }
     if let Some(p) = &args.pon {
-        let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
+        let g = Arc::new(open_resource(p)?);
         log(&format!("panel of normals: {} records", g.len()));
         active_res.panel_of_normals = Some(g.clone());
         ctx = ctx.with_panel_of_normals(g);
@@ -149,7 +156,7 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     // --alleles (force-calling)
     let mut given: Option<Arc<Given>> = None;
     if let Some(p) = &args.alleles {
-        let g = Arc::new(VcfSites::open(p, &header.seq_dict)?);
+        let g = Arc::new(open_resource(p)?);
         log(&format!("force-calling alleles: {} records", g.len()));
         active_res.given_alleles = Some(g.clone());
         active_res.force_call_filtered = args.force_call_filtered;

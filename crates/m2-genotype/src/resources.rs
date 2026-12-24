@@ -1,5 +1,6 @@
 //! Minimal site loader for `--germline-resource` (AF INFO field) and `--panel-of-normals` VCFs.
-//! Reads a plain or gzip/bgzip compressed VCF fully into memory (sites only).
+//! Reads a plain or gzip/bgzip compressed VCF into memory (sites only): the whole file, or with
+//! [`VcfSites::open_within`] only the records near the traversal intervals (through the tabix index if there is one).
 
 use crate::params::{GermlineResource, GermlineVariant, PanelOfNormals};
 use m2_active::{GermlineAllele, LocusResources};
@@ -37,9 +38,69 @@ fn parse_af(info: &str) -> Vec<Option<f64>> {
     Vec::new()
 }
 
+/// One data line of a VCF: `(tid, site)`, `None` for a contig missing from the dictionary.
+fn parse_line(line: &str, seq_dict: &SeqDict, tid_cache: &mut (String, Option<i32>)) -> io::Result<Option<(i32, Site)>> {
+    let mut f = line.split('\t');
+    let (Some(chrom), Some(pos), Some(_id), Some(r), Some(alt)) = (f.next(), f.next(), f.next(), f.next(), f.next()) else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, format!("malformed VCF line: {line}")));
+    };
+    let _qual = f.next();
+    let filter = f.next().unwrap_or(".");
+    let filtered = !(filter == "." || filter == "PASS" || filter.is_empty());
+    let info = f.next().unwrap_or("");
+    if tid_cache.0 != chrom {
+        *tid_cache = (chrom.to_string(), seq_dict.tid(chrom));
+    }
+    let Some(tid) = tid_cache.1 else { return Ok(None) };
+    let start: i64 = pos.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, format!("bad POS in VCF line: {line}")))?;
+    let ref_allele = r.to_ascii_uppercase().into_bytes();
+    let alt_alleles: Vec<Vec<u8>> = if alt == "." { Vec::new() } else { alt.split(',').map(|a| a.to_ascii_uppercase().into_bytes()).collect() };
+    // htsjdk: END INFO key overrides the reference length (symbolic records); otherwise start + len - 1
+    let end = info.split(';').find_map(|x| x.strip_prefix("END=")).and_then(|x| x.parse::<i64>().ok()).unwrap_or(start + ref_allele.len() as i64 - 1);
+    Ok(Some((tid, Site { start, end, variant: GermlineVariant { ref_allele, alt_alleles, af: parse_af(info) }, filtered })))
+}
+
+/// Windows of interest per tid: sorted, disjoint, 1-based closed `(start, end)`.
+struct Windows(HashMap<i32, Vec<(i64, i64)>>);
+
+impl Windows {
+    fn new(windows: &[(i32, i64, i64)]) -> Windows {
+        let mut m: HashMap<i32, Vec<(i64, i64)>> = HashMap::new();
+        for &(tid, s, e) in windows { m.entry(tid).or_default().push((s, e)); }
+        for v in m.values_mut() {
+            v.sort();
+            let mut merged: Vec<(i64, i64)> = Vec::with_capacity(v.len());
+            for &(s, e) in v.iter() {
+                match merged.last_mut() { Some(l) if s <= l.1 + 1 => l.1 = l.1.max(e), _ => merged.push((s, e)) }
+            }
+            *v = merged;
+        }
+        Windows(m)
+    }
+    fn overlaps(&self, tid: i32, start: i64, end: i64) -> bool {
+        let Some(v) = self.0.get(&tid) else { return false };
+        // first window ending at or after `start`
+        let i = v.partition_point(|w| w.1 < start);
+        i < v.len() && v[i].0 <= end
+    }
+}
+
 impl VcfSites {
-    /// Parses VCF text. Records on contigs missing from `seq_dict` are skipped.
-    pub fn from_reader<R: Read>(reader: R, seq_dict: &SeqDict) -> io::Result<VcfSites> {
+    fn push(&mut self, tid: i32, site: Site) {
+        let span = self.max_span.entry(tid).or_insert(1);
+        *span = (*span).max(site.end - site.start + 1);
+        self.by_tid.entry(tid).or_default().push(site);
+    }
+
+    fn finish(mut self) -> VcfSites {
+        for v in self.by_tid.values_mut() {
+            v.sort_by_key(|s| s.start);
+            v.shrink_to_fit();
+        }
+        self
+    }
+
+    fn from_reader_filtered<R: Read>(reader: R, seq_dict: &SeqDict, windows: Option<&Windows>) -> io::Result<VcfSites> {
         let mut sites = VcfSites::default();
         let mut tid_cache: (String, Option<i32>) = (String::new(), None);
         for line in BufReader::new(reader).lines() {
@@ -47,44 +108,82 @@ impl VcfSites {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let mut f = line.split('\t');
-            let (Some(chrom), Some(pos), Some(_id), Some(r), Some(alt)) = (f.next(), f.next(), f.next(), f.next(), f.next()) else {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("malformed VCF line: {line}")));
-            };
-            let _qual = f.next();
-            let filter = f.next().unwrap_or(".");
-            let filtered = !(filter == "." || filter == "PASS" || filter.is_empty());
-            let info = f.next().unwrap_or("");
-            if tid_cache.0 != chrom {
-                tid_cache = (chrom.to_string(), seq_dict.tid(chrom));
-            }
-            let Some(tid) = tid_cache.1 else { continue };
-            let start: i64 = pos.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, format!("bad POS in VCF line: {line}")))?;
-            let ref_allele = r.to_ascii_uppercase().into_bytes();
-            let alt_alleles: Vec<Vec<u8>> = if alt == "." { Vec::new() } else { alt.split(',').map(|a| a.to_ascii_uppercase().into_bytes()).collect() };
-            // htsjdk: END INFO key overrides the reference length (symbolic records); otherwise start + len - 1
-            let end = info.split(';').find_map(|x| x.strip_prefix("END=")).and_then(|x| x.parse::<i64>().ok()).unwrap_or(start + ref_allele.len() as i64 - 1);
-            let span = sites.max_span.entry(tid).or_insert(1);
-            *span = (*span).max(end - start + 1);
-            sites.by_tid.entry(tid).or_default().push(Site { start, end, variant: GermlineVariant { ref_allele, alt_alleles, af: parse_af(info) }, filtered });
+            let Some((tid, site)) = parse_line(&line, seq_dict, &mut tid_cache)? else { continue };
+            if windows.is_some_and(|w| !w.overlaps(tid, site.start, site.end)) { continue; }
+            sites.push(tid, site);
         }
-        for v in sites.by_tid.values_mut() {
-            v.sort_by_key(|s| s.start);
-        }
-        Ok(sites)
+        Ok(sites.finish())
+    }
+
+    /// Parses VCF text. Records on contigs missing from `seq_dict` are skipped.
+    pub fn from_reader<R: Read>(reader: R, seq_dict: &SeqDict) -> io::Result<VcfSites> {
+        Self::from_reader_filtered(reader, seq_dict, None)
     }
 
     /// Opens a `.vcf` or `.vcf.gz` (gzip / bgzip) file.
     pub fn open<P: AsRef<Path>>(path: P, seq_dict: &SeqDict) -> io::Result<VcfSites> {
-        let p = path.as_ref();
+        Self::open_impl(path.as_ref(), seq_dict, None)
+    }
+
+    /// Like [`VcfSites::open`], but keeps only the records overlapping one of `windows` (`(tid, start, end)`,
+    /// 1-based closed, any order, may overlap). The caller passes the traversal intervals padded by more than
+    /// any query can reach beyond them, so every query answers as with the whole file. A block-gzipped file with
+    /// a tabix index (`.tbi`) is read through the index (GATK always does that); any other file is streamed once.
+    /// This bounds the memory of a run restricted with `-L` on a genome-wide resource such as gnomAD.
+    pub fn open_within<P: AsRef<Path>>(path: P, seq_dict: &SeqDict, windows: &[(i32, i64, i64)]) -> io::Result<VcfSites> {
+        Self::open_impl(path.as_ref(), seq_dict, Some(&Windows::new(windows)))
+    }
+
+    fn open_impl(p: &Path, seq_dict: &SeqDict, windows: Option<&Windows>) -> io::Result<VcfSites> {
         let mut magic = [0u8; 2];
         let n = std::fs::File::open(p)?.read(&mut magic)?;
         if n == 2 && magic == [0x1f, 0x8b] {
+            if let Some(w) = windows {
+                let mut tbi = p.as_os_str().to_os_string();
+                tbi.push(".tbi");
+                if Path::new(&tbi).exists() {
+                    if let Some(sites) = Self::from_tabix(p, seq_dict, w)? { return Ok(sites); }
+                }
+            }
             let reader = rust_htslib::bgzf::Reader::from_path(p).map_err(|e| io::Error::other(e.to_string()))?;
-            Self::from_reader(reader, seq_dict)
+            Self::from_reader_filtered(reader, seq_dict, windows)
         } else {
-            Self::from_reader(std::fs::File::open(p)?, seq_dict)
+            Self::from_reader_filtered(std::fs::File::open(p)?, seq_dict, windows)
         }
+    }
+
+    /// Indexed read of the records overlapping the windows; `None` if the index cannot be used.
+    fn from_tabix(p: &Path, seq_dict: &SeqDict, windows: &Windows) -> io::Result<Option<VcfSites>> {
+        use rust_htslib::tbx::{self, Read as TbxRead};
+        let Ok(mut reader) = tbx::Reader::from_path(p) else { return Ok(None) };
+        let mut sites = VcfSites::default();
+        let mut tids: Vec<i32> = windows.0.keys().copied().collect();
+        tids.sort();
+        let mut tid_cache: (String, Option<i32>) = (String::new(), None);
+        let mut line = Vec::new();
+        for tid in tids {
+            let Ok(tbx_tid) = reader.tid(seq_dict.name(tid)) else { continue };
+            let mut prev_end = 0i64;
+            for &(start, end) in &windows.0[&tid] {
+                if reader.fetch(tbx_tid, (start - 1).max(0) as u64, end as u64).is_err() { return Ok(None); }
+                loop {
+                    line.clear();
+                    match reader.read(&mut line) {
+                        Ok(true) => {}
+                        Ok(false) => break,
+                        Err(e) => return Err(io::Error::other(format!("{}: {e}", p.display()))),
+                    }
+                    let text = std::str::from_utf8(&line).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "VCF line is not UTF-8"))?;
+                    if text.is_empty() || text.starts_with('#') { continue; }
+                    let Some((t, site)) = parse_line(text, seq_dict, &mut tid_cache)? else { continue };
+                    // the index answers by bins: keep true overlaps only, and nothing an earlier window delivered
+                    if t != tid || site.end < start || site.start > end || site.start <= prev_end { continue; }
+                    sites.push(tid, site);
+                }
+                prev_end = end;
+            }
+        }
+        Ok(Some(sites.finish()))
     }
 
     pub fn len(&self) -> usize { self.by_tid.values().map(Vec::len).sum() }
