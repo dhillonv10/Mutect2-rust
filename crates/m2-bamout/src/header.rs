@@ -141,6 +141,34 @@ pub fn normalize_iso8601_date(s: &str) -> String {
     }
 }
 
+/// `SamFileHeaderMerger.mergeSequenceDictionaries`: the @SQ records of the first file if every file has the same
+/// contigs, otherwise the merge - a contig that only a later file has goes in front of the next contig both
+/// have (at the end if there is none) and keeps that file's attributes. Same order as `m2_active::MergedHeader`.
+fn merged_sequences(sources: &[SourceHeader]) -> Result<Vec<HeaderRecord>, String> {
+    let mut result: Vec<HeaderRecord> = Vec::new();
+    for src in sources {
+        let mut holder: Vec<HeaderRecord> = Vec::new();
+        let mut prev: Option<(usize, &str)> = None;
+        for rec in &src.sequences {
+            match result.iter().position(|r| r.id == rec.id) {
+                None => holder.push(rec.clone()),
+                Some(loc) => {
+                    if let Some((prevloc, prev_name)) = prev {
+                        if prevloc > loc {
+                            return Err(format!("Cannot merge sequence dictionaries because sequence {} and {} are in different orders in two input sequence dictionaries.", rec.id, prev_name));
+                        }
+                    }
+                    let n = holder.len();
+                    result.splice(loc..loc, holder.drain(..));
+                    prev = Some((loc + n, rec.id.as_str()));
+                }
+            }
+        }
+        result.extend(holder);
+    }
+    Ok(result)
+}
+
 /// Parses the @SQ, @RG and @PG lines of a SAM header text (`SAMTextHeaderCodec.decode`).
 pub fn parse_source_header(text: &str) -> SourceHeader {
     let mut h = SourceHeader::default();
@@ -330,7 +358,7 @@ pub fn build_header(source_texts: &[String], with_haplotype_read_group: bool) ->
 
     // SAMTextHeaderCodec.encode of HaplotypeBAMDestination's header
     let mut text = String::from("@HD\tVN:1.6\tSO:coordinate\n");
-    for s in &sources[0].sequences {
+    for s in &merged_sequences(&sources)? {
         // getSQLine: SN, LN, then the other attributes
         let ln = s.get("LN").unwrap_or("0").to_string();
         text.push_str(&format!("@SQ\tSN:{}\tLN:{}", s.id, ln));
@@ -348,6 +376,16 @@ pub fn build_header(source_texts: &[String], with_haplotype_read_group: bool) ->
 mod tests {
     use super::*;
 
+    #[test]
+    fn sequences_of_differing_dictionaries_are_merged_like_htsjdk() {
+        let h = |sq: &[&str]| parse_source_header(&format!("@HD\tVN:1.4\n{}@RG\tID:a\tSM:s\n", sq.iter().map(|n| format!("@SQ\tSN:{n}\tLN:{}\tAS:from_{}\n", n.len() * 10, sq.len())).collect::<String>()));
+        let names = |v: Vec<HeaderRecord>| v.iter().map(|r| format!("{}/{}", r.id, r.get("AS").unwrap())).collect::<Vec<_>>();
+        // same contigs: the records of the first file
+        assert_eq!(names(merged_sequences(&[h(&["20", "21"]), h(&["20", "21"])]).unwrap()), vec!["20/from_2", "21/from_2"]);
+        // a contig only the second file has goes in front of the next shared contig, the rest at the end
+        assert_eq!(names(merged_sequences(&[h(&["20", "21"]), h(&["1", "20", "GL1", "21", "MT"])]).unwrap()), vec!["1/from_5", "20/from_2", "GL1/from_5", "21/from_2", "MT/from_5"]);
+        assert!(merged_sequences(&[h(&["20", "21"]), h(&["21", "20"])]).unwrap_err().contains("are in different orders"));
+    }
     #[test]
     fn dates() {
         assert_eq!(normalize_iso8601_date("2011-12-07T00:00:00-0500"), "2011-12-07T05:00:00+0000");

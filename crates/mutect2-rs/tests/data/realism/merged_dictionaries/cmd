@@ -1,0 +1,14 @@
+Mutect2
+-R
+{S}/mini.fasta
+-I
+{S}/tumor.bam
+-I
+{D}/normal_more_contigs.bam
+-normal
+G15512.prenormal.sorted
+-L
+20
+-O
+{O}
+--quiet

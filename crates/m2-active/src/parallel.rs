@@ -389,10 +389,12 @@ fn reader_thread(file_index: usize, path: PathBuf, reference_path: PathBuf, head
         let mut protos: Vec<PackedRead> = Vec::new();
         let placeholder: Arc<Vec<u8>> = Arc::new(Vec::new());
         for &FetchUnit { span: iv, prev_end, filter } in &seg.fetches {
-            reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("query of {} failed: {}", path.display(), e)))?;
+            let Some(tid) = crate::bam_input::file_tid(header.tid_map(file_index), iv.tid) else { continue };
+            reader.fetch((tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("query of {} failed: {}", path.display(), e)))?;
             let mut last_pos = -1i64;
             while let Some(r) = reader.read(&mut rec) {
                 r.map_err(|e| Error::msg(format!("reading {} failed: {}", path.display(), e)))?;
+                crate::bam_input::remap_record(&mut rec, header.tid_map(file_index));
                 crate::bam_input::check_sorted(&path, &rec, &mut last_pos)?;
                 if rec.pos() + 1 <= prev_end { continue; }
                 if filter && !overlaps_any(&shards[seg.shard].padded, &rec) { continue; }
@@ -1109,7 +1111,7 @@ impl ParallelTraversal {
         let readers_per_file = (n_workers.div_ceil(2)).clamp(1, 4);
         let mut queues = Vec::new();
         for (i, path) in bams.into_iter().enumerate() {
-            let (segments, ranges) = plan_segments(&shards, &FileLayout::of(&path, header.seq_dict.names.len()));
+            let (segments, ranges) = plan_segments(&shards, &FileLayout::of(&path, header.seq_dict.names.len(), header.tid_map(i)));
             let segments = Arc::new(segments);
             segment_ranges.push(ranges);
             let queue = Arc::new(SegmentQueue { state: Mutex::new(SegmentState { next_to_read: 0, consumed: 0, done: HashMap::new() }), cv: Condvar::new() });

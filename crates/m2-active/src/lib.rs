@@ -32,7 +32,7 @@ pub use f1r2::F1r2Params;
 pub use filters::FilterCounts;
 pub use forced::ForcedSites;
 pub use fragments::clean_overlapping_read_pairs;
-pub use header::{MergedHeader, ReadGroup};
+pub use header::{MergedHeader, ReadGroup, TidMap};
 pub use mutect_active::{GermlineAllele, LocusResources};
 pub use params::Params;
 pub use traversal::{write_igv_header, write_igv_region, AssemblyRegion, Traversal, TraversalStats};

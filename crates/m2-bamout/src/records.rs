@@ -193,6 +193,8 @@ pub struct AuxSource {
     readers: Vec<bam::IndexedReader>,
     /// per file: merged tid -> tid in that file
     tids: Vec<Vec<Option<u32>>>,
+    /// per file: contig index translation into the merged dictionary (`None`: same dictionary)
+    tid_maps: Vec<Option<m2_active::TidMap>>,
     record: bam::Record,
     /// `--pileup-detection`: add the `MZ` tag `PileupBasedAlleles.addMismatchPercentageToRead` leaves on the reads
     pub mismatch_tag: Option<MismatchTag>,
@@ -281,7 +283,8 @@ impl AuxSource {
             tids.push(header.seq_dict.names.iter().map(|n| r.header().tid(n.as_bytes())).collect());
             readers.push(r);
         }
-        Ok(AuxSource { readers, tids, record: bam::Record::new(), mismatch_tag: None, contig_reference: None })
+        let tid_maps = (0..bam_paths.len()).map(|i| header.tid_map(i).cloned()).collect();
+        Ok(AuxSource { readers, tids, tid_maps, record: bam::Record::new(), mismatch_tag: None, contig_reference: None })
     }
 
     /// All records overlapping `loc`, by key.
@@ -292,6 +295,7 @@ impl AuxSource {
             reader.fetch((tid, (loc.start - 1).max(0), loc.end)).map_err(|e| e.to_string())?;
             while let Some(r) = reader.read(&mut self.record) {
                 r.map_err(|e| e.to_string())?;
+                m2_active::bam_input::remap_record(&mut self.record, self.tid_maps[file].as_ref());
                 let rec = &self.record;
                 let mut aux = Vec::new();
                 let mut rg = None;

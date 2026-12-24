@@ -37,6 +37,44 @@ pub struct MergedHeader {
     pub samples: Vec<String>,
     /// per input file: RG id in that file -> index into `read_groups`
     pub(crate) rg_translation: Vec<HashMap<Vec<u8>, u16>>,
+    /// per input file: contig index translation, `None` when the file's dictionary is the merged one
+    pub(crate) tid_maps: Vec<Option<TidMap>>,
+}
+
+/// Contig indices of one input file against the merged sequence dictionary (`SamFileHeaderMerger`'s
+/// `samSeqDictionaryIdTranslationViaHeader`). The merge keeps the contigs of every file in their order, so both
+/// directions are monotonic.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TidMap {
+    /// contig index in the file -> index in the merged dictionary
+    pub to_merged: Vec<i32>,
+    /// index in the merged dictionary -> contig index in the file, -1 if the file does not have the contig
+    pub to_file: Vec<i32>,
+}
+
+/// htsjdk `SamFileHeaderMerger.mergeSequences`: the contigs of `from` that `into` lacks are inserted before the
+/// next contig both have (at the end if there is none); contigs are matched by name only.
+fn merge_sequences(into: &SeqDict, from: &SeqDict) -> Result<SeqDict> {
+    let mut result: Vec<(String, i64)> = into.names.iter().cloned().zip(into.lengths.iter().copied()).collect();
+    let mut holder: Vec<(String, i64)> = Vec::new();
+    let mut prev: Option<(usize, String)> = None;
+    for (name, &len) in from.names.iter().zip(&from.lengths) {
+        match result.iter().position(|(n, _)| n == name) {
+            None => holder.push((name.clone(), len)),
+            Some(loc) => {
+                if let Some((prevloc, prev_name)) = &prev {
+                    if *prevloc > loc {
+                        return Err(Error::msg(format!("Cannot merge sequence dictionaries because sequence {} and {} are in different orders in two input sequence dictionaries.", name, prev_name)));
+                    }
+                }
+                let n = holder.len();
+                result.splice(loc..loc, holder.drain(..));
+                prev = Some((loc + n, name.clone()));
+            }
+        }
+    }
+    result.extend(holder);
+    Ok(SeqDict { names: result.iter().map(|(n, _)| n.clone()).collect(), lengths: result.iter().map(|&(_, l)| l).collect() })
 }
 
 struct RawRg { id: String, attrs: Vec<(String, String)> }
@@ -71,11 +109,19 @@ impl MergedHeader {
     /// Build from the header text + sequence dictionary of each input BAM (in command-line order).
     pub fn from_headers(headers: &[(String, SeqDict)]) -> Result<MergedHeader> {
         if headers.is_empty() { return Err(Error::msg("no input BAMs")); }
-        let seq_dict = headers[0].1.clone();
-        for (i, (_, d)) in headers.iter().enumerate().skip(1) {
-            // DEVIATION: htsjdk can merge differing sequence dictionaries; we require identical ones.
-            if d.names != seq_dict.names || d.lengths != seq_dict.lengths {
-                return Err(Error::msg(format!("input BAM #{} has a different sequence dictionary than the first BAM; merging dictionaries is not supported", i + 1)));
+        // SamFileHeaderMerger(sortOrder, headers, mergeDictionaries = true): the dictionary of the first file if all are
+        // equal, otherwise the merge of all of them and a contig index translation per file
+        let mut seq_dict = headers[0].1.clone();
+        let mut tid_maps: Vec<Option<TidMap>> = vec![None; headers.len()];
+        if headers.iter().any(|(_, d)| d.names != seq_dict.names || d.lengths != seq_dict.lengths) {
+            seq_dict = SeqDict { names: Vec::new(), lengths: Vec::new() };
+            for (_, d) in headers { seq_dict = merge_sequences(&seq_dict, d)?; }
+            for (map, (_, d)) in tid_maps.iter_mut().zip(headers) {
+                if d.names == seq_dict.names { continue; }
+                let to_merged: Vec<i32> = d.names.iter().map(|n| seq_dict.tid(n).expect("merged dictionary has every contig")).collect();
+                let mut to_file = vec![-1i32; seq_dict.names.len()];
+                for (f, &m) in to_merged.iter().enumerate() { to_file[m as usize] = f as i32; }
+                *map = Some(TidMap { to_merged, to_file });
             }
         }
         // --- SamFileHeaderMerger.mergeReadGroups / mergeHeaderRecords ---
@@ -128,8 +174,11 @@ impl MergedHeader {
             for f in files { rg_translation[f].insert(rg.original_id.as_bytes().to_vec(), i as u16); }
             read_groups.push(rg);
         }
-        Ok(MergedHeader { seq_dict, read_groups, samples, rg_translation })
+        Ok(MergedHeader { seq_dict, read_groups, samples, rg_translation, tid_maps })
     }
+
+    /// contig index translation of input file `file_index` (`None`: the file uses the merged dictionary)
+    pub fn tid_map(&self, file_index: usize) -> Option<&TidMap> { self.tid_maps.get(file_index).and_then(|m| m.as_ref()) }
 
     pub fn sample_index(&self, name: &str) -> Option<u16> { self.samples.iter().position(|s| s == name).map(|i| i as u16) }
 
@@ -177,5 +226,23 @@ mod tests {
         assert_eq!(m.samples, vec!["normal", "tumor"]);
         assert_eq!(m.rg_translation[1][&b"b"[..].to_vec()], 3);
         assert_eq!(m.read_groups[3].sample_index, Some(0));
+        assert!(m.tid_map(0).is_none() && m.tid_map(1).is_none());
+    }
+    #[test]
+    fn merged_dictionaries() {
+        let d = |names: &[&str]| SeqDict { names: names.iter().map(|s| s.to_string()).collect(), lengths: names.iter().map(|s| s.len() as i64 * 100).collect() };
+        let h = |x: &SeqDict| ("@HD\tVN:1.4\n@RG\tID:a\tSM:s\n".to_string(), x.clone());
+        // htsjdk: contigs missing from the merge so far go in front of the next shared contig, the rest at the end
+        let m = MergedHeader::from_headers(&[h(&d(&["20", "21"])), h(&d(&["1", "2", "20", "X", "21", "MT"]))]).unwrap();
+        assert_eq!(m.seq_dict.names, vec!["1", "2", "20", "X", "21", "MT"]);
+        assert_eq!(m.tid_map(0), Some(&TidMap { to_merged: vec![2, 4], to_file: vec![-1, -1, 0, -1, 1, -1] }));
+        assert!(m.tid_map(1).is_none());
+        let m = MergedHeader::from_headers(&[h(&d(&["1", "20", "21"])), h(&d(&["20", "GL1", "21", "Y"])), h(&d(&["1", "20", "21"]))]).unwrap();
+        assert_eq!(m.seq_dict.names, vec!["1", "20", "GL1", "21", "Y"]);
+        assert_eq!(m.tid_map(0).unwrap().to_merged, vec![0, 1, 3]);
+        assert_eq!(m.tid_map(1).unwrap().to_file, vec![-1, 0, 1, 2, 3]);
+        assert_eq!(m.tid_map(2).unwrap().to_merged, vec![0, 1, 3]);
+        let e = MergedHeader::from_headers(&[h(&d(&["20", "21"])), h(&d(&["21", "20"]))]).err().unwrap().to_string();
+        assert!(e.contains("Cannot merge sequence dictionaries because sequence 20 and 21 are in different orders"), "{}", e);
     }
 }

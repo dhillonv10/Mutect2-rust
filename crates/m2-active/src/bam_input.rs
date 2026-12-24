@@ -5,7 +5,7 @@
 //! by their head record with `SAMRecordCoordinateComparator` (contig, start, strand, name, flags, mapq, mate
 //! contig, mate start, insert size); we port the heap itself so ties between files resolve as in Java.
 
-use crate::header::MergedHeader;
+use crate::header::{MergedHeader, TidMap};
 use crate::local_util::JavaPriorityQueue;
 use crate::{Error, Result};
 use m2_core::types::*;
@@ -311,7 +311,9 @@ pub(crate) struct FileLayout {
 }
 
 impl FileLayout {
-    pub(crate) fn of(path: &Path, n_contigs: usize) -> FileLayout {
+    /// `n_contigs`: size of the merged dictionary; `map`: the file's contig index translation, if it has one. The
+    /// slice starts are kept by merged contig index.
+    pub(crate) fn of(path: &Path, n_contigs: usize, map: Option<&TidMap>) -> FileLayout {
         use std::io::Read as _;
         let mut magic = [0u8; 4];
         let is_cram = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"CRAM";
@@ -320,7 +322,13 @@ impl FileLayout {
         let slice_starts = crai.and_then(|p| std::fs::File::open(p).ok()).and_then(|f| {
             let mut text = String::new();
             flate2::read::MultiGzDecoder::new(f).read_to_string(&mut text).ok()?;
-            Self::parse_crai(&text, n_contigs)
+            let mut starts = Self::parse_crai(&text, map.map_or(n_contigs, |m| m.to_merged.len()))?;
+            if let Some(m) = map {
+                let mut merged = vec![Vec::new(); n_contigs];
+                for (f, v) in starts.drain(..).enumerate() { merged[m.to_merged[f] as usize] = v; }
+                starts = merged;
+            }
+            Some(starts)
         });
         FileLayout { is_cram, slice_starts }
     }
@@ -359,6 +367,22 @@ impl FileLayout {
         }
         out
     }
+}
+
+/// Contig index to query in a file for merged contig `tid`; `None` if the file does not have the contig.
+#[inline]
+pub fn file_tid(map: Option<&TidMap>, tid: i32) -> Option<i32> {
+    match map { None => Some(tid), Some(m) => Some(m.to_file[tid as usize]).filter(|&t| t >= 0) }
+}
+
+/// Rewrite the contig indices of a record just read from a file into those of the merged dictionary (what
+/// htsjdk's `MergingSamRecordIterator` does by giving the record the merged header).
+#[inline]
+pub fn remap_record(rec: &mut bam::Record, map: Option<&TidMap>) {
+    let Some(m) = map else { return };
+    let (t, mt) = (rec.tid(), rec.mtid());
+    if t >= 0 { rec.set_tid(m.to_merged[t as usize]); }
+    if mt >= 0 { rec.set_mtid(m.to_merged[mt as usize]); }
 }
 
 /// Does the record overlap one of `intervals` (sorted, non-overlapping)? Record span as htslib / htsjdk queries
@@ -422,11 +446,11 @@ impl MergedBamReader {
             let hv = reader.header();
             let names: Vec<String> = hv.target_names().iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect();
             let lengths: Vec<i64> = (0..names.len()).map(|i| hv.target_len(i as u32).unwrap_or(0) as i64).collect();
-            let layout = FileLayout::of(p.as_ref(), names.len());
             headers.push((String::from_utf8_lossy(hv.as_bytes()).into_owned(), SeqDict { names, lengths }));
-            files.push(FileCursor { path: p.as_ref().to_path_buf(), last_pos: -1, reader, record: bam::Record::new(), layout, units: Vec::new(), next_interval: 0, fetching: false, head: None });
+            files.push(FileCursor { path: p.as_ref().to_path_buf(), last_pos: -1, reader, record: bam::Record::new(), layout: FileLayout::default(), units: Vec::new(), next_interval: 0, fetching: false, head: None });
         }
         let header = MergedHeader::from_headers(&headers)?;
+        for (i, f) in files.iter_mut().enumerate() { f.layout = FileLayout::of(&f.path, header.seq_dict.names.len(), header.tid_map(i)); }
         Ok((MergedBamReader { files, intervals: Vec::new(), pq: JavaPriorityQueue::new() }, header))
     }
 
@@ -458,7 +482,8 @@ impl MergedBamReader {
             if !f.fetching {
                 if f.next_interval >= f.units.len() { return Ok(()); }
                 let iv = f.units[f.next_interval].span;
-                f.reader.fetch((iv.tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("query of {} failed: {}", f.path.display(), e)))?;
+                let Some(tid) = file_tid(header.tid_map(i), iv.tid) else { f.next_interval += 1; continue };
+                f.reader.fetch((tid, iv.start - 1, iv.end)).map_err(|e| Error::msg(format!("query of {} failed: {}", f.path.display(), e)))?;
                 f.fetching = true;
                 f.last_pos = -1;
             }
@@ -469,6 +494,7 @@ impl MergedBamReader {
                 }
                 Some(Err(e)) => return Err(Error::msg(format!("reading {} failed: {}", f.path.display(), e))),
                 Some(Ok(())) => {
+                    remap_record(&mut f.record, header.tid_map(i));
                     check_sorted(&f.path, &f.record, &mut f.last_pos)?;
                     // a read overlapping two query intervals is returned once by htsjdk's multi-interval query
                     let unit = f.units[f.next_interval];

@@ -147,7 +147,15 @@ inactive regions and for the comparison with the Java dumps).
   Germline resource and PoN are supported only through the `LocusResources` hook (no VCF reader here).
 * `ActivityProfile` HIGH_QUALITY_SOFT_CLIPS state type is not ported (Mutect2 never produces it).
 * LIBS-level downsampling (`LevelingDownsampler`) is not ported (AssemblyRegionIterator passes `DownsamplingMethod.NONE`).
-* Sequence dictionaries of all BAMs must be identical (htsjdk can merge differing dictionaries).
+* Inputs with different sequence dictionaries are merged like htsjdk's `SamFileHeaderMerger` (`header.rs`
+  `merge_sequences`: a contig only a later file has goes in front of the next contig both have, else at the end;
+  contigs in conflicting orders are an error with htsjdk's message). Each such file gets a `TidMap`; records are
+  rewritten to merged contig indices right after they are read (`bam_input::remap_record`), queries go the other
+  way (`file_tid`), CRAM slice tables are kept by merged index. Verified against GATK 4.6.1.0 with 1 and 4
+  threads: NA12878 WGS (2 contigs) + exome (85 contigs) in both orders, four argument sets, `-ERC GVCF`,
+  `--bam-output` (header and 20,317 records), mixed tumor/normal pairs, three files, `--f1r2-tar-gz`,
+  GetPileupSummaries and GetNormalArtifactData on two files. Not reproduced: with a CRAM input GATK requires the
+  reference to hold every contig of the reads' dictionary and stops otherwise; the port runs.
 * Interval merging: `-L` intervals are sorted and overlapping/abutting ones merged (GATK default
   `--interval-merging-rule ALL`); `--interval-padding`, `-XL`, interval files are the caller's business.
 * One whole contig (bytes) of the reference is held in memory per shard (plus htslib's own copy per CRAM reader).
