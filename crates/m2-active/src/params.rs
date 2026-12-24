@@ -36,6 +36,9 @@ pub struct Params {
     /// PalindromeArtifactClipReadTransformer IS applied by default)
     pub dont_clip_itr_artifacts: bool,
     /// `--genotype-germline-sites` (false)
+    /// [engine-b] `--mutect3-training-mode`: a site that passes the tumor log odds is active whatever the normal,
+    /// the germline resource and the panel of normals say
+    pub mutect3_training_mode: bool,
     pub genotype_germline_sites: bool,
     /// `--genotype-pon-sites` (false)
     pub genotype_pon_sites: bool,
@@ -95,6 +98,7 @@ impl Default for Params {
             max_suspicious_reads_per_alignment_start: 0,
             downsampling_stride: 1,
             dont_clip_itr_artifacts: false,
+            mutect3_training_mode: false,
             genotype_germline_sites: false,
             genotype_pon_sites: false,
             max_population_allele_frequency: 0.01,

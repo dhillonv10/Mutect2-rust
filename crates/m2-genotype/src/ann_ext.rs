@@ -253,43 +253,9 @@ pub fn annotate_context_ext(rec: &mut VariantRecord, data: &AnnotationData, x: &
         put("AS_MQ", Some(Value::Str(s)));
     }
     if cfg.has(Ann::AssemblyComplexity) {
-        let n_haps = x.event_maps.len();
-        let counts = x.hap_support_counts;
-        // haplotypes grouped by their events away from this locus
-        let mut groups: HashMap<String, i32> = HashMap::new();
-        for h in 0..n_haps {
-            let key: String = x.event_maps[h].get_events().filter(|e| e.start != vc_start).map(|e| format!("{}{}", e.start, String::from_utf8_lossy(&e.alt_allele))).collect();
-            *groups.entry(key).or_insert(0) += counts[h];
-        }
-        let mut hec: Vec<i32> = groups.into_values().collect();
-        hec.sort_by(|a, b| b.cmp(a));
-        let mut by_support: Vec<usize> = (0..n_haps).collect();
-        by_support.sort_by(|&a, &b| counts[b].cmp(&counts[a]).then_with(|| java_string_cmp(&x.hap_bases[a], &x.hap_bases[b])));
-        let germline: Vec<usize> = if cfg.args.assembly_complexity_reference_mode { vec![x.ref_hap_index.expect("no reference haplotype")] } else {
-            let mut g = vec![by_support[0]];
-            if n_haps > 1 && counts[by_support[1]] >= counts[by_support[0]] / 2 { g.push(by_support[1]); }
-            g
-        };
-        let contains_alt = |h: usize, alt: &VAllele| -> bool {
-            let ov = x.event_maps[h].get_overlapping_events(vc_start);
-            let Some(e) = ov.first() else { return false };
-            if e.start != vc_start { return false; }
-            let excess = rec.alleles[0].len() as i64 - e.ref_allele.len() as i64;
-            if e.alt_allele.len() as i64 + excess != alt.bases.len() as i64 || e.alt_allele.len() > alt.bases.len() { return false; }
-            e.alt_allele[..] == alt.bases[..e.alt_allele.len()]
-        };
-        let unique = |h1: usize, h2: usize| x.event_maps[h1].get_events().filter(|e| e.start != vc_start).filter(|e| x.event_maps[h2].map.get(&e.start) != Some(*e)).count() as i32;
-        let special = |a: &VAllele| a.is_symbolic() || a.bases.first() == Some(&b'*');
-        let mut hapcomp = Vec::new();
-        let mut hapdom = Vec::new();
-        for alt in &rec.alleles[1..] {
-            if special(alt) { hapcomp.push(0); hapdom.push(0.0); continue; }
-            let with: Vec<usize> = by_support.iter().copied().filter(|&h| contains_alt(h, alt)).collect();
-            hapcomp.push(match with.first() { Some(&m) => germline.iter().map(|&g| unique(g, m) + unique(m, g)).min().unwrap(), None => 0 });
-            let c: Vec<i32> = with.iter().map(|&h| counts[h]).collect();
-            let max = c.iter().copied().max().unwrap_or(0);
-            hapdom.push(if max == 0 { 1.0 / n_haps as f64 } else { max as f64 / c.iter().sum::<i32>() as f64 });
-        }
+        let hap_bases: Vec<&[u8]> = x.hap_bases.iter().map(|b| b.as_slice()).collect();
+        let reference_mode = cfg.args.assembly_complexity_reference_mode.then(|| x.ref_hap_index.expect("no reference haplotype"));
+        let (hec, hapcomp, hapdom) = assembly_complexity(&rec.alleles, vc_start, x.event_maps, x.hap_support_counts, &hap_bases, reference_mode);
         put("HEC", Some(Value::Ints(hec)));
         put("HAPCOMP", Some(Value::Ints(hapcomp)));
         put("HAPDOM", Some(Value::Doubles(hapdom)));
@@ -357,6 +323,52 @@ pub fn annotate_context_ext(rec: &mut VariantRecord, data: &AnnotationData, x: &
 
 /// Java `String.compareTo` on ASCII strings
 fn java_string_cmp(a: &[u8], b: &[u8]) -> std::cmp::Ordering { a.cmp(b) }
+
+/// `AssemblyComplexity.annotate(vc, haplotypeLikelihoods, germlineMode)`: (HEC, HAPCOMP, HAPDOM). `counts`: the
+/// fragments best supported by each haplotype; `reference_mode`: the index of the reference haplotype with
+/// `--assembly-complexity-reference-mode`, else the germline haplotypes are the one or two best supported ones.
+pub(crate) fn assembly_complexity(alleles: &[VAllele], vc_start: i64, event_maps: &[m2_core::haplotype::EventMap], counts: &[i32], hap_bases: &[&[u8]], reference_mode: Option<usize>) -> (Vec<i32>, Vec<i32>, Vec<f64>) {
+    let n_haps = event_maps.len();
+    // haplotypes grouped by their events away from this locus
+    let mut groups: HashMap<String, i32> = HashMap::new();
+    for h in 0..n_haps {
+        let key: String = event_maps[h].get_events().filter(|e| e.start != vc_start).map(|e| format!("{}{}", e.start, String::from_utf8_lossy(&e.alt_allele))).collect();
+        *groups.entry(key).or_insert(0) += counts[h];
+    }
+    let mut hec: Vec<i32> = groups.into_values().collect();
+    hec.sort_by(|a, b| b.cmp(a));
+    let mut by_support: Vec<usize> = (0..n_haps).collect();
+    by_support.sort_by(|&a, &b| counts[b].cmp(&counts[a]).then_with(|| java_string_cmp(hap_bases[a], hap_bases[b])));
+    let germline: Vec<usize> = match reference_mode {
+        Some(r) => vec![r],
+        None => {
+            let mut g = vec![by_support[0]];
+            if n_haps > 1 && counts[by_support[1]] >= counts[by_support[0]] / 2 { g.push(by_support[1]); }
+            g
+        }
+    };
+    let contains_alt = |h: usize, alt: &VAllele| -> bool {
+        let ov = event_maps[h].get_overlapping_events(vc_start);
+        let Some(e) = ov.first() else { return false };
+        if e.start != vc_start { return false; }
+        let excess = alleles[0].len() as i64 - e.ref_allele.len() as i64;
+        if e.alt_allele.len() as i64 + excess != alt.bases.len() as i64 || e.alt_allele.len() > alt.bases.len() { return false; }
+        e.alt_allele[..] == alt.bases[..e.alt_allele.len()]
+    };
+    let unique = |h1: usize, h2: usize| event_maps[h1].get_events().filter(|e| e.start != vc_start).filter(|e| event_maps[h2].map.get(&e.start) != Some(*e)).count() as i32;
+    let special = |a: &VAllele| a.is_symbolic() || a.bases.first() == Some(&b'*');
+    let mut hapcomp = Vec::new();
+    let mut hapdom = Vec::new();
+    for alt in &alleles[1..] {
+        if special(alt) { hapcomp.push(0); hapdom.push(0.0); continue; }
+        let with: Vec<usize> = by_support.iter().copied().filter(|&h| contains_alt(h, alt)).collect();
+        hapcomp.push(match with.first() { Some(&m) => germline.iter().map(|&g| unique(g, m) + unique(m, g)).min().unwrap(), None => 0 });
+        let c: Vec<i32> = with.iter().map(|&h| counts[h]).collect();
+        let max = c.iter().copied().max().unwrap_or(0);
+        hapdom.push(if max == 0 { 1.0 / n_haps as f64 } else { max as f64 / c.iter().sum::<i32>() as f64 });
+    }
+    (hec, hapcomp, hapdom)
+}
 
 /// `FlowBasedKeyCodec.baseArrayToKey(bases, flowOrder)`; `None` where Java throws (a base outside the flow order)
 fn base_array_to_key(bases: &[u8], flow_order: &[u8]) -> Option<Vec<i32>> {

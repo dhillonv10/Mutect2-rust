@@ -55,6 +55,10 @@ pub struct PileupDetectionArgs {
     pub template_length_mean: f64,
     /// `--pileup-detection-template-std-badness-threshold` (0.0)
     pub template_length_std: f64,
+    /// `--pileup-detection-active-region-phred-threshold` (0.0). The activity score it is compared with is only
+    /// set by HaplotypeCaller (`ActivityProfileState.setOriginalActiveProb`); in Mutect2 it is 0 at every locus,
+    /// so a positive threshold skips every locus: no pileup event is found.
+    pub active_region_phred_threshold: f64,
     /// NM / SA tags of a read; required when `bad_read_threshold > 0`
     pub read_tags: Option<ReadTagLookup>,
 }
@@ -64,7 +68,7 @@ impl Default for PileupDetectionArgs {
         PileupDetectionArgs {
             use_pileup_detection: false, detect_indels: false, snp_threshold: 0.1, indel_threshold: 0.1, pileup_absolute_depth: 0.0,
             snp_adjacent_to_assembly_indel: 5, quality_for_snps_in_pileup_detection: 12, num_haplotypes_to_iterate: 5, filtering_kmer_size: 10,
-            bad_read_threshold: 0.0, bad_read_proper_pair: true, bad_read_edit_distance: 0.08, bad_read_secondary_or_supplementary: true,
+            active_region_phred_threshold: 0.0, bad_read_threshold: 0.0, bad_read_proper_pair: true, bad_read_edit_distance: 0.08, bad_read_secondary_or_supplementary: true,
             template_length_mean: 0.0, template_length_std: 0.0, read_tags: None,
         }
     }
@@ -178,6 +182,9 @@ fn is_bad_pileup_read(read: &Read, args: &PileupDetectionArgs, reference: &[u8])
 /// * `span`: the region's (unpadded) span; `reference`: the whole contig, upper case.
 pub fn good_pileup_events(reads: &[Read], span: Loc, reference: &[u8], args: &PileupDetectionArgs, min_base_quality_score: u8) -> Vec<Event> {
     if !args.use_pileup_detection { return Vec::new(); }
+    // `activeRegionPhredThreshold > 0.0 && getActivityScore() < activeRegionPhredThreshold`: true at every locus (the
+    // score is 0 in Mutect2), and the exception for the base before a deletion needs a score above the threshold
+    if args.active_region_phred_threshold > 0.0 { return Vec::new(); }
     let n = (span.end - span.start + 1).max(0) as usize;
     let mut loci: Vec<LocusCounts> = vec![LocusCounts::default(); n];
     for read in reads {

@@ -203,6 +203,7 @@ pub struct MutectActivityEvaluator {
     correction: f64,
     initial_log_odds: f64,
     genotype_germline_sites: bool,
+    mutect3_training_mode: bool,
     genotype_pon_sites: bool,
     max_population_allele_frequency: f64,
     tumor: PileupQualBuffer,
@@ -228,6 +229,7 @@ impl MutectActivityEvaluator {
             correction: p.multiple_substitution_base_qual_correction as f64,
             initial_log_odds: p.initial_tumor_log10_odds * std::f64::consts::LN_10, // MathUtils.log10ToLog
             genotype_germline_sites: p.genotype_germline_sites,
+            mutect3_training_mode: p.mutect3_training_mode,
             genotype_pon_sites: p.genotype_pon_sites,
             max_population_allele_frequency: p.max_population_allele_frequency,
             tumor: PileupQualBuffer::default(),
@@ -325,6 +327,9 @@ impl MutectActivityEvaluator {
         let tumor_log_odds = self.math.log_likelihood_ratio(self.tumor.size - alt_quals.len(), alt_quals);
         if tumor_log_odds < self.initial_log_odds {
             return 0.0;
+        } else if self.mutect3_training_mode {
+            // [engine-b] `else if (MTAC.mutect3TrainingDataMode) return new ActivityProfileState(ref.getInterval(), 1.0)`
+            return 1.0;
         } else if self.has_normal && !self.genotype_germline_sites {
             Self::accumulate_quals(&mut self.normal, &self.is_normal, true, ctx, pos, ref_base, self.pcr_snv_qual, self.correction);
             let best_normal = self.normal.likeliest_index();

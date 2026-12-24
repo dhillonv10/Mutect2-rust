@@ -253,6 +253,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
                     }
                 };
                 crate::side::region(seq, &mut w.ws, &mut w.scratch); // [graph]
+                crate::m3_cmd::region(seq, loc.tid, loc.start); // [engine-b]
                 if res_tx.send((seq, r)).is_err() { break; }
             }
         })?);
@@ -326,6 +327,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
             let r = RegionOut { tid, padded_start: region.padded_loc.start, contig, calls: Vec::new(), bam: None,
                                 items: vec![RefConfItem::EmptyRun { start: region.loc.start, end: region.loc.end, tlod: empty_tlod }] };
             crate::side::none(seq); // [graph]
+            crate::m3_cmd::none(seq); // [engine-b]
             if res_tx.send((seq, Ok(r))).is_err() { failed = true; break; }
         } else if job_tx.send(Job { seq, contig_len: hdr.seq_dict.len(tid), region, contig }).is_err() { failed = true; break; }
         seq += 1;
@@ -342,6 +344,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
     crate::side::finish()?; // [graph]
+    crate::m3_cmd::finish()?; // [engine-b]
 
     if let Some(p) = &args.timing_json {
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;

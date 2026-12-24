@@ -22,6 +22,8 @@ pub struct Args {
     pub dont_use_dragstr_pair_hmm_scores: bool,
     /// `--flow-mode`: 0 NONE, 1 STANDARD, 2 ADVANCED
     pub flow_mode: u8,
+    /// [engine-b] the `--mutect3-*` arguments
+    pub m3: crate::m3_cmd::M3Args,
     pub reference: String,
     pub bams: Vec<String>,
     pub normals: Vec<String>,
@@ -263,7 +265,7 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
         a("pileup-detection-chimeric-read-badness", &[], Flag, "", "[true]"),
         a("pileup-detection-template-mean-badness-threshold", &[], Val, "FLOAT", "[0.0]"),
         a("pileup-detection-template-std-badness-threshold", &[], Val, "FLOAT", "[0.0]"),
-        a("pileup-detection-active-region-phred-threshold", &[], Val, "FLOAT", "only 0 (the default) is supported"),
+        a("pileup-detection-active-region-phred-threshold", &[], Val, "FLOAT", "a value above 0 turns the pileup events off (as in GATK Mutect2) [0]"),
         a("num-artificial-haplotypes-to-add-per-allele", &[], Val, "INT", "[5]"),
         a("artifical-haplotype-filtering-kmer-size", &[], Val, "INT", "[10]"),
         a("padding-around-indels", &[], Val, "INT", "[75]"),
@@ -334,6 +336,15 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
         a("flow-hmm-engine-flat-insertion-penatly", &[], Val, "INT", "FlowBasedHMM: flat insertion penalty [45]"),
         a("flow-hmm-engine-flat-deletion-penatly", &[], Val, "INT", "FlowBasedHMM: flat deletion penalty [45]"),
     ]),
+    ("Mutect3 (Permutect) dataset", &[
+        a("mutect3-dataset", &[], Val, "FILE", "write the Mutect3 dataset here (contigs.table and read-groups.table next to it)"),
+        a("mutect3-training-mode", &[], Flag, "", "collect labeled training data; also changes which sites are active"),
+        a("mutect3-ref-downsample", &[], Val, "INT", "keep at most this many ref reads per site [10]"),
+        a("mutect3-alt-downsample", &[], Val, "INT", "keep at most this many alt reads per allele [20]"),
+        a("mutect3-non-artifact-ratio", &[], Val, "INT", "non-artifact data per artifact datum in training mode [1]"),
+        a("mutect3-dataset-mode", &[], Val, "MODE", "ILLUMINA | ULTIMA [ILLUMINA]"),
+        a("mutect3-training-truth", &[], Val, "VCF", "known variants for labeling the data"),
+    ]),
     ("mutect2-rs", &[
         a("threads", &[], Val, "N", "worker threads [all cores]"),
         a("timing-json", &[], Val, "FILE", "write run statistics (stage timings, region counts) as JSON"),
@@ -377,19 +388,6 @@ const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater
 /// The remaining arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden true`: recognised, not ported. All of them
 /// select engine features (assembly, likelihood, flow-based and Mutect3 code), none is a command-line engine argument.
 const GATK_UNSUPPORTED: &[&str] = &[
-    // deferred engine features: flow-based mode, DRAGstr PairHMM scores, the Mutect3 dataset, the Dirichlet / decay
-    // parameters of the artifact prior model
-    "flow-assembly-collapse-hmer-size", "flow-assembly-collapse-partial-mode",
-    "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
-    "flow-filter-alleles-debug-graphs", "flow-filter-alleles-qual-threshold", "flow-filter-alleles-sor-threshold",
-    "flow-filter-lone-alleles", "flow-hmm-engine-flat-deletion-penatly", "flow-hmm-engine-flat-insertion-penatly",
-    "flow-hmm-engine-min-indel-adjust", "flow-likelihood-optimized-comp", "flow-likelihood-parallel-threads",
-    "flow-lump-probs", "flow-matrix-mods", "flow-mode", "flow-order-cycle-length", "flow-probability-scaling-factor",
-    "flow-quantization-bins", "flow-remove-non-single-base-pair-indels", "flow-remove-one-zero-probs",
-    "flow-report-insertion-or-deletion", "flow-retain-max-n-probs-base-format", "flow-symmetric-indel-probs",
-    "flow-use-t0-tag", "keep-boundary-flows", "likelihood-calculation-engine", "mutect3-alt-downsample",
-    "mutect3-dataset", "mutect3-dataset-mode", "mutect3-non-artifact-ratio", "mutect3-ref-downsample",
-    "mutect3-training-mode", "mutect3-training-truth",
 ];
 
 pub fn usage() -> String {
@@ -449,7 +447,7 @@ fn parse_bool(v: &str) -> Option<bool> {
 impl Args {
     fn defaults() -> Args {
         Args {
-            dragstr_params_path: None, dont_use_dragstr_pair_hmm_scores: false, flow_mode: 0,
+            dragstr_params_path: None, dont_use_dragstr_pair_hmm_scores: false, flow_mode: 0, m3: Default::default(),
             reference: String::new(), bams: vec![], normals: vec![], intervals: vec![], exclude_intervals: vec![], interval_padding: 0,
             interval_exclusion_padding: 0, output: String::new(), germline: None, pon: None, alleles: None, force_call_filtered: false,
             threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), pair_hmm: LikelihoodParams::default().pair_hmm,
@@ -649,6 +647,13 @@ impl Args {
             "flow-hmm-engine-min-indel-adjust" => self.likelihood.flow_hmm_min_usable_indel_score = num(long, v)?,
             "flow-hmm-engine-flat-insertion-penatly" => self.likelihood.flow_hmm_flat_insertion_penalty = num(long, v)?,
             "flow-hmm-engine-flat-deletion-penatly" => self.likelihood.flow_hmm_flat_deletion_penalty = num(long, v)?,
+            "mutect3-dataset" => self.m3.dataset = Some(v.to_string()),
+            "mutect3-training-mode" => { let b = flag()?; self.m3.training_mode = b; self.active.mutect3_training_mode = b; }
+            "mutect3-ref-downsample" => self.m3.ref_downsample = num(long, v)?,
+            "mutect3-alt-downsample" => self.m3.alt_downsample = num(long, v)?,
+            "mutect3-non-artifact-ratio" => self.m3.non_artifact_ratio = num(long, v)?,
+            "mutect3-dataset-mode" => self.m3.ultima = match v { "ILLUMINA" => false, "ULTIMA" => true, o => return Err(format!("bad value '{o}' for --mutect3-dataset-mode (ILLUMINA, ULTIMA)").into()) },
+            "mutect3-training-truth" => self.m3.training_truth = Some(v.to_string()),
             "dragstr-params-path" => self.dragstr_params_path = Some(v.to_string()),
             "dont-use-dragstr-pair-hmm-scores" => self.dont_use_dragstr_pair_hmm_scores = flag()?,
             "dragstr-het-hom-ratio" => { let _: i32 = num(long, v)?; }
@@ -683,11 +688,7 @@ impl Args {
             "pileup-detection-chimeric-read-badness" => self.assembly.pileup.bad_read_secondary_or_supplementary = flag()?,
             "pileup-detection-template-mean-badness-threshold" => { let x: f64 = num(long, v)?; if x < 0.0 { return Err(format!("--{long} must be >= 0").into()); } self.assembly.pileup.template_length_mean = x; }
             "pileup-detection-template-std-badness-threshold" => { let x: f64 = num(long, v)?; if x < 0.0 { return Err(format!("--{long} must be >= 0").into()); } self.assembly.pileup.template_length_std = x; }
-            "pileup-detection-active-region-phred-threshold" => {
-                // needs the activity score of every locus, which the region workers do not have; GATK documents the
-                // argument as incompatible with Mutect2
-                if num::<f64>(long, v)? != 0.0 { return Err("--pileup-detection-active-region-phred-threshold other than 0 is not supported by mutect2-rs".into()); }
-            }
+            "pileup-detection-active-region-phred-threshold" => self.assembly.pileup.active_region_phred_threshold = java_double(long, v)?,
             "num-artificial-haplotypes-to-add-per-allele" => { let n: usize = num(long, v)?; if n == 0 { return Err(format!("--{long} must be > 0").into()); } self.assembly.pileup.num_haplotypes_to_iterate = n; }
             "artifical-haplotype-filtering-kmer-size" => { let n: usize = num(long, v)?; if n == 0 { return Err(format!("--{long} must be > 0").into()); } self.assembly.pileup.filtering_kmer_size = n; }
             "padding-around-indels" => self.assembly.indel_padding_for_genotyping = num(long, v)?,
@@ -854,8 +855,8 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
     args.assembly.debug_assembly_variants_out = args.side.debug_assembly_variants_out.is_some();
     args.likelihood.collect_pair_hmm_results = args.side.pair_hmm_results_file.is_some();
     if args.assembly.debug_graph_transformations { args.warnings.push("--debug-graph-transformations: the .dot files of the individual graph transformations are not written".into()); }
-    // the bad-read heuristics need the NM and SA tags of the reads, which the caller does not keep
-    if args.assembly.pileup.bad_read_threshold > 0.0 { return Err("--pileup-detection-bad-read-tolerance other than 0 is not supported".into()); }
+    // [engine-b] the bad-read heuristics read the NM and SA tags through `m2_core::read_tags`
+    args.assembly.pileup.read_tags = Some(crate::m3_cmd::pileup_tags);
     // [graph] ReadThreadingAssembler sorts the kmer sizes
     args.assembly.kmer_sizes.sort();
     if args.assembly.kmer_sizes.is_empty() { return Err("--kmer-size needs at least one value".into()); }

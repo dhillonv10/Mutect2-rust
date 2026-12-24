@@ -15,6 +15,7 @@ mod fastmath_tables;
 pub mod engine;
 pub mod given_alleles;
 pub mod javafmt;
+pub mod mutect3;
 pub mod params;
 pub mod phasing;
 pub mod record;

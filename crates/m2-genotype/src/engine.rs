@@ -431,6 +431,9 @@ pub fn call_mutations_full(mut log_read_likelihoods: AlleleLikelihoods<Read, Hap
             call.info.insert("OCM".to_string(), Value::Int(ocm));
         }
 
+        // [engine-b] mutect3DatasetEngine.ifPresent(engine -> engine.addData(...))
+        if crate::mutect3::enabled() { crate::mutect3::add_data(&call, merged_vc.start, &trimmed_likelihoods_for_annotation, &light_fragments, &reads_by_sample, &fragments_by_sample, &haplotypes, &event_maps, region, ctx); }
+
         // [bamout] AssemblyBasedCallerUtils.annotateReadLikelihoodsWithSupportedAlleles(trimmedCall, trimmedLikelihoods, Fragment::getReads)
         if let Some(x) = extras.as_deref_mut() {
             for s in 0..n_samples {

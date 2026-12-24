@@ -91,12 +91,33 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
     let mut xm_other: Option<String> = None;
     let flow = flow_tags::enabled();
     let (mut tp, mut t0): (Option<Vec<u8>>, Option<&str>) = (None, None);
+    let extra = read_tags::wanted();
+    let mut extra_tags = read_tags::Tags::default();
     for item in rec.aux_iter() {
         let Ok((tag, value)) = item else { break };
         if flow {
             // [engine-b] the flow matrix tags (see `flow_tags`)
             if tag == b"tp" { match &value { Aux::ArrayI8(a) => tp = Some(a.iter().map(|v| v as u8).collect()), Aux::ArrayU8(a) => tp = Some(a.iter().collect()), _ => {} } continue; }
             if tag == b"t0" { if let Aux::String(s) = value { t0 = Some(s); } continue; }
+        }
+        if extra != 0 {
+            // [engine-b] the tags of `m2_core::read_tags`
+            if extra & read_tags::ULTIMA != 0 && (tag == b"si" || tag == b"rq") || extra & read_tags::PILEUP != 0 && tag == b"NM" {
+                // getAttributeAsInteger / getAttributeAsFloat: the value itself, or its text parsed
+                let text = match &value {
+                    Aux::I8(v) => v.to_string(), Aux::U8(v) => v.to_string(), Aux::I16(v) => v.to_string(), Aux::U16(v) => v.to_string(), Aux::I32(v) => v.to_string(), Aux::U32(v) => v.to_string(),
+                    Aux::Float(v) => read_filters::aux::java_float_to_string(*v), Aux::Char(c) => (*c as char).to_string(), Aux::String(s) => s.to_string(),
+                    _ => String::new(),
+                };
+                let int = || text.parse::<i32>().unwrap_or_else(|_| panic!("Attribute {} not of (or convertible to) type integer", String::from_utf8_lossy(tag)));
+                match tag {
+                    b"si" => extra_tags.si = Some(int()),
+                    b"NM" => extra_tags.nm = Some(int()),
+                    _ => extra_tags.rq = Some(match &value { Aux::Float(v) => *v, _ => text.parse::<f32>().unwrap_or_else(|_| panic!("Attribute rq not of (or convertible to) type integer")) }),
+                }
+                continue;
+            }
+            if tag == b"SA" { extra_tags.has_sa = true; continue; }
         }
         if let Aux::String(s) = value {
             match tag { b"RG" => rg = Some(s), b"BI" => bi = Some(s), b"BD" => bd = Some(s), b"OA" => oa = Some(s), b"XM" => xm = Some(s), _ => {} }
@@ -129,6 +150,7 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
         }
     }
     if crate::read_filters::aux::wanted() { crate::read_filters::aux::capture(rec, read); }
+    if extra != 0 { read_tags::record(&read.name, read.flags, read.tid, read.start, extra_tags); }
     let indel_quals = |v: Option<&str>| v.map(|s| s.bytes().map(|b| b.saturating_sub(33)).collect::<Vec<u8>>());
     // NonChimericOriginalAlignmentReadFilter
     let non_chimeric = match (oa, xm) {
@@ -473,7 +495,9 @@ impl MergedBamReader {
 /// Side table for the `OriginalAlignment` annotation (INFO `OCM`): which reads carry an `OA` tag, and whether its
 /// contig differs from the contig the read is aligned to now. [`m2_core::Read`] has no tag storage, so the reads
 /// are remembered by name and flags. Nothing is recorded unless [`original_alignment::enable_tracking`] was called.
-pub use m2_core::flow_tags; // [engine-b]
+pub use m2_core::flow_tags;
+use m2_core::read_tags;
+use crate::read_filters; // [engine-b]
 
 pub mod original_alignment {
     use std::collections::HashMap;

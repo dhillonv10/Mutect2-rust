@@ -21,6 +21,7 @@ mod cli;
 mod intervals;
 mod side;
 mod flow_cmd;
+mod m3_cmd;
 mod filter_cmd;
 mod faa_cmd;
 // companion tools (GetPileupSummaries, CalculateContamination, ...)
@@ -165,6 +166,7 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
         active_res.force_call_filtered = args.force_call_filtered;
         given = Some(Arc::new(Given { sites: g, force_call_filtered: args.force_call_filtered }));
     }
+    m3_cmd::init(args, &header, &open_resource)?; // [engine-b]
     if args.germline.is_some() || args.pon.is_some() || args.alleles.is_some() { traversal.set_locus_resources(Some(Box::new(active_res))); }
 
     let cmdline = format!("##Mutect2RsCommandLine=<ID=mutect2-rs,Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'"));
@@ -232,6 +234,7 @@ fn run() -> Res<()> {
                     format!("internal error in region {}:{}-{}: {msg}", ctx.seq_dict.name(loc.tid), loc.start, loc.end)
                 });
                 side::region(seq, &mut ws, &mut scratch); // [graph]
+                m3_cmd::region(seq, loc.tid, loc.start); // [engine-b]
                 if res_tx.send((seq, r)).is_err() { break; }
             }
         })?);
@@ -288,6 +291,7 @@ fn run() -> Res<()> {
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
     side::finish()?; // [graph]
+    m3_cmd::finish()?; // [engine-b]
 
     if let Some(p) = &args.timing_json {
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
