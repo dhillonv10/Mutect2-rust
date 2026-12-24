@@ -1,7 +1,9 @@
 //! Regression cases from the realism campaign (`docs/realism.md`): each directory of `tests/data/realism` holds
 //! the inputs of one bug found by comparing with GATK 4.6.1.0, a `cmd` file (one argument per line; `{D}` is the
 //! case directory, `{S}` the shared `tests/data` directory, `{O}` the output file) and `expected` (the non-`##`
-//! lines GATK wrote for the same arguments), or `expected_error` (a text the error message must contain).
+//! lines GATK wrote for the same arguments), or `expected_error` (a text the error message must contain). An
+//! optional `env` file (`NAME=value` lines) sets environment variables of the run (tuning that must not change
+//! the output, such as reading the resources on demand in small chunks).
 
 use std::path::Path;
 use std::process::Command;
@@ -23,7 +25,9 @@ fn realism_cases_match_gatk() {
             .map(|l| l.replace("{D}", &case.to_string_lossy()).replace("{S}", &shared.to_string_lossy()).replace("{O}", &out.to_string_lossy())).collect();
         // stderr goes to a file and the child is polled, so that a hang is a test failure and not a stuck test run
         let err_path = scratch.join(format!("{name}.stderr"));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(&args).stdout(std::process::Stdio::null())
+        let env: Vec<(String, String)> = std::fs::read_to_string(case.join("env")).unwrap_or_default().lines()
+            .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))).collect();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(&args).envs(env).stdout(std::process::Stdio::null())
             .stderr(std::fs::File::create(&err_path).unwrap()).spawn().expect("cannot run mutect2-rs");
         let started = std::time::Instant::now();
         let status = loop {

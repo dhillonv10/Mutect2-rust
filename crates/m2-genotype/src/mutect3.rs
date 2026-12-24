@@ -297,7 +297,8 @@ pub fn add_data(call: &VariantRecord, merged_start: i64, likelihoods: &AlleleLik
 
     // truth alleles: the alleles of the unfiltered truth records that start at the merged variant, on the longest reference
     let truth: Option<Vec<bool>> = cfg.truth.as_ref().map(|sites| {
-        let truth_vcs: Vec<_> = sites.records_overlapping(call.tid, merged_start, merged_start).filter(|r| r.start == merged_start).collect();
+        let truth_set = sites.records_overlapping(call.tid, merged_start, merged_start);
+        let truth_vcs: Vec<_> = truth_set.iter().filter(|r| r.start == merged_start).collect();
         let vc_ref = &call.alleles[0].bases;
         // the longest reference allele, the first one among equally long ones (stable sort)
         let mut longest_ref: &[u8] = vc_ref;

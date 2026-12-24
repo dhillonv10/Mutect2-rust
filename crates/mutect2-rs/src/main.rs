@@ -150,13 +150,13 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     let open_resource = |p: &str| match &resource_windows { Some(w) => VcfSites::open_within(p, &header.seq_dict, w), None => VcfSites::open(p, &header.seq_dict) };
     if let Some(p) = &args.germline {
         let g = Arc::new(open_resource(p)?);
-        log(&format!("germline resource: {} records", g.len()));
+        log(&format!("germline resource: {}", g.describe()));
         active_res.germline_resource = Some(g.clone());
         ctx = ctx.with_germline_resource(g);
     }
     if let Some(p) = &args.pon {
         let g = Arc::new(open_resource(p)?);
-        log(&format!("panel of normals: {} records", g.len()));
+        log(&format!("panel of normals: {}", g.describe()));
         active_res.panel_of_normals = Some(g.clone());
         ctx = ctx.with_panel_of_normals(g);
     }
@@ -164,7 +164,7 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     let mut given: Option<Arc<Given>> = None;
     if let Some(p) = &args.alleles {
         let g = Arc::new(open_resource(p)?);
-        log(&format!("force-calling alleles: {} records", g.len()));
+        log(&format!("force-calling alleles: {}", g.describe()));
         active_res.given_alleles = Some(g.clone());
         active_res.force_call_filtered = args.force_call_filtered;
         given = Some(Arc::new(Given { sites: g, force_call_filtered: args.force_call_filtered }));

@@ -21,7 +21,7 @@ use m2_core::types::Loc;
 /// on an empty allele after right-trimming, identical ref and alt) abort a GATK run; here they are skipped.
 pub fn given_alleles_for_region(alleles: &VcfSites, force_call_filtered: bool, padded_span: Loc) -> Vec<Event> {
     let mut out = Vec::new();
-    for rec in alleles.records_overlapping(padded_span.tid, padded_span.start, padded_span.end) {
+    for rec in alleles.records_overlapping(padded_span.tid, padded_span.start, padded_span.end).iter() {
         if rec.filtered && !force_call_filtered { continue; }
         split_variant_context_to_events(padded_span.tid, rec.start, rec.ref_allele, rec.alt_alleles, &mut out);
     }

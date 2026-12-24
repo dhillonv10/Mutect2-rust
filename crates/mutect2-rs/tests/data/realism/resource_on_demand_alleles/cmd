@@ -1,0 +1,13 @@
+Mutect2
+-R
+{S}/mini.fasta
+-I
+{S}/tumor.bam
+--alleles
+{S}/realism/resource_tabix_windows/res.vcf.gz
+--force-call-filtered-alleles
+--germline-resource
+{S}/realism/resource_tabix_windows/res.vcf.gz
+-O
+{O}
+--quiet

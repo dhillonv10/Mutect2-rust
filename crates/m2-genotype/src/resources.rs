@@ -1,14 +1,20 @@
-//! Minimal site loader for `--germline-resource` (AF INFO field) and `--panel-of-normals` VCFs.
-//! Reads a plain or gzip/bgzip compressed VCF into memory (sites only): the whole file, or with
-//! [`VcfSites::open_within`] only the records near the traversal intervals (through the tabix index if there is one).
+//! Site loader for `--germline-resource` (AF INFO field), `--panel-of-normals` and `--alleles` VCFs.
+//!
+//! Three ways of holding a file, all answering every query identically:
+//! * the whole file in memory ([`VcfSites::open`] on a small or unindexed file);
+//! * only the records near the traversal intervals ([`VcfSites::open_within`] on a small or unindexed file,
+//!   through the tabix index if there is one);
+//! * nothing up front: a large block-gzipped file with a tabix index is read in chunks of [`CHUNK_BP`] bases on
+//!   demand, and the least recently used chunks are dropped. This is what lets a genome-wide gnomAD be used
+//!   without `-L` (GATK reads its resources through the index in the same way).
 
 use crate::params::{GermlineResource, GermlineVariant, PanelOfNormals};
 use m2_active::{GermlineAllele, LocusResources};
 use m2_core::types::SeqDict;
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug)]
 struct Site {
@@ -19,14 +25,31 @@ struct Site {
     filtered: bool,
 }
 
-/// All records of a VCF, grouped by contig and sorted by start.
+/// Records held in memory, grouped by contig and sorted by start.
 #[derive(Clone, Debug, Default)]
-pub struct VcfSites {
+struct Table {
     /// per tid, sorted by start (stable = file order)
     by_tid: HashMap<i32, Vec<Site>>,
     /// per tid, the longest reference span (bounds the overlap scan)
     max_span: HashMap<i32, i64>,
 }
+
+/// The records of a VCF: all of them, those near some windows, or chunks read on demand (see the module text).
+#[derive(Clone, Debug, Default)]
+pub struct VcfSites {
+    table: Table,
+    /// set for a file that is read on demand; `table` is empty then
+    lazy: Option<Arc<Lazy>>,
+}
+
+/// Genomic size of the chunks of a file read on demand (`M2_RESOURCE_CHUNK_BP` overrides it; the number of chunks
+/// kept is 4 per core, at least 32, or `M2_RESOURCE_CACHE_CHUNKS`). None of these changes the output.
+pub const CHUNK_BP: i64 = 1 << 18;
+/// A tabix-indexed file of at least this many (compressed) bytes is read on demand instead of loaded whole;
+/// whether or not there are intervals. `M2_RESOURCE_LAZY_MIN_BYTES` overrides it (0: every indexed file, used by
+/// the tests).
+pub const LAZY_MIN_BYTES: u64 = 32 << 20;
+fn env_number(key: &str) -> Option<u64> { std::env::var(key).ok().and_then(|v| v.parse().ok()) }
 
 fn parse_af(info: &str) -> Vec<Option<f64>> {
     for field in info.split(';') {
@@ -85,14 +108,28 @@ impl Windows {
     }
 }
 
-impl VcfSites {
+/// Records of a start-sorted slice that start at `pos`.
+fn slice_starting_at(v: &[Site], pos: i64) -> &[Site] {
+    let lo = v.partition_point(|s| s.start < pos);
+    let hi = v.partition_point(|s| s.start <= pos);
+    &v[lo..hi]
+}
+
+/// Records of a start-sorted slice that overlap `pos`; `span` bounds the reference length of its records.
+fn slice_overlapping(v: &[Site], span: i64, pos: i64) -> impl Iterator<Item = &Site> {
+    let lo = v.partition_point(|s| s.start < pos - span + 1);
+    let hi = v.partition_point(|s| s.start <= pos);
+    v[lo..hi].iter().filter(move |s| s.end >= pos)
+}
+
+impl Table {
     fn push(&mut self, tid: i32, site: Site) {
         let span = self.max_span.entry(tid).or_insert(1);
         *span = (*span).max(site.end - site.start + 1);
         self.by_tid.entry(tid).or_default().push(site);
     }
 
-    fn finish(mut self) -> VcfSites {
+    fn finish(mut self) -> Table {
         for v in self.by_tid.values_mut() {
             v.sort_by_key(|s| s.start);
             v.shrink_to_fit();
@@ -100,8 +137,8 @@ impl VcfSites {
         self
     }
 
-    fn from_reader_filtered<R: Read>(reader: R, seq_dict: &SeqDict, windows: Option<&Windows>) -> io::Result<VcfSites> {
-        let mut sites = VcfSites::default();
+    fn from_reader_filtered<R: Read>(reader: R, seq_dict: &SeqDict, windows: Option<&Windows>) -> io::Result<Table> {
+        let mut sites = Table::default();
         let mut tid_cache: (String, Option<i32>) = (String::new(), None);
         for line in BufReader::new(reader).lines() {
             let line = line?;
@@ -115,48 +152,11 @@ impl VcfSites {
         Ok(sites.finish())
     }
 
-    /// Parses VCF text. Records on contigs missing from `seq_dict` are skipped.
-    pub fn from_reader<R: Read>(reader: R, seq_dict: &SeqDict) -> io::Result<VcfSites> {
-        Self::from_reader_filtered(reader, seq_dict, None)
-    }
-
-    /// Opens a `.vcf` or `.vcf.gz` (gzip / bgzip) file.
-    pub fn open<P: AsRef<Path>>(path: P, seq_dict: &SeqDict) -> io::Result<VcfSites> {
-        Self::open_impl(path.as_ref(), seq_dict, None)
-    }
-
-    /// Like [`VcfSites::open`], but keeps only the records overlapping one of `windows` (`(tid, start, end)`,
-    /// 1-based closed, any order, may overlap). The caller passes the traversal intervals padded by more than
-    /// any query can reach beyond them, so every query answers as with the whole file. A block-gzipped file with
-    /// a tabix index (`.tbi`) is read through the index (GATK always does that); any other file is streamed once.
-    /// This bounds the memory of a run restricted with `-L` on a genome-wide resource such as gnomAD.
-    pub fn open_within<P: AsRef<Path>>(path: P, seq_dict: &SeqDict, windows: &[(i32, i64, i64)]) -> io::Result<VcfSites> {
-        Self::open_impl(path.as_ref(), seq_dict, Some(&Windows::new(windows)))
-    }
-
-    fn open_impl(p: &Path, seq_dict: &SeqDict, windows: Option<&Windows>) -> io::Result<VcfSites> {
-        let mut magic = [0u8; 2];
-        let n = std::fs::File::open(p)?.read(&mut magic)?;
-        if n == 2 && magic == [0x1f, 0x8b] {
-            if let Some(w) = windows {
-                let mut tbi = p.as_os_str().to_os_string();
-                tbi.push(".tbi");
-                if Path::new(&tbi).exists() {
-                    if let Some(sites) = Self::from_tabix(p, seq_dict, w)? { return Ok(sites); }
-                }
-            }
-            let reader = rust_htslib::bgzf::Reader::from_path(p).map_err(|e| io::Error::other(e.to_string()))?;
-            Self::from_reader_filtered(reader, seq_dict, windows)
-        } else {
-            Self::from_reader_filtered(std::fs::File::open(p)?, seq_dict, windows)
-        }
-    }
-
     /// Indexed read of the records overlapping the windows; `None` if the index cannot be used.
-    fn from_tabix(p: &Path, seq_dict: &SeqDict, windows: &Windows) -> io::Result<Option<VcfSites>> {
+    fn from_tabix(p: &Path, seq_dict: &SeqDict, windows: &Windows) -> io::Result<Option<Table>> {
         use rust_htslib::tbx::{self, Read as TbxRead};
         let Ok(mut reader) = tbx::Reader::from_path(p) else { return Ok(None) };
-        let mut sites = VcfSites::default();
+        let mut sites = Table::default();
         let mut tids: Vec<i32> = windows.0.keys().copied().collect();
         tids.sort();
         let mut tid_cache: (String, Option<i32>) = (String::new(), None);
@@ -186,22 +186,244 @@ impl VcfSites {
         Ok(Some(sites.finish()))
     }
 
-    pub fn len(&self) -> usize { self.by_tid.values().map(Vec::len).sum() }
-    pub fn is_empty(&self) -> bool { self.len() == 0 }
+    fn len(&self) -> usize { self.by_tid.values().map(Vec::len).sum() }
 
-    fn starting_at(&self, tid: i32, pos: i64) -> &[Site] {
-        let Some(v) = self.by_tid.get(&tid) else { return &[] };
-        let lo = v.partition_point(|s| s.start < pos);
-        let hi = v.partition_point(|s| s.start <= pos);
-        &v[lo..hi]
+    fn slice(&self, tid: i32) -> (&[Site], i64) {
+        (self.by_tid.get(&tid).map_or(&[], |v| v.as_slice()), self.max_span.get(&tid).copied().unwrap_or(1))
+    }
+}
+
+/// The records overlapping one chunk of a contig, sorted by start (stable = file order).
+#[derive(Debug)]
+struct Chunk {
+    tid: i32,
+    /// 1-based closed
+    start: i64,
+    end: i64,
+    sites: Vec<Site>,
+    /// the longest reference span among `sites`
+    span: i64,
+}
+
+impl Chunk {
+    fn covers(&self, tid: i32, pos: i64) -> bool { self.tid == tid && self.start <= pos && pos <= self.end }
+}
+
+#[derive(Debug, Default)]
+struct ChunkCache {
+    chunks: HashMap<(i32, i64), (Arc<Chunk>, u64)>,
+    tick: u64,
+}
+
+/// A tabix-indexed file read on demand.
+struct Lazy {
+    path: PathBuf,
+    seq_dict: SeqDict,
+    /// idle readers; every load takes one (or opens another) and puts it back
+    readers: Mutex<Vec<rust_htslib::tbx::Reader>>,
+    cache: Mutex<ChunkCache>,
+    /// genomic size of a chunk
+    chunk_bp: i64,
+    /// number of chunks kept
+    capacity: usize,
+}
+
+impl std::fmt::Debug for Lazy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Lazy({})", self.path.display()) }
+}
+
+impl Lazy {
+    fn open(p: &Path, seq_dict: &SeqDict, chunk_bp: Option<i64>, capacity: Option<usize>) -> Option<Lazy> {
+        let reader = rust_htslib::tbx::Reader::from_path(p).ok()?;
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let capacity = capacity.or(env_number("M2_RESOURCE_CACHE_CHUNKS").map(|n| n as usize)).unwrap_or((4 * threads).max(32)).max(1);
+        let chunk_bp = chunk_bp.or(env_number("M2_RESOURCE_CHUNK_BP").map(|n| n as i64)).unwrap_or(CHUNK_BP).max(1);
+        Some(Lazy { chunk_bp, path: p.to_path_buf(), seq_dict: SeqDict { names: seq_dict.names.clone(), lengths: seq_dict.lengths.clone() }, readers: Mutex::new(vec![reader]),
+                    cache: Mutex::new(ChunkCache::default()), capacity })
     }
 
-    fn overlapping(&self, tid: i32, pos: i64) -> impl Iterator<Item = &Site> {
-        let v: &[Site] = self.by_tid.get(&tid).map_or(&[], |v| v.as_slice());
-        let span = self.max_span.get(&tid).copied().unwrap_or(1);
-        let lo = v.partition_point(|s| s.start < pos - span + 1);
-        let hi = v.partition_point(|s| s.start <= pos);
-        v[lo..hi].iter().filter(move |s| s.end >= pos)
+    fn with_reader<R>(&self, f: impl FnOnce(&mut rust_htslib::tbx::Reader) -> io::Result<R>) -> R {
+        let idle = self.readers.lock().unwrap().pop();
+        let mut reader = match idle {
+            Some(r) => r,
+            None => rust_htslib::tbx::Reader::from_path(&self.path).unwrap_or_else(|e| panic!("{}: {e}", self.path.display())),
+        };
+        // a read error in the middle of a run cannot be returned through the query interfaces: stop, as GATK does
+        let r = f(&mut reader).unwrap_or_else(|e| panic!("cannot read {}: {e}", self.path.display()));
+        self.readers.lock().unwrap().push(reader);
+        r
+    }
+
+    /// Passes the records of contig `tid` overlapping `[start, end]` to `visit`, in file order, until it returns
+    /// false.
+    fn scan(&self, tid: i32, start: i64, end: i64, mut visit: impl FnMut(Site) -> bool) {
+        use rust_htslib::tbx::Read as TbxRead;
+        if tid < 0 || tid as usize >= self.seq_dict.names.len() || end < start { return; }
+        self.with_reader(|reader| {
+            let Ok(tbx_tid) = reader.tid(self.seq_dict.name(tid)) else { return Ok(()) };
+            reader.fetch(tbx_tid, (start - 1).max(0) as u64, end.max(1) as u64).map_err(|e| io::Error::other(e.to_string()))?;
+            let mut tid_cache: (String, Option<i32>) = (String::new(), None);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                if !reader.read(&mut line).map_err(|e| io::Error::other(e.to_string()))? { break; }
+                let text = std::str::from_utf8(&line).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "VCF line is not UTF-8"))?;
+                if text.is_empty() || text.starts_with('#') { continue; }
+                let Some((t, site)) = parse_line(text, &self.seq_dict, &mut tid_cache)? else { continue };
+                // the index answers by bins: true overlaps only
+                if t != tid || site.end < start || site.start > end { continue; }
+                if !visit(site) { break; }
+            }
+            Ok(())
+        })
+    }
+
+    fn load(&self, tid: i32, index: i64) -> Chunk {
+        let (start, end) = (index * self.chunk_bp + 1, (index + 1) * self.chunk_bp);
+        let mut sites = Vec::new();
+        if index >= 0 { self.scan(tid, start, end, |s| { sites.push(s); true }); }
+        sites.sort_by_key(|s| s.start);
+        sites.shrink_to_fit();
+        let span = sites.iter().map(|s| s.end - s.start + 1).max().unwrap_or(1).max(1);
+        Chunk { tid, start, end, sites, span }
+    }
+
+    /// The chunk containing `pos`.
+    fn chunk(&self, tid: i32, pos: i64) -> Arc<Chunk> {
+        let key = (tid, (pos - 1).div_euclid(self.chunk_bp));
+        {
+            let mut cache = self.cache.lock().unwrap();
+            cache.tick += 1;
+            let tick = cache.tick;
+            if let Some(entry) = cache.chunks.get_mut(&key) {
+                entry.1 = tick;
+                return entry.0.clone();
+            }
+        }
+        // not under the lock: other threads keep working; two threads may load the same chunk, which is harmless
+        let chunk = Arc::new(self.load(key.0, key.1));
+        let mut cache = self.cache.lock().unwrap();
+        cache.tick += 1;
+        let tick = cache.tick;
+        cache.chunks.insert(key, (chunk.clone(), tick));
+        while cache.chunks.len() > self.capacity {
+            let oldest = *cache.chunks.iter().min_by_key(|(_, v)| v.1).unwrap().0;
+            cache.chunks.remove(&oldest);
+        }
+        chunk
+    }
+
+    /// The chunk containing `pos`, through the caller's own last chunk (no lock while it stays inside one chunk).
+    fn chunk_through<'a>(&self, cursor: &'a mut Cursor, tid: i32, pos: i64) -> &'a Chunk {
+        if !cursor.0.as_ref().is_some_and(|c| c.covers(tid, pos)) { cursor.0 = Some(self.chunk(tid, pos)); }
+        cursor.0.as_ref().unwrap()
+    }
+}
+
+/// The last chunk a caller used of a file read on demand (see [`Lazy::chunk_through`]).
+#[derive(Clone, Debug, Default)]
+struct Cursor(Option<Arc<Chunk>>);
+
+impl VcfSites {
+    /// Parses VCF text. Records on contigs missing from `seq_dict` are skipped.
+    pub fn from_reader<R: Read>(reader: R, seq_dict: &SeqDict) -> io::Result<VcfSites> {
+        Ok(VcfSites { table: Table::from_reader_filtered(reader, seq_dict, None)?, lazy: None })
+    }
+
+    /// Opens a `.vcf` or `.vcf.gz` (gzip / bgzip) file. A block-gzipped file of [`LAZY_MIN_BYTES`] or more with a
+    /// tabix index is not loaded: its records are read on demand. Anything else is read into memory.
+    pub fn open<P: AsRef<Path>>(path: P, seq_dict: &SeqDict) -> io::Result<VcfSites> {
+        Self::open_impl(path.as_ref(), seq_dict, None)
+    }
+
+    /// Like [`VcfSites::open`], but keeps only the records overlapping one of `windows` (`(tid, start, end)`,
+    /// 1-based closed, any order, may overlap). The caller passes the traversal intervals padded by more than
+    /// any query can reach beyond them, so every query answers as with the whole file. A block-gzipped file with
+    /// a tabix index (`.tbi`) is read through the index (GATK always does that); any other file is streamed once.
+    /// A large indexed file is read on demand as in `open`, and the windows are not needed.
+    pub fn open_within<P: AsRef<Path>>(path: P, seq_dict: &SeqDict, windows: &[(i32, i64, i64)]) -> io::Result<VcfSites> {
+        Self::open_impl(path.as_ref(), seq_dict, Some(&Windows::new(windows)))
+    }
+
+    fn open_impl(p: &Path, seq_dict: &SeqDict, windows: Option<&Windows>) -> io::Result<VcfSites> {
+        let mut magic = [0u8; 2];
+        let mut file = std::fs::File::open(p)?;
+        let n = file.read(&mut magic)?;
+        let table = if n == 2 && magic == [0x1f, 0x8b] {
+            let mut tbi = p.as_os_str().to_os_string();
+            tbi.push(".tbi");
+            let has_index = Path::new(&tbi).exists();
+            // with or without intervals: on the hg38 gnomAD, reading on demand is also faster than loading the
+            // records near a few megabases of intervals up front
+            if has_index && file.metadata()?.len() >= env_number("M2_RESOURCE_LAZY_MIN_BYTES").unwrap_or(LAZY_MIN_BYTES) {
+                if let Some(lazy) = Lazy::open(p, seq_dict, None, None) { return Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(lazy)) }); }
+            }
+            if let (Some(w), true) = (windows, has_index) {
+                if let Some(sites) = Table::from_tabix(p, seq_dict, w)? { return Ok(VcfSites { table: sites, lazy: None }); }
+            }
+            let reader = rust_htslib::bgzf::Reader::from_path(p).map_err(|e| io::Error::other(e.to_string()))?;
+            Table::from_reader_filtered(reader, seq_dict, windows)?
+        } else {
+            Table::from_reader_filtered(std::fs::File::open(p)?, seq_dict, windows)?
+        };
+        Ok(VcfSites { table, lazy: None })
+    }
+
+    /// Opens a block-gzipped file with a tabix index for reading on demand whatever its size, with chunks of
+    /// `chunk_bp` bases of which `capacity` are kept (`None`: the defaults). For tests and experiments; `open`
+    /// decides by itself.
+    pub fn open_on_demand<P: AsRef<Path>>(path: P, seq_dict: &SeqDict, chunk_bp: Option<i64>, capacity: Option<usize>) -> io::Result<VcfSites> {
+        let p = path.as_ref();
+        let lazy = Lazy::open(p, seq_dict, chunk_bp, capacity).ok_or_else(|| io::Error::other(format!("{}: not a block-gzipped file with a tabix index", p.display())))?;
+        Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(lazy)) })
+    }
+
+    /// true if the records are read on demand through the index rather than held in memory
+    pub fn is_on_demand(&self) -> bool { self.lazy.is_some() }
+
+    /// Number of records held in memory (for a file read on demand: in the chunks kept at this moment).
+    pub fn len(&self) -> usize {
+        match &self.lazy {
+            Some(l) => l.cache.lock().unwrap().chunks.values().map(|c| c.0.sites.len()).sum(),
+            None => self.table.len(),
+        }
+    }
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+
+    /// "N records", or how the file is read
+    pub fn describe(&self) -> String {
+        match &self.lazy {
+            Some(_) => "read on demand through its index".to_string(),
+            None => format!("{} records", self.table.len()),
+        }
+    }
+
+    fn starting_at(&self, tid: i32, pos: i64) -> Vec<Site> {
+        match &self.lazy {
+            Some(l) => slice_starting_at(&l.chunk(tid, pos).sites, pos).to_vec(),
+            None => slice_starting_at(self.table.slice(tid).0, pos).to_vec(),
+        }
+    }
+
+    fn any_starting_at(&self, tid: i32, pos: i64) -> bool {
+        match &self.lazy {
+            Some(l) => !slice_starting_at(&l.chunk(tid, pos).sites, pos).is_empty(),
+            None => !slice_starting_at(self.table.slice(tid).0, pos).is_empty(),
+        }
+    }
+
+    /// Calls `f` with the records overlapping `pos` (ascending start, file order among equal starts).
+    fn with_overlapping<R>(&self, cursor: &mut Cursor, tid: i32, pos: i64, f: impl FnOnce(&mut dyn Iterator<Item = &Site>) -> R) -> R {
+        match &self.lazy {
+            Some(l) => {
+                let c = l.chunk_through(cursor, tid, pos);
+                f(&mut slice_overlapping(&c.sites, c.span, pos))
+            }
+            None => {
+                let (v, span) = self.table.slice(tid);
+                f(&mut slice_overlapping(v, span, pos))
+            }
+        }
     }
 }
 
@@ -215,41 +437,82 @@ pub struct SiteRecord<'a> {
     pub filtered: bool,
 }
 
+/// The answer of [`VcfSites::records_overlapping`].
+#[derive(Clone, Debug, Default)]
+pub struct RecordSet(Vec<Site>);
+
+impl RecordSet {
+    pub fn iter(&self) -> impl Iterator<Item = SiteRecord<'_>> {
+        self.0.iter().map(Site::record)
+    }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+}
+
+impl Site {
+    fn record(&self) -> SiteRecord<'_> {
+        SiteRecord { start: self.start, end: self.end, ref_allele: &self.variant.ref_allele, alt_alleles: &self.variant.alt_alleles, filtered: self.filtered }
+    }
+}
+
 impl VcfSites {
     /// Records overlapping `[start, end]` on `tid` (`FeatureContext.getValues(input, interval)`): ascending start,
     /// file order among equal starts.
-    pub fn records_overlapping(&self, tid: i32, start: i64, end: i64) -> impl Iterator<Item = SiteRecord<'_>> {
-        let v: &[Site] = self.by_tid.get(&tid).map_or(&[], |v| v.as_slice());
-        let span = self.max_span.get(&tid).copied().unwrap_or(1);
-        let lo = v.partition_point(|s| s.start < start - span + 1);
-        let hi = v.partition_point(|s| s.start <= end);
-        v[lo..hi].iter().filter(move |s| s.end >= start).map(|s| SiteRecord { start: s.start, end: s.end, ref_allele: &s.variant.ref_allele, alt_alleles: &s.variant.alt_alleles, filtered: s.filtered })
+    pub fn records_overlapping(&self, tid: i32, start: i64, end: i64) -> RecordSet {
+        let Some(l) = &self.lazy else {
+            let (v, span) = self.table.slice(tid);
+            let lo = v.partition_point(|s| s.start < start - span + 1);
+            let hi = v.partition_point(|s| s.start <= end);
+            return RecordSet(v[lo..hi].iter().filter(|s| s.end >= start).cloned().collect());
+        };
+        let mut out = Vec::new();
+        let mut pos = start;
+        while pos <= end {
+            let c = l.chunk(tid, pos);
+            // a chunk holds every record overlapping it: those that began in an earlier chunk were taken there
+            out.extend(c.sites.iter().filter(|s| s.end >= start && s.start <= end && (pos == start || s.start >= c.start)).cloned());
+            pos = c.end + 1;
+        }
+        RecordSet(out)
     }
 
     /// The smallest locus `>= pos` on `tid` covered by a record accepted by `accept`.
     pub fn next_covered_locus(&self, tid: i32, pos: i64, accept: impl Fn(&SiteRecord) -> bool) -> Option<i64> {
-        let v: &[Site] = self.by_tid.get(&tid)?;
-        let span = self.max_span.get(&tid).copied().unwrap_or(1);
-        let lo = v.partition_point(|s| s.start < pos - span + 1);
-        for s in &v[lo..] {
-            if s.end < pos { continue; }
-            let rec = SiteRecord { start: s.start, end: s.end, ref_allele: &s.variant.ref_allele, alt_alleles: &s.variant.alt_alleles, filtered: s.filtered };
-            if !accept(&rec) { continue; }
-            // sorted by start: records starting at or before `pos` cover `pos` itself, the first later one is the minimum
-            return Some(s.start.max(pos));
-        }
-        None
+        let Some(l) = &self.lazy else {
+            let v: &[Site] = self.table.by_tid.get(&tid)?;
+            let span = self.table.max_span.get(&tid).copied().unwrap_or(1);
+            let lo = v.partition_point(|s| s.start < pos - span + 1);
+            for s in &v[lo..] {
+                if s.end < pos { continue; }
+                if !accept(&s.record()) { continue; }
+                // sorted by start: records starting at or before `pos` cover `pos` itself, the first later one is the minimum
+                return Some(s.start.max(pos));
+            }
+            return None;
+        };
+        if tid < 0 || tid as usize >= l.seq_dict.names.len() { return None; }
+        // the chunk of `pos` (usually in memory), then the rest of the contig straight from the file
+        let c = l.chunk(tid, pos);
+        if let Some(s) = c.sites.iter().find(|s| s.end >= pos && accept(&s.record())) { return Some(s.start.max(pos)); }
+        let mut found = None;
+        l.scan(tid, c.end + 1, l.seq_dict.len(tid).max(1 << 29), |s| {
+            // records that began inside the chunk were looked at above
+            if s.start <= c.end || !accept(&s.record()) { return true; }
+            found = Some(s.start);
+            false
+        });
+        found
     }
 }
 
 impl GermlineResource for VcfSites {
     fn variants_starting_at(&self, tid: i32, pos: i64) -> Vec<GermlineVariant> {
-        self.starting_at(tid, pos).iter().map(|s| s.variant.clone()).collect()
+        self.starting_at(tid, pos).into_iter().map(|s| s.variant).collect()
     }
 }
 
 impl PanelOfNormals for VcfSites {
-    fn has_site(&self, tid: i32, pos: i64) -> bool { !self.starting_at(tid, pos).is_empty() }
+    fn has_site(&self, tid: i32, pos: i64) -> bool { self.any_starting_at(tid, pos) }
 }
 
 /// Adapter for the active-region side (`m2_active::Traversal::set_locus_resources`): germline resource and/or
@@ -262,32 +525,48 @@ pub struct ActiveRegionResources {
     pub given_alleles: Option<Arc<VcfSites>>,
     /// `--force-call-filtered-alleles`: filtered records of the alleles VCF count as well
     pub force_call_filtered: bool,
+    /// this traversal's last chunk of each file that is read on demand
+    cursors: [Cursor; 3],
+    /// the last answer of `next_forced_active`: `(tid, from, answer)`. It also answers every later question
+    /// between `from` and the answer (a pure function of the alleles file).
+    next_forced_memo: Option<(i32, i64, Option<i64>)>,
 }
 
 impl LocusResources for ActiveRegionResources {
     fn try_clone(&self) -> Option<Box<dyn LocusResources>> { Some(Box::new(self.clone())) }
     fn is_forced_active(&mut self, tid: i32, pos: i64) -> bool {
         let fcf = self.force_call_filtered;
-        self.given_alleles.as_ref().is_some_and(|g| g.overlapping(tid, pos).any(|s| fcf || !s.filtered))
+        let Some(g) = &self.given_alleles else { return false };
+        g.with_overlapping(&mut self.cursors[2], tid, pos, |mut it| Iterator::any(&mut it, |s| fcf || !s.filtered))
     }
     fn next_forced_active(&mut self, tid: i32, pos: i64) -> Option<i64> {
         let fcf = self.force_call_filtered;
-        self.given_alleles.as_ref().and_then(|g| g.next_covered_locus(tid, pos, |r| fcf || !r.filtered))
+        let g = self.given_alleles.as_ref()?;
+        if !g.is_on_demand() { return g.next_covered_locus(tid, pos, |r| fcf || !r.filtered); }
+        if let Some((t, from, answer)) = self.next_forced_memo {
+            if t == tid && from <= pos && answer.is_none_or(|a| pos <= a) { return answer; }
+        }
+        let answer = g.next_covered_locus(tid, pos, |r| fcf || !r.filtered);
+        self.next_forced_memo = Some((tid, pos, answer));
+        answer
     }
     fn germline_alleles(&mut self, tid: i32, pos: i64) -> Vec<GermlineAllele> {
         let Some(g) = &self.germline_resource else { return Vec::new() };
-        let mut out = Vec::new();
-        for s in g.overlapping(tid, pos) {
-            // getAttributeAsDoubleList(germlineVC, AF, 0.0); isActive walks the AF list and takes the ALT at
-            // the same index (Java would throw if AF had more entries than ALT alleles)
-            for (i, af) in s.variant.af.iter().enumerate() {
-                let Some(alt) = s.variant.alt_alleles.get(i) else { break };
-                out.push(GermlineAllele { af: af.unwrap_or(0.0), ref_len: s.variant.ref_allele.len(), alt_len: alt.len(), ref_first_base: s.variant.ref_allele[0] });
+        g.with_overlapping(&mut self.cursors[0], tid, pos, |it| {
+            let mut out = Vec::new();
+            for s in it {
+                // getAttributeAsDoubleList(germlineVC, AF, 0.0); isActive walks the AF list and takes the ALT at
+                // the same index (Java would throw if AF had more entries than ALT alleles)
+                for (i, af) in s.variant.af.iter().enumerate() {
+                    let Some(alt) = s.variant.alt_alleles.get(i) else { break };
+                    out.push(GermlineAllele { af: af.unwrap_or(0.0), ref_len: s.variant.ref_allele.len(), alt_len: alt.len(), ref_first_base: s.variant.ref_allele[0] });
+                }
             }
-        }
-        out
+            out
+        })
     }
     fn in_pon(&mut self, tid: i32, pos: i64) -> bool {
-        self.panel_of_normals.as_ref().is_some_and(|p| p.overlapping(tid, pos).next().is_some())
+        let Some(p) = &self.panel_of_normals else { return false };
+        p.with_overlapping(&mut self.cursors[1], tid, pos, |it| it.next().is_some())
     }
 }
