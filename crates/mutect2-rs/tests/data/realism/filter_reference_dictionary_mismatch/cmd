@@ -1,0 +1,10 @@
+FilterMutectCalls
+-R
+{D}/../filter_flag_value_and_vcf_dictionary/mt.fasta
+-V
+{D}/../filter_flag_value_and_vcf_dictionary/in.vcf
+--mitochondria-mode
+true
+-O
+{O}
+--quiet

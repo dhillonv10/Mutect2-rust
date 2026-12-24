@@ -201,7 +201,38 @@ pub fn dispatch() -> Option<Res<()>> {
 }
 
 /// `mutect2-rs FilterMutectCalls <args>`
+/// `GATKTool.validateSequenceDictionaries` for the reference and the driving VCF
+/// (`SequenceDictionaryUtils.validateDictionaries` without the superset and ordering checks): an error when the two
+/// have no contig in common or a common contig has two lengths. A VCF header without contig lengths is not checked.
+fn validate_reference_dictionary(reference: &str, meta_lines: &[String]) -> Res<()> {
+    let Ok(fai) = std::fs::read_to_string(format!("{reference}.fai")) else { return Ok(()) };
+    let refs: Vec<(&str, i64)> = fai.lines().filter_map(|l| { let mut f = l.split('\t'); Some((f.next()?, f.next()?.parse().ok()?)) }).collect();
+    let features: Vec<(&str, i64)> = meta_lines.iter().filter(|l| l.starts_with("##contig=<")).filter_map(|l| {
+        let field = |k: &str| l.split(['<', ',', '>']).find_map(|f| f.strip_prefix(k));
+        Some((field("ID=")?, field("length=")?.parse().ok()?))
+    }).collect();
+    if refs.is_empty() || features.is_empty() { return Ok(()); }
+    let lists = || {
+        let names = |v: &[(&str, i64)]| v.iter().map(|x| x.0).collect::<Vec<_>>().join(", ");
+        format!("  reference contigs = [{}]\n  features contigs = [{}]", names(&refs), names(&features))
+    };
+    let common: Vec<((&str, i64), i64)> = refs.iter().filter_map(|r| features.iter().find(|f| f.0 == r.0).map(|f| (*r, f.1))).collect();
+    if common.is_empty() {
+        return Err(format!("A USER ERROR has occurred: Input files reference and features have incompatible contigs: No overlapping contigs found.\n{}", lists()).into());
+    }
+    if let Some(((name, ref_len), len)) = common.iter().find(|(r, len)| r.1 != *len) {
+        return Err(format!("A USER ERROR has occurred: Input files reference and features have incompatible contigs: Found contigs with the same name but different lengths:\n  contig reference = {name} / {ref_len}\n  contig features = {name} / {len}.\n{}", lists()).into());
+    }
+    Ok(())
+}
+
 pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
+    // --disable-sequence-dictionary-validation [true|false] (dropped with the other engine arguments below)
+    let expanded = crate::cli::expand_arguments_files(argv.to_vec())?;
+    let skip_dictionary_validation = expanded.iter().enumerate().rev().find(|(_, a)| a.split('=').next() == Some("--disable-sequence-dictionary-validation")).is_some_and(|(i, a)| {
+        let value = a.split_once('=').map(|x| x.1.to_string()).or_else(|| expanded.get(i + 1).cloned()).unwrap_or_default().to_ascii_lowercase();
+        !matches!(value.as_str(), "false" | "f")
+    });
     let argv = &engine_args(argv, true)?[..];
     let mut ivs = VariantIntervals::default();
     let mut a = FilterArgs::default();
@@ -299,6 +330,7 @@ pub fn filter_mutect_calls(argv: &[String]) -> Res<()> {
     }
     let callable = m2_filter::tables::read_callable_sites(&stats_path).map_err(|e| e.to_string())?;
     let mut input = m2_filter::vcf::read_vcf(std::path::Path::new(&variant)).map_err(|e| e.to_string())?;
+    if let (Some(r), false) = (&reference, skip_dictionary_validation) { validate_reference_dictionary(r, &input.header.meta_lines)?; }
     let output_filter = ivs.apply(&mut input, reference.as_deref())?;
 
     let mut reference_handle = match (&reference, a.read_orientation_prior_tar_gzs.is_empty()) {

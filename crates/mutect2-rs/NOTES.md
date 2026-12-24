@@ -91,6 +91,7 @@ filtering (the learned threshold and the filtering stats change accordingly). Th
 (`.fai`) when `-R` is given, else the `##contig` lines of the input. `--variant-output-filtering`
 (STARTS_IN / ENDS_IN / OVERLAPS / CONTAINED / ANYWHERE) is `IntervalFilteringVcfWriter`: both passes still see
 every overlapping record, only the written records are restricted (the output file is rewritten after filtering). GATK needs `-R` and an index for `-L`; the port does not.
+The reference is validated against the contig lines of the VCF header as in `GATKTool.validateSequenceDictionaries` (no common contig, or a common contig with another length, is an error; `--disable-sequence-dictionary-validation` turns it off). The other VCF tools (FilterAlignmentArtifacts, the mitochondria filters, CreateSomaticPanelOfNormals) do not make this check.
 
 ## Force-calling
 
