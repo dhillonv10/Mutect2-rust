@@ -28,6 +28,7 @@ mod faa_cmd;
 // companion tools (GetPileupSummaries, CalculateContamination, ...)
 mod tool_args;
 mod tools_cmd;
+mod wdl_cmd;
 // [tools] bgzip/tabix/md5/sites-only output plumbing
 mod out_cmd;
 // [gvcf/bamout] reference-confidence output (-ERC) and --bam-output live in their own module
@@ -210,6 +211,7 @@ fn run() -> Res<()> {
     if let Some(r) = filter_cmd::dispatch() { return r; }
     if let Some(r) = tools_cmd::dispatch() { return r; }
     if let Some(r) = faa_cmd::dispatch() { return r; }
+    if let Some(r) = wdl_cmd::dispatch() { return r; }
     let args = cli::parse_args()?;
     let t0 = Instant::now();
     // [gvcf/bamout] reference-confidence mode and --bam-output run their own (streaming) pipeline

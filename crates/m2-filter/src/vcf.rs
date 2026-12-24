@@ -139,7 +139,7 @@ impl VcfHeader {
         self.meta_lines.iter().filter_map(|l| l.strip_prefix(&prefix).map(|v| v.to_string())).collect()
     }
 
-    fn parse_info_line(&mut self, line: &str) {
+    pub fn parse_info_line(&mut self, line: &str) {
         let Some(body) = line.strip_prefix("##INFO=<") else { return };
         let mut id = None;
         let mut number = None;
