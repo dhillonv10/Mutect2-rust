@@ -21,13 +21,23 @@ fn realism_cases_match_gatk() {
         let out = scratch.join(format!("{name}.out"));
         let args: Vec<String> = std::fs::read_to_string(case.join("cmd")).unwrap().lines().filter(|l| !l.is_empty())
             .map(|l| l.replace("{D}", &case.to_string_lossy()).replace("{S}", &shared.to_string_lossy()).replace("{O}", &out.to_string_lossy())).collect();
-        let run = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(&args).output().expect("cannot run mutect2-rs");
-        let stderr = String::from_utf8_lossy(&run.stderr).to_string();
+        // stderr goes to a file and the child is polled, so that a hang is a test failure and not a stuck test run
+        let err_path = scratch.join(format!("{name}.stderr"));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(&args).stdout(std::process::Stdio::null())
+            .stderr(std::fs::File::create(&err_path).unwrap()).spawn().expect("cannot run mutect2-rs");
+        let started = std::time::Instant::now();
+        let status = loop {
+            if let Some(st) = child.try_wait().unwrap() { break Some(st); }
+            if started.elapsed().as_secs() > 300 { child.kill().ok(); child.wait().ok(); break None; }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let Some(status) = status else { failures.push(format!("{name}: still running after 300 s")); continue };
+        let stderr = String::from_utf8_lossy(&std::fs::read(&err_path).unwrap()).to_string();
         if let Ok(want) = std::fs::read_to_string(case.join("expected_error")) {
-            if run.status.success() || !stderr.contains(want.trim()) || stderr.contains("panicked") { failures.push(format!("{name}: expected an error containing '{}', got: {stderr}", want.trim())); }
+            if status.success() || !stderr.contains(want.trim()) || stderr.contains("panicked") { failures.push(format!("{name}: expected an error containing '{}', got: {stderr}", want.trim())); }
             continue;
         }
-        if !run.status.success() { failures.push(format!("{name}: failed: {stderr}")); continue; }
+        if !status.success() { failures.push(format!("{name}: failed: {stderr}")); continue; }
         let body = |p: &Path| -> String {
             let raw = std::fs::read(p).unwrap();
             String::from_utf8_lossy(&raw).lines().filter(|l| !l.starts_with("##")).map(|l| format!("{l}\n")).collect()

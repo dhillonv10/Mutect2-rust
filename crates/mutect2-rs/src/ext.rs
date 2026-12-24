@@ -259,6 +259,10 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
         })?);
     }
 
+    // only the workers hold the job receiver: if they all stop (a failed start, a failed output), sending a job fails
+    // instead of blocking forever
+    drop(job_rx);
+
     // ---- sink: results in traversal order -> VCF / GVCF and bamout ----
     let hdr = header.clone();
     let sink = std::thread::Builder::new().spawn(move || -> Result<(u64, u64), String> {
