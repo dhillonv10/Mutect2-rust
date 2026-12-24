@@ -10,3 +10,4 @@ pub mod clipping;
 pub mod haplotype;
 pub mod read_utils;
 pub mod reference;
+pub mod remote;

@@ -877,8 +877,8 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
 
 /// The command line of the process; a leading `Mutect2` (as in `gatk Mutect2 ...`) is optional.
 pub fn parse_args() -> Res<Args> {
-    let skip = if std::env::args().nth(1).as_deref() == Some("Mutect2") { 2 } else { 1 };
-    parse_from(std::env::args().skip(skip))
+    let skip = if crate::argv::args().nth(1).as_deref() == Some("Mutect2") { 2 } else { 1 };
+    parse_from(crate::argv::args().skip(skip))
 }
 
 #[cfg(test)]

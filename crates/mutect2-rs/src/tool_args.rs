@@ -50,7 +50,7 @@ pub fn normalize_dashes(argv: Vec<String>) -> Vec<String> {
 
 /// The arguments of the running tool (after the tool name), in the spelling the parsers know.
 pub fn argv() -> Vec<String> {
-    normalize_dashes(std::env::args().skip(2).collect())
+    normalize_dashes(crate::argv::args().skip(2).collect())
 }
 
 /// Engine arguments without effect on the tools of `tools_cmd.rs`: (name, takes a value). Booleans take an optional

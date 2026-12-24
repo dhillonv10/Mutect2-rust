@@ -17,6 +17,7 @@ use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+mod argv;
 mod cli;
 mod intervals;
 mod side;
@@ -43,7 +44,10 @@ fn main() {
     // Log10PairHMM (--pair-hmm-implementation EXACT / ORIGINAL) calls Math.log10 and Math.pow per cell: give it the
     // JVM-identical implementations
     m2_math::log10_pairhmm::set_jvm_math(m2_math::log10_pairhmm::JvmMath { log10: m2_filter::jmath::log10, pow: m2_filter::jmath::pow, log1p: m2_filter::jmath::log1p });
-    if let Err(e) = run() { eprintln!("mutect2-rs: error: {e}"); std::process::exit(1); }
+    m2_core::remote::init();
+    let r = argv::init().map_err(Into::into).and_then(|()| run());
+    m2_core::remote::cleanup();
+    if let Err(e) = r { eprintln!("mutect2-rs: error: {e}"); std::process::exit(1); }
 }
 
 /// Everything both pipelines (this file and `ext`) set up from the command line before the traversal starts.

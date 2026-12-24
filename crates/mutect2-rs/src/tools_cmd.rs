@@ -23,8 +23,8 @@ const TOOLS: &[&str] = &["CalculateContamination", "GatherPileupSummaries", "Get
 
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
-    let argv = match crate::tool_args::drop_engine_args(&std::env::args().skip(2).collect::<Vec<_>>()) { Ok(a) => a, Err(e) => return std::env::args().nth(1).filter(|t| TOOLS.contains(&t.as_str())).map(|_| Err(e)) };
-    match std::env::args().nth(1).as_deref() {
+    let argv = match crate::tool_args::drop_engine_args(&crate::argv::args().skip(2).collect::<Vec<_>>()) { Ok(a) => a, Err(e) => return crate::argv::args().nth(1).filter(|t| TOOLS.contains(&t.as_str())).map(|_| Err(e)) };
+    match crate::argv::args().nth(1).as_deref() {
         Some("CalculateContamination") => Some(calculate_contamination(&argv)),
         Some("GatherPileupSummaries") => Some(gather_pileup_summaries(&argv)),
         Some("GetPileupSummaries") => Some(get_pileup_summaries(&argv)),

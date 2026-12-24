@@ -5,3 +5,9 @@ edition = "2024"
 
 [dependencies]
 rust-htslib = { version = "2.0.0", default-features = false }
+url = "2"
+
+[features]
+# htslib with libcurl: gs://, s3:// and http(s):// files (see src/remote.rs). Off by default in this crate; the
+# binary turns it on.
+remote = ["rust-htslib/curl", "rust-htslib/gcs", "rust-htslib/s3"]

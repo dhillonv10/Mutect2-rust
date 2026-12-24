@@ -13,7 +13,7 @@ fn num<T: std::str::FromStr>(k: &str, v: String) -> Res<T> {
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
     let argv: Vec<String> = crate::tool_args::argv();
-    match std::env::args().nth(1).as_deref() {
+    match crate::argv::args().nth(1).as_deref() {
         Some("FilterAlignmentArtifacts") => Some(filter_alignment_artifacts(&argv)),
         Some("BwaMemIndexImageCreator") => Some(bwa_mem_index_image_creator(&argv)),
         Some("NuMTFilterTool") => Some(mito_tool(&argv, true)),

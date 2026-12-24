@@ -259,8 +259,26 @@ fn index_candidates(path: &Path) -> Vec<std::path::PathBuf> {
 /// bgzip-compressed) is what a CRAM is decoded against. The index may be `x.bam.bai` / `x.bai` / `.csi`
 /// (BAM) or `x.cram.crai` / `x.crai` (CRAM), as accepted by GATK. All failures are reported as readable errors.
 pub fn open_indexed(path: &Path, reference: Option<&Path>) -> Result<bam::IndexedReader> {
-    let is_remote = path.to_str().is_some_and(|s| s.contains("://"));
-    if !is_remote {
+    let is_remote = m2_core::remote::is_remote_path(path);
+    if is_remote {
+        // gs://, s3://, http(s)://: htslib reads the file with range requests; a copy of the index goes to the
+        // temporary directory (htslib itself would save it into the working directory)
+        let url = path.to_str().unwrap();
+        let is_cram = m2_core::remote::base_name(url).to_ascii_lowercase().ends_with(".cram");
+        let candidates = m2_core::remote::index_candidates(url, if is_cram { &["crai"] } else { &["bai", "csi"] });
+        let index = m2_core::remote::localize_first(&candidates)
+            .ok_or_else(|| Error::msg(format!("no index found for {url} (looked for {}), or the file cannot be reached", candidates.join(", "))))?;
+        let mut reader = m2_core::remote::indexed_bam_reader(url, &index).map_err(|e| Error::msg(e.to_string()))?;
+        if let Some(r) = reference {
+            if !m2_core::remote::is_remote_path(r) {
+                reader.set_reference(r).map_err(|e| Error::msg(format!("cannot use reference {} for {}: {}", r.display(), url, e)))?;
+            } else if is_cram {
+                return Err(Error::msg(format!("{url}: a CRAM input needs a local reference (-R {} is remote)", r.display())));
+            }
+        }
+        return Ok(reader);
+    }
+    {
         if !path.is_file() { return Err(Error::msg(format!("input file {} does not exist or is not a file", path.display()))); }
         // a SAM text file cannot be indexed, whatever .bai lies next to it (htslib aborts when it seeks in one)
         let mut magic = [0u8; 4];
@@ -286,7 +304,7 @@ pub fn open_indexed(path: &Path, reference: Option<&Path>) -> Result<bam::Indexe
         Some(crai) => bam::IndexedReader::from_path_and_index(path, crai.as_path()),
         None => bam::IndexedReader::from_path(path),
     }.map_err(|e| Error::msg(format!("cannot open {} with its index: {}", path.display(), e)))?;
-    if let Some(r) = reference {
+    if let Some(r) = reference.filter(|r| !m2_core::remote::is_remote_path(r)) {
         // only CRAM decoding uses it; harmless for BAM
         reader.set_reference(r).map_err(|e| Error::msg(format!("cannot use reference {} for {}: {}", r.display(), path.display(), e)))?;
     }

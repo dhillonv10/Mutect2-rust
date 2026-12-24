@@ -71,7 +71,7 @@ impl OutOpts {
     }
 
     pub fn from_env() -> OutOpts {
-        Self::from_args(&std::env::args().collect::<Vec<_>>())
+        Self::from_args(&crate::argv::args().collect::<Vec<_>>())
     }
 
     /// The VCF output stream (`.gz`: block-gzipped).

@@ -34,6 +34,15 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 impl Reference {
     pub fn open<P: AsRef<Path>>(fasta: P) -> Result<Reference> {
         let path = fasta.as_ref().to_path_buf();
+        if let Some(url) = path.to_str().filter(|s| m2_core::remote::is_remote(s)) {
+            // gs://, s3://, http(s)://: the index is fetched, contigs are read with range requests when needed
+            let fai_url = m2_core::remote::index_candidates(url, &["fai"]).remove(0);
+            let text = m2_core::remote::read_all(&fai_url).map_err(|e| Error::msg(format!("reference index: {e} (the reference must be indexed: samtools faidx)")))?;
+            let text = String::from_utf8(text).map_err(|_| Error::msg(format!("{fai_url} is not text")))?;
+            let mut magic = [0u8; 2];
+            let n = m2_core::remote::RawFile::open(url).and_then(|mut f| f.read(&mut magic)).map_err(|e| Error::msg(e.to_string()))?;
+            return Self::from_fai_text(path.clone(), &text, &fai_url, n == 2 && magic == [0x1f, 0x8b]);
+        }
         if !path.is_file() { return Err(Error::msg(format!("reference FASTA {} does not exist or is not a file", path.display()))); }
         let fai = with_suffix(&path, ".fai");
         if !fai.is_file() {
@@ -49,6 +58,10 @@ impl Reference {
             }
         }
         let text = std::fs::read_to_string(&fai).map_err(|e| Error::msg(format!("cannot read {}: {}", fai.display(), e)))?;
+        Self::from_fai_text(path, &text, &fai.display().to_string(), compressed)
+    }
+
+    fn from_fai_text(path: PathBuf, text: &str, fai: &str, compressed: bool) -> Result<Reference> {
         let mut entries = Vec::new();
         for line in text.lines() {
             let f: Vec<&str> = line.split('\t').collect();
@@ -56,7 +69,7 @@ impl Reference {
             let p = |s: &str| s.parse::<u64>().map_err(|_| Error::msg(format!("bad .fai line: {}", line)));
             entries.push(FaiEntry { name: f[0].to_string(), len: p(f[1])?, offset: p(f[2])?, line_bases: p(f[3])?, line_width: p(f[4])? });
         }
-        if entries.is_empty() { return Err(Error::msg(format!("reference index {} lists no sequences", fai.display()))); }
+        if entries.is_empty() { return Err(Error::msg(format!("reference index {} lists no sequences", fai))); }
         let dict = SeqDict { names: entries.iter().map(|e| e.name.clone()).collect(), lengths: entries.iter().map(|e| e.len as i64).collect() };
         Ok(Reference { path, entries, dict, compressed, cached: None })
     }
@@ -85,14 +98,27 @@ impl Reference {
         for (i, t) in table.iter_mut().enumerate() { *t = normalize_reference_base(i as u8); }
         if self.compressed {
             if e.len == 0 { return Ok(Vec::new()); }
-            let reader = rust_htslib::faidx::Reader::from_path(&self.path).map_err(|x| Error::msg(format!("cannot open compressed reference {}: {}", self.path.display(), x)))?;
+            let reader = match self.path.to_str().filter(|s| m2_core::remote::is_remote(s)) {
+                Some(url) => m2_core::remote::faidx_reader(url).map_err(|x| Error::msg(x.to_string()))?,
+                None => rust_htslib::faidx::Reader::from_path(&self.path).map_err(|x| Error::msg(format!("cannot open compressed reference {}: {}", self.path.display(), x)))?,
+            };
             let mut seq = reader.fetch_seq(name, 0, e.len as usize - 1).map_err(|x| Error::msg(format!("cannot read contig {} from {}: {}", name, self.path.display(), x)))?;
             if seq.len() as u64 != e.len { return Err(Error::msg(format!("reference contig {} is truncated", name))); }
             for b in seq.iter_mut() { *b = table[*b as usize]; }
             return Ok(seq);
         }
-        let mut f = std::fs::File::open(&self.path).map_err(|x| Error::msg(format!("cannot open {}: {}", self.path.display(), x)))?;
-        f.seek(SeekFrom::Start(e.offset)).map_err(|x| Error::msg(x.to_string()))?;
+        let mut f: Box<dyn std::io::Read> = match self.path.to_str().filter(|s| m2_core::remote::is_remote(s)) {
+            Some(url) => {
+                let mut f = m2_core::remote::RawFile::open(url).map_err(|x| Error::msg(x.to_string()))?;
+                f.seek_to(e.offset).map_err(|x| Error::msg(x.to_string()))?;
+                Box::new(f)
+            }
+            None => {
+                let mut f = std::fs::File::open(&self.path).map_err(|x| Error::msg(format!("cannot open {}: {}", self.path.display(), x)))?;
+                f.seek(SeekFrom::Start(e.offset)).map_err(|x| Error::msg(x.to_string()))?;
+                Box::new(f)
+            }
+        };
         let n_lines = if e.line_bases == 0 { 0 } else { e.len.div_ceil(e.line_bases) };
         let raw_len = e.len + n_lines * (e.line_width.saturating_sub(e.line_bases));
         let mut raw = vec![0u8; raw_len as usize];

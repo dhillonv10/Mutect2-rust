@@ -280,7 +280,8 @@ pub struct BamoutHeader {
 pub fn read_header_texts(bam_paths: &[String]) -> Result<Vec<String>, String> {
     use rust_htslib::bam::Read as _;
     bam_paths.iter().map(|p| {
-        let r = rust_htslib::bam::Reader::from_path(p).map_err(|e| format!("{p}: {e}"))?;
+        let r = if m2_core::remote::is_remote(p) { m2_core::remote::bam_reader(p).map_err(|e| e.to_string())? }
+                else { rust_htslib::bam::Reader::from_path(p).map_err(|e| format!("{p}: {e}"))? };
         Ok(String::from_utf8_lossy(r.header().as_bytes()).to_string())
     }).collect()
 }

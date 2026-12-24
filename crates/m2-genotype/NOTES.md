@@ -47,7 +47,9 @@ pub fn header_lines(..) -> Vec<String>; pub fn format_record(&rec, contig_name) 
 pub fn write_stats(path, callable_sites: u64) / format_stats(callable_sites)      // "<out>.vcf.stats", GATK format
 
 // resources.rs
-pub struct VcfSites; ::open(path, &seq_dict) (plain / gzip / bgzip VCF, sites + AF only, all in memory), ::from_reader;
+pub struct VcfSites; ::open(path, &seq_dict) (plain / gzip / bgzip VCF, sites + AF only; in memory, or read on demand
+    through the tabix index for a large or remote file, see "Resources read on demand"), ::open_within, ::open_on_demand,
+    ::from_reader; .records_overlapping(tid, start, end) -> RecordSet, .next_covered_locus, .describe();
     implements GermlineResource and PanelOfNormals
 pub struct ActiveRegionResources { germline_resource: Option<Arc<VcfSites>>, panel_of_normals: Option<Arc<VcfSites>> }
     implements m2_active::LocusResources (records OVERLAPPING a locus, as Mutect2Engine.isActive queries them)
@@ -291,3 +293,45 @@ and 12 groups of GATK 4.6.1.0.
   * `--mutect3-training-mode` also makes every site that passes the tumor log odds active
     (`m2-active`, `Params::mutect3_training_mode`): the `--assembly-region-out` file of a DREAM 4 T/N run is
     byte-identical to GATK's (40,374 lines; 26,726 lines differ from the run without the flag).
+
+## Resources read on demand (stage 8, `src/resources.rs`)
+
+`VcfSites` holds a resource in one of three ways that answer every query identically:
+
+* all records in memory (a small or unindexed file without intervals);
+* the records near the traversal intervals (`open_within`, small or unindexed file);
+* nothing up front (`Lazy`): a block-gzipped file of `LAZY_MIN_BYTES` (32 MB) or more with a `.tbi`, and every
+  remote file with a `.tbi`, is read in chunks of `CHUNK_BP` (262,144) bases through the index when a query needs
+  them. A chunk holds every record OVERLAPPING its range (so a record spanning a boundary is in both chunks) sorted
+  by start with file order among equal starts, which is the order of the in-memory table. A cache keeps
+  4 chunks per core (at least 32) and drops the least recently used one. Readers come from a pool (one per
+  thread that loads at the same moment).
+
+Why each query is unchanged: `starting_at(pos)` and `overlapping(pos)` look only at the chunk of `pos`, which
+contains all records touching `pos`. `records_overlapping(start, end)` walks the chunks of the range and takes
+from every chunk after the first only the records that begin inside it. `next_covered_locus` searches the chunk of
+`pos` and then streams the rest of the contig straight from the file up to the first accepted record;
+`ActiveRegionResources` remembers the last answer, which also answers every later question up to that locus.
+The active-region side keeps its current chunk per traversal (`Cursor`), so a walk along a contig takes the
+cache lock once per chunk.
+
+`M2_RESOURCE_LAZY_MIN_BYTES`, `M2_RESOURCE_CHUNK_BP` and `M2_RESOURCE_CACHE_CHUNKS` override the three numbers
+(tests force tiny chunks and a cache of 1-3 chunks). None changes the output.
+
+Checked against GATK 4.6.1.0 (`tests/resource_windows.rs` for the queries; the realism cases
+`resource_on_demand*` through the binary):
+
+* b37, 9 configurations (germline, PoN, `--alleles` with and without `--force-call-filtered-alleles`,
+  `--genotype-germline-sites --genotype-pon-sites`, with and without `-L`, tumor-only and tumor-normal), each in
+  three modes (in memory / on demand / on demand with chunks of 777-3001 bases and 1-2 chunks kept): 27 runs
+  identical to GATK.
+* hg38 with the full gnomAD (3.2 GB) and the 1000 Genomes panel, the 8 configurations of
+  `benchmarks/realism/c3.sh`: 24 runs identical. Reading on demand was also faster than loading the records near
+  the intervals (0.8 s instead of 4.0 s for 1.2 Mb), which is why it no longer depends on `-L`.
+* genome-wide: `-L chr1 ... -L chrY -L chrM` (3.1 Gb) on a 33 MB tumor-normal extract: identical (6 records and
+  the stats file); GATK 501 s, the port 7.8 s, peak 2.1 GB. Without any `-L` GATK runs out of heap in the decoy
+  contigs (6 GB and 11 GB heaps tried); the records it wrote before are the port's.
+
+Not done: a large resource without a `.tbi` (plain text with a Tribble `.idx`, as in the b37 best-practices
+bucket, or gzip without index) is still loaded whole; `CreateSomaticPanelOfNormals --germline-resource` keeps
+24 bytes per record of its resource.

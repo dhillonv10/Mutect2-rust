@@ -167,6 +167,8 @@ enum AnyReference { Plain(m2_core::reference::Reference), Compressed(m2_active::
 
 impl AnyReference {
     fn open(path: &str) -> Res<AnyReference> {
+        // a remote reference goes through the reader that knows range requests
+        if m2_core::remote::is_remote(path) { return Ok(AnyReference::Compressed(m2_active::reference::Reference::open(path)?)); }
         let mut magic = [0u8; 2];
         let n = std::io::Read::read(&mut std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?, &mut magic)?;
         Ok(if n == 2 && magic == [0x1f, 0x8b] { AnyReference::Compressed(m2_active::reference::Reference::open(path)?) } else { AnyReference::Plain(m2_core::reference::Reference::open(path)?) })
@@ -193,7 +195,7 @@ impl m2_filter::engine::RefSource for AnyReference {
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
     let argv: Vec<String> = crate::tool_args::argv();
-    match std::env::args().nth(1).as_deref() {
+    match crate::argv::args().nth(1).as_deref() {
         Some("FilterMutectCalls") => Some(filter_mutect_calls(&argv)),
         Some("LearnReadOrientationModel") => Some(learn_read_orientation_model(&argv)),
         _ => None,

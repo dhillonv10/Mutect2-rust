@@ -205,10 +205,13 @@ open difference 2 below (`23f1a13`).
 
 None of these changes a call on input that both programs accept. They are differences in what is accepted.
 
-1. **Large resource without `-L`.** Without intervals, `--germline-resource`, `--panel-of-normals` and
-   `--alleles` are still loaded whole, about 200 bytes per record.
-   Reproducer: `mutect2-rs Mutect2 -R Homo_sapiens_assembly38.fasta.gz -I hcc1143_T.slice.bam
-   --germline-resource af-only-gnomad.hg38.vcf.gz -O x.vcf` is killed at 12 GB. Workaround: give `-L`.
+1. *(closed in stage 8)* **Large resource without `-L`.** `--germline-resource`, `--panel-of-normals` and
+   `--alleles` were loaded whole without intervals (about 200 bytes per record), and
+   `mutect2-rs Mutect2 -R Homo_sapiens_assembly38.fasta.gz -I hcc1143_T.slice.bam --germline-resource
+   af-only-gnomad.hg38.vcf.gz -O x.vcf` was killed at 12 GB. A block-gzipped file of 32 MB or more with a tabix
+   index is now read on demand in chunks of 262,144 bases, of which the least recently used are dropped; the
+   reproducer runs in 159 s with a peak of 1.6 GB (59,031 records). What remains: a large resource without a
+   `.tbi` (GATK refuses it for lack of an index) is still loaded whole.
 2. *(closed in the final pass)* **Read-filter arguments in the locus-walker tools.** `--read-filter` / `-RF`,
    `-XRF`, `-DF`, `--disable-tool-default-read-filters` and the arguments of the filters are now accepted by
    GetPileupSummaries, CollectF1R2Counts and GetNormalArtifactData, and `CreateSomaticPanelOfNormals` takes

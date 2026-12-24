@@ -25,7 +25,9 @@ m2-bwa = { path = "../m2-bwa", default-features = false }
 m2-mito = { path = "../m2-mito" }
 
 [features]
-default = ["bwa"]
+default = ["bwa", "remote"]
+# gs://, s3:// and http(s):// inputs: builds libcurl and OpenSSL into htslib (needs perl and make at build time)
+remote = ["m2-core/remote"]
 # in-process BWA-MEM for FilterAlignmentArtifacts (compiles the vendored Apache-2.0 bwa C sources of crates/m2-bwa)
 bwa = ["m2-realign/bwa", "m2-bwa/vendored-bwa"]
 

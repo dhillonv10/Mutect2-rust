@@ -218,6 +218,8 @@ struct ChunkCache {
 /// A tabix-indexed file read on demand.
 struct Lazy {
     path: PathBuf,
+    /// for a remote file: the local copy of its index
+    remote_index: Option<PathBuf>,
     seq_dict: SeqDict,
     /// idle readers; every load takes one (or opens another) and puts it back
     readers: Mutex<Vec<rust_htslib::tbx::Reader>>,
@@ -233,12 +235,19 @@ impl std::fmt::Debug for Lazy {
 }
 
 impl Lazy {
-    fn open(p: &Path, seq_dict: &SeqDict, chunk_bp: Option<i64>, capacity: Option<usize>) -> Option<Lazy> {
-        let reader = rust_htslib::tbx::Reader::from_path(p).ok()?;
+    fn new_reader(path: &Path, remote_index: Option<&Path>) -> io::Result<rust_htslib::tbx::Reader> {
+        match remote_index {
+            Some(index) => m2_core::remote::tabix_reader(&path.to_string_lossy(), index),
+            None => rust_htslib::tbx::Reader::from_path(path).map_err(|e| io::Error::other(format!("{}: {e}", path.display()))),
+        }
+    }
+
+    fn open(p: &Path, remote_index: Option<PathBuf>, seq_dict: &SeqDict, chunk_bp: Option<i64>, capacity: Option<usize>) -> Option<Lazy> {
+        let reader = Self::new_reader(p, remote_index.as_deref()).ok()?;
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
         let capacity = capacity.or(env_number("M2_RESOURCE_CACHE_CHUNKS").map(|n| n as usize)).unwrap_or((4 * threads).max(32)).max(1);
         let chunk_bp = chunk_bp.or(env_number("M2_RESOURCE_CHUNK_BP").map(|n| n as i64)).unwrap_or(CHUNK_BP).max(1);
-        Some(Lazy { chunk_bp, path: p.to_path_buf(), seq_dict: SeqDict { names: seq_dict.names.clone(), lengths: seq_dict.lengths.clone() }, readers: Mutex::new(vec![reader]),
+        Some(Lazy { chunk_bp, remote_index, path: p.to_path_buf(), seq_dict: SeqDict { names: seq_dict.names.clone(), lengths: seq_dict.lengths.clone() }, readers: Mutex::new(vec![reader]),
                     cache: Mutex::new(ChunkCache::default()), capacity })
     }
 
@@ -246,7 +255,7 @@ impl Lazy {
         let idle = self.readers.lock().unwrap().pop();
         let mut reader = match idle {
             Some(r) => r,
-            None => rust_htslib::tbx::Reader::from_path(&self.path).unwrap_or_else(|e| panic!("{}: {e}", self.path.display())),
+            None => Self::new_reader(&self.path, self.remote_index.as_deref()).unwrap_or_else(|e| panic!("{e}")),
         };
         // a read error in the middle of a run cannot be returned through the query interfaces: stop, as GATK does
         let r = f(&mut reader).unwrap_or_else(|e| panic!("cannot read {}: {e}", self.path.display()));
@@ -346,6 +355,16 @@ impl VcfSites {
     }
 
     fn open_impl(p: &Path, seq_dict: &SeqDict, windows: Option<&Windows>) -> io::Result<VcfSites> {
+        if let Some(url) = p.to_str().filter(|s| m2_core::remote::is_remote(s)) {
+            // gs://, s3://, http(s)://: with a tabix index the records are read on demand with range requests
+            // whatever the size; any other file is copied and then read like a local one
+            let tbi = m2_core::remote::index_candidates(url, &["tbi"]).remove(0);
+            if let Some(index) = m2_core::remote::localize_first(&[tbi]) {
+                if let Some(lazy) = Lazy::open(p, Some(index), seq_dict, None, None) { return Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(lazy)) }); }
+            }
+            let local = m2_core::remote::localize(url)?;
+            return Self::open_impl(&local, seq_dict, windows);
+        }
         let mut magic = [0u8; 2];
         let mut file = std::fs::File::open(p)?;
         let n = file.read(&mut magic)?;
@@ -356,7 +375,7 @@ impl VcfSites {
             // with or without intervals: on the hg38 gnomAD, reading on demand is also faster than loading the
             // records near a few megabases of intervals up front
             if has_index && file.metadata()?.len() >= env_number("M2_RESOURCE_LAZY_MIN_BYTES").unwrap_or(LAZY_MIN_BYTES) {
-                if let Some(lazy) = Lazy::open(p, seq_dict, None, None) { return Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(lazy)) }); }
+                if let Some(lazy) = Lazy::open(p, None, seq_dict, None, None) { return Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(lazy)) }); }
             }
             if let (Some(w), true) = (windows, has_index) {
                 if let Some(sites) = Table::from_tabix(p, seq_dict, w)? { return Ok(VcfSites { table: sites, lazy: None }); }
@@ -374,7 +393,7 @@ impl VcfSites {
     /// decides by itself.
     pub fn open_on_demand<P: AsRef<Path>>(path: P, seq_dict: &SeqDict, chunk_bp: Option<i64>, capacity: Option<usize>) -> io::Result<VcfSites> {
         let p = path.as_ref();
-        let lazy = Lazy::open(p, seq_dict, chunk_bp, capacity).ok_or_else(|| io::Error::other(format!("{}: not a block-gzipped file with a tabix index", p.display())))?;
+        let lazy = Lazy::open(p, None, seq_dict, chunk_bp, capacity).ok_or_else(|| io::Error::other(format!("{}: not a block-gzipped file with a tabix index", p.display())))?;
         Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(lazy)) })
     }
 
