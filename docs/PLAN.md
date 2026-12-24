@@ -9,8 +9,8 @@ updated, pushed. Nothing is started in parallel with a running stage.
 
 | # | Stage | Branch | State |
 |---|---|---|---|
-| 1 | Companion tools | `p3/tools` | in progress |
-| 2 | Engine surface: all read filters, annotations, remaining arguments | `p3/cli` | paused, partial WIP commit |
+| 1 | Companion tools | `p3/tools` | done, merged |
+| 2 | Engine surface: all read filters, annotations, remaining arguments | `p3/cli` | in progress |
 | 3 | Caller engine A: linked de Bruijn graph, pileup detection, small assembly/likelihood arguments | `p3/graph` | paused, partial WIP commit |
 | 4 | FilterAlignmentArtifacts and mitochondria tools; first run on real chrM data | `p3/faa` | paused, partial WIP commit |
 | 5 | Realism campaign (no new features; find and fix bugs) | `p3/realism` | paused, barely started |
