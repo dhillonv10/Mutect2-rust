@@ -19,9 +19,11 @@ fn boxed(e: Box<dyn std::error::Error + Send + Sync>) -> Box<dyn std::error::Err
     e.to_string().into()
 }
 
+const TOOLS: &[&str] = &["CalculateContamination", "GatherPileupSummaries", "GetPileupSummaries", "CollectF1R2Counts", "GetNormalArtifactData", "GatherNormalArtifactData", "MergeMutectStats", "CreateSomaticPanelOfNormals", "IndexFeatureFile"];
+
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
-    let argv: Vec<String> = std::env::args().skip(2).collect();
+    let argv = match crate::tool_args::drop_engine_args(&std::env::args().skip(2).collect::<Vec<_>>()) { Ok(a) => a, Err(e) => return std::env::args().nth(1).filter(|t| TOOLS.contains(&t.as_str())).map(|_| Err(e)) };
     match std::env::args().nth(1).as_deref() {
         Some("CalculateContamination") => Some(calculate_contamination(&argv)),
         Some("GatherPileupSummaries") => Some(gather_pileup_summaries(&argv)),

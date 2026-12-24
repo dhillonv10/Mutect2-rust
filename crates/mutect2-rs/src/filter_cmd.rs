@@ -192,7 +192,7 @@ impl m2_filter::engine::RefSource for AnyReference {
 
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
-    let argv: Vec<String> = std::env::args().skip(2).collect();
+    let argv: Vec<String> = crate::tool_args::argv();
     match std::env::args().nth(1).as_deref() {
         Some("FilterMutectCalls") => Some(filter_mutect_calls(&argv)),
         Some("LearnReadOrientationModel") => Some(learn_read_orientation_model(&argv)),

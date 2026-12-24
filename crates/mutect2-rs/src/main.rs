@@ -23,6 +23,7 @@ mod side;
 mod filter_cmd;
 mod faa_cmd;
 // companion tools (GetPileupSummaries, CalculateContamination, ...)
+mod tool_args;
 mod tools_cmd;
 // [tools] bgzip/tabix/md5/sites-only output plumbing
 mod out_cmd;
