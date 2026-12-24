@@ -47,12 +47,10 @@ pub fn split_variant_context_to_events(tid: i32, start: i64, ref_allele: &[u8], 
         return;
     }
     for alt in alt_alleles {
-        if alt.as_slice() == b"*" || would_be_symbolic_allele(alt) {
-            // trimAlleles leaves symbolic records alone
-            if usable(ref_allele, alt) { out.push(Event::new(tid, start, ref_allele, alt)); }
-            continue;
-        }
         if ref_allele == alt.as_slice() { continue; }
+        // NOTE: a `*` or symbolic ALT is not left alone: `trimAlleles` normalizes the remaining sequences, i.e. the
+        // reference allele by itself, which is right-trimmed down to its first base (`T...A -> *` becomes `T -> *`,
+        // no longer an indel for `AssemblyRegionTrimmer`).
         let (trimmed, new_start) = vcutils::trim_alleles(&[VAllele::reference(ref_allele), VAllele::alt(alt)], start, false, true);
         if usable(&trimmed[0].bases, &trimmed[1].bases) { out.push(Event::new(tid, new_start, &trimmed[0].bases, &trimmed[1].bases)); }
     }
@@ -73,4 +71,27 @@ fn alleles_are_consistent(ref1: &[u8], alt1: &[u8], ref2: &[u8], alt2: &[u8]) ->
 /// of the merged context (`alt_alleles`, with reference allele `ref_allele`), is it forced?
 pub fn alleles_consistent_with_given_alleles(given_alleles: &[Event], ref_allele: &[u8], alt_alleles: &[&VAllele]) -> Vec<bool> {
     alt_alleles.iter().map(|a| given_alleles.iter().any(|ga| alleles_are_consistent(&ga.ref_allele, &ga.alt_allele, ref_allele, &a.bases))).collect()
+}
+
+#[cfg(test)]
+mod span_del_tests {
+    use super::*;
+
+    /// Regression (found with `--alleles very-small-gnomad.vcf` on NA12878 20:10036000-10039000): GATK's
+    /// `splitVariantContextToBiallelics` right-trims the reference allele of a multi-allelic record's `*`
+    /// (or symbolic) alternative to one base, so the event is not an indel and gets SNP padding in
+    /// `AssemblyRegionTrimmer`. A biallelic record is not trimmed.
+    #[test]
+    fn span_del_of_multiallelic_record_is_trimmed_to_one_reference_base() {
+        let mut out = Vec::new();
+        split_variant_context_to_events(0, 10037110, b"TGATAGATAGATAGATGATA", &[b"TGATAGATAGATGATA".to_vec(), b"*".to_vec()], &mut out);
+        assert_eq!(out.len(), 2);
+        assert_eq!((out[0].start, out[0].ref_allele.as_slice(), out[0].alt_allele.as_slice()), (10037110, b"TGATA".as_slice(), b"T".as_slice()));
+        assert_eq!((out[1].start, out[1].ref_allele.as_slice(), out[1].alt_allele.as_slice()), (10037110, b"T".as_slice(), b"*".as_slice()));
+        assert!(!out[1].is_indel());
+
+        let mut out = Vec::new();
+        split_variant_context_to_events(0, 100, b"TGATA", &[b"*".to_vec()], &mut out);
+        assert_eq!((out[0].ref_allele.as_slice(), out[0].alt_allele.as_slice()), (b"TGATA".as_slice(), b"*".as_slice()));
+    }
 }
