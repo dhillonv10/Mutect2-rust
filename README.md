@@ -132,10 +132,12 @@ Each feature was compared with GATK 4.6.1.0 run with the same arguments. "Identi
 | F1R2 collection | `--f1r2-tar-gz`, `--f1r2-median-mq`, `--f1r2-min-bq`, `--f1r2-max-depth` | DREAM 1-4 (tumor-normal and tumor-only), NA12878 exome chr21, HCC1143 interval, multi-tumor | alt tables and ref histograms identical; alt histograms identical up to column order, which GATK itself does not keep stable |
 | CRAM and compressed FASTA | `-I x.cram`, `-R x.fa.gz` | DREAM pairs 1 and 4 and an HCC1143 interval as CRAM 3.0 | identical. GATK 4.6.1.0 refuses CRAM 3.1; those files were checked against the BAM results instead |
 | Force-calling | `--alleles`, `--force-call-filtered-alleles` | 14 runs (78-1,795 records) with called, uncalled, indel, MNP, multi-allelic, filtered and boundary alleles | identical |
-| Mitochondria mode | `--mitochondria-mode` | DREAM, NA12878 and HCC1143 nuclear intervals; synthetic `OA`-tagged reads | identical. No real mitochondrial data was available |
+| Mitochondria mode | `--mitochondria-mode` | DREAM, NA12878 and HCC1143 nuclear intervals; synthetic `OA`-tagged reads | identical; also on three real chrM BAMs from the GATK test data (see "Mitochondria tools") |
 | Reference confidence | `-ERC GVCF`, `-ERC BP_RESOLUTION`, `--gvcf-lod-band`, `--minimum-allele-fraction` | 14 runs, 223,654 records | identical |
 | Assembled-haplotype BAM | `--bam-output`, `--bam-writer-type`, `--create-output-bam-index` | 13 runs, 407,141 BAM records | header and every decoded record identical; BAM bytes are not (different compressor) |
 | Other caller arguments | about 70 thresholds, assembly, likelihood, read-filter and interval options (see `--help`) | about 100 runs with non-default values | identical |
+| Alignment-artifact filter | `FilterAlignmentArtifacts` subcommand (all tool-specific arguments, `-L`), `BwaMemIndexImageCreator` subcommand; BWA-MEM compiled in from the same Apache-2.0 bwa sources GATK's JNI library uses (cargo feature `bwa`, on by default) | 14 runs on DREAM 1-4, HCC1143 and NA12878 WGS/exome with a chr20+21 image and a 1 Mb image, default and non-default options: 14,594 records, 311 given the `alignment` filter; 6,000 query sequences (three option sets) also aligned through GATK's own JNI library | 12 runs identical; 1 record differs in each of the other 2 (see caveats). Alignments identical. Image identical except pointer bytes that also differ between GATK runs |
+| Mitochondria tools | `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` subcommands | 42 tool runs on 6 VCFs (6-1,698 records); 5 chains call, filter, NuMT, low-het on real chrM reads (GATK test BAMs, 4-34 records each) | identical, every intermediate file |
 | Combinations | mitochondria + GVCF, `--alleles` + GVCF or bamout, CRAM + bamout, F1R2 + GVCF, and others | 19 runs | identical |
 | Full chains | call with F1R2, learn priors, filter; and mitochondria call, filter | DREAM pair 4, HCC1143 pair, NA12878, HCC1143 | every intermediate and final file identical to the all-GATK chain |
 
@@ -146,7 +148,10 @@ Known caveats of these features:
 - **Bamout haplotype order depends on GATK's Java version.** The default matches Java 19 and later (checked with Java 21); `--bamout-java-version 17` selects the older order and was not checked against a real Java 17.
 - **`-ERC` works with a single sample only**, as in GATK.
 - **`--independent-mates`:** GATK orders read pairs by an internal hash that cannot be reproduced; the two test runs were identical, but last-digit differences are possible elsewhere.
-- **Untested inputs:** symbolic or `*` alleles in `--alleles` and in `FilterMutectCalls` input, more than one contamination table, real mitochondrial data.
+- **`FilterAlignmentArtifacts` ties:** when a variant's reads form two or more unitigs and several BWA alignments have the same score, GATK picks among them in the iteration order of hash sets keyed by object identity. That order depends on what the JVM did before (the same record changed its filter in GATK when only `-L` changed). The port takes candidates in BWA output order instead. 2 of 14,594 compared records differ for this reason (one `alignment` filter, one `NALIGNS` value).
+- **`FilterAlignmentArtifacts` scope:** `--bam-output` is not ported (the re-assembly and PairHMM step GATK runs there only feeds that file, never the VCF), and of the engine-level arguments only `-L` is accepted. x86-64 only (bwa's SSE2 code), as GATK's native library.
+- **Mitochondria data:** the real chrM inputs are small GATK test BAMs (at most 34 records per run). The steps of the GATK mitochondria workflow that are not Mutect2-specific (`VariantFiltration` with the blacklist mask, `LeftAlignAndTrimVariants`, `SelectVariants`, Picard liftover and merge) are not ported.
+- **Untested inputs:** symbolic or `*` alleles in `--alleles` and in `FilterMutectCalls` input, more than one contamination table.
 - The filtered VCF header carries `##Mutect2RsCommandLine` instead of `##GATKCommandLine`; `FilterMutectCalls` takes no `-L`.
 
 ## How it was validated
@@ -163,6 +168,7 @@ Each stage was ported from the GATK/htsjdk Java source and checked against the r
 | `m2-genotype` | `SomaticGenotypingEngine`, Mutect2 annotations, phasing, VCF/stats writers | records byte-identical |
 | `m2-refconf`, `m2-bamout` | reference-confidence model, GVCF block writer, `HaplotypeBAMWriter` | see the feature table |
 | `m2-filter` | `FilterMutectCalls`, somatic clustering model, `LearnReadOrientationModel`, the Java maths they rely on | see the feature table |
+| `m2-bwa`, `m2-realign`, `m2-mito` | `gatk-bwamem-jni` (`BwaMemIndex`, `BwaMemAligner`), `BwaMemIndexImageCreator`, `FilterAlignmentArtifacts`, `RealignmentEngine`, `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` | see the feature table |
 | `mutect2-rs` | the threaded command-line pipeline and argument parser | end-to-end runs above |
 
 `cargo test --release --workspace` runs 129 test functions (most are fixture-driven differential tests whose expected values were produced by the GATK jar). Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
@@ -180,7 +186,7 @@ python3 benchmarks/make_figures.py
 ## Scope and limitations
 
 - **Ported:** Mutect2 for Illumina-style short reads (tumor-only, tumor-normal, multiple tumors/normals) with the features in the table above, `FilterMutectCalls` and `LearnReadOrientationModel`.
-- **Not ported:** `FilterAlignmentArtifacts`, GenomicsDB input for `CreateSomaticPanelOfNormals`, a Tribble `.idx` for uncompressed VCF output, flow-based and DRAGEN modes, the linked de Bruijn graph, pileup detection, Mutect3 dataset output, `--read-filter` and four of the twelve default filters in `--disable-read-filter`, non-default annotations other than `OriginalAlignment`, `--interval-set-rule`/`--interval-merging-rule`, inputs whose BAMs have different sequence dictionaries.
+- **Not ported:** `FilterAlignmentArtifacts --bam-output`, GenomicsDB input for `CreateSomaticPanelOfNormals`, a Tribble `.idx` for uncompressed VCF output, flow-based and DRAGEN modes, the linked de Bruijn graph, pileup detection, Mutect3 dataset output, `--read-filter` and four of the twelve default filters in `--disable-read-filter`, non-default annotations other than `OriginalAlignment`, `--interval-set-rule`/`--interval-merging-rule`, inputs whose BAMs have different sequence dictionaries.
 - **Validation breadth:** only human b37 chr20/21 data from five sample sets was compared with GATK. Other genomes, contigs and read technologies are untested.
 - **Hardware:** bit-identity with GATK's default native PairHMM was established on an AVX-512 machine. The kernel variant that models GATK on AVX2-only CPUs could not be checked against real GATK output; `--pair-hmm-implementation LOGLESS_CACHING` reproduces GATK's Java kernel (to 1 ulp).
 - **Downsampling path:** the DREAM BAMs never trigger the default 50-reads-per-start downsampler; that code path was verified against GATK by forcing a lower threshold at the traversal stage, not through a default end-to-end run known to exercise it.
@@ -191,3 +197,5 @@ python3 benchmarks/make_figures.py
 ## License and attribution
 
 This is a derivative work of the [Genome Analysis Toolkit](https://github.com/broadinstitute/gatk) (Copyright Broad Institute, Apache License 2.0) and is distributed under the same license (see `LICENSE`). It is not affiliated with or endorsed by the Broad Institute. Test fixtures were generated with GATK 4.6.1.0 from data in the GATK repository.
+
+`crates/m2-bwa/vendor/bwa` holds unmodified source files of [BWA](https://github.com/lh3/bwa) by Heng Li, taken from its `Apache2` branch at commit `cb950614` (Apache License 2.0, some files MIT; see `LICENSE.txt` and the file headers there). That is the commit GATK's `gatk-bwamem-jni` 1.0.4 builds. It is not the GPL-3 master branch of BWA. `crates/m2-bwa/vendor/shim/m2bwa_shim.c` is adapted from `gatk-bwamem-jni` (BSD 3-Clause, Broad Institute; licence text next to it). Building with `--no-default-features` leaves all of this out; `FilterAlignmentArtifacts` then reports that BWA-MEM is not built in.

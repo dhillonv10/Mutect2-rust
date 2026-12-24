@@ -205,6 +205,14 @@ pub fn run_low_heteroplasmy_filter(input: &VcfFile, max_allowed_low_hets: i64, e
 mod tests {
     use super::*;
 
+    /// the cases of GATK's NuMTFilterToolTest.cutoffData
+    #[test]
+    fn max_alt_depth_cutoff() {
+        for (coverage, copies, expected) in [(10.0, 4.0, 31), (10.0, 5.0, 37), (22.0, 3.0, 47), (22.0, 4.0, 60), (22.0, 5.0, 73), (25.0, 3.0, 52), (25.0, 4.0, 67), (25.0, 5.0, 82), (27.0, 3.0, 56), (27.0, 4.0, 72), (27.0, 5.0, 87)] {
+            assert_eq!(get_max_alt_depth_cutoff(copies, coverage), expected, "{coverage} {copies}");
+        }
+    }
+
     #[test]
     fn filter_column() {
         assert_eq!(add_filter("PASS", "possible_numt"), "possible_numt");
