@@ -35,6 +35,9 @@ pub struct ComposeArgs {
     pub interval_padding: i64,
     pub interval_exclusion_padding: i64,
     pub interval_rules: IntervalRules,
+    /// `--sequence-dictionary`: its `@SQ` lines go into the table instead of those of the reference's `.dict`
+    /// (same contigs required)
+    pub sequence_dictionary: Option<PathBuf>,
     /// the `commandLine` annotation of `summary.txt`
     pub command_line: String,
 }
@@ -44,7 +47,7 @@ impl Default for ComposeArgs {
         ComposeArgs {
             reference: PathBuf::new(), output: PathBuf::new(), decimation: "DEFAULT".to_string(), generate_sites_text_output: false, max_period: 8, max_repeats: 20,
             intervals: Vec::new(), exclude_intervals: Vec::new(), interval_padding: 0, interval_exclusion_padding: 0, interval_rules: Default::default(),
-            command_line: String::new(),
+            sequence_dictionary: None, command_line: String::new(),
         }
     }
 }
@@ -163,7 +166,10 @@ pub fn run_compose_str_table(a: &ComposeArgs) -> Res<ComposeSummary> {
     let reference = Reference::open(&a.reference).map_err(|e| e.to_string())?;
     let dict = reference.dict().clone();
     // reference.dict: the dictionary of the reference, i.e. the .dict next to the FASTA
-    let dict_text = crate::calibrate_dragstr::dictionary_path_of(&a.reference).and_then(|p| std::fs::read_to_string(p).ok());
+    let dict_text = match &a.sequence_dictionary {
+        Some(p) => Some(crate::calibrate_dragstr::master_dictionary_text(p, &dict)?),
+        None => crate::calibrate_dragstr::dictionary_path_of(&a.reference).and_then(|p| std::fs::read_to_string(p).ok()),
+    };
     if dict_text.is_none() {
         summary.warnings.push(format!("no sequence dictionary (.dict) found for {}: reference.dict is written from the FASTA index, without the attributes a .dict would have (GATK requires the .dict)", a.reference.display()));
     }

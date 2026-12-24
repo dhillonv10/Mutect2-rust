@@ -14,6 +14,8 @@ lists them.
 | `MergeMutectStats` | `walkers.rs` | `MergeMutectStats` |
 | `CreateSomaticPanelOfNormals` | `pon.rs` | `CreateSomaticPanelOfNormals` |
 | `IndexFeatureFile` (block-gzipped VCF only) | `vcf_index.rs` | `IndexFeatureFile` / htsjdk `TabixIndexCreator` |
+| `ComposeSTRTableFile` | `compose_str_table.rs`, `str_table.rs` | `tools.dragstr.ComposeSTRTableFile`, `STRTableFileBuilder`, `STRTableFile`, `STRDecimationTable`, `DragstrLocus`, `utils.BinaryTableIndex`, `utils.ZipUtils` |
+| `CalibrateDragstrModel` | `calibrate_dragstr.rs`, `str_table.rs` (+ `m2-likelihood/src/dragstr.rs` for the parameter file) | `tools.dragstr.CalibrateDragstrModel`, `DragstrLocusCase(s)`, `StratifiedDragstrLocusCases`, `DragstrParametersEstimator`, `DragstrHyperParameters`, `DragstrParams`, `utils.dragstr.DoubleSequence` |
 
 `LearnReadOrientationModel` and `FilterMutectCalls` live in `m2-filter`. One change there: an F1R2 archive collected
 with a `--f1r2-max-depth` other than LearnReadOrientationModel's `--max-depth` was rejected; GATK accepts it (missing
@@ -216,3 +218,72 @@ How it was compared with GATK 4.6.1.0:
 
 Not the same as GATK: when a tool fails after it opened its output (for example FilterMutectCalls without the
 stats file), GATK leaves a header-only VCF with its index behind; the port leaves nothing.
+
+## DRAGstr tools (`compose_str_table.rs`, `calibrate_dragstr.rs`, `str_table.rs`, stage 9)
+
+The two tools that make the file `--dragstr-params-path` reads. Neither uses a random generator: the sites are
+sampled with counters and bit masks, the model is fitted by an exhaustive grid search, so the outputs can be
+compared with GATK's exactly.
+
+### ComposeSTRTableFile
+
+* At every position the STR is the unit of 1 to `--max-period` bases with the most repeats when extended both
+  ways over the contig (ties: the shorter unit); the next position looked at is the one after that STR's end
+  (`findBestPeriodRepeatCombination`). Bases compare without case, only A, C, G and T can be in a unit, IUPAC
+  codes and N match nothing. The sites of a contig are therefore not strictly sorted by start (an STR can start
+  before the previous one), and the files keep GATK's order.
+* Sampling: one counter per contig, period and repeat count (capped at `--max-repeats`), starting at the contig
+  index (a Java `int`), and the site is kept when the counter's low bits are zero for as many bits as the
+  decimation table says (`STRDecimationTable`: `DEFAULT`, `NONE` or a matrix file, parsed with Java's
+  `split("\\s+")` rules). The counter value is stored with the site as its mask; CalibrateDragstrModel
+  down-samples further with it.
+* The zip: `sites.bin` (23 bytes per site, big-endian: contig index, start, period, length, mask), `sites.idx`
+  (an entry at the first site of each contig and then every 64 KiB), `summary.txt`, `reference.dict` (`@HD VN:1.6`
+  and the `@SQ` lines of the reference's `.dict`), `decimation.txt`, and `sites.txt` with
+  `--generate-sites-text-output`. It is written like `java.util.zip.ZipOutputStream` writes streams (deflate,
+  data descriptors, Zip64 above 4 GiB), entries in the order GATK's had on ext4.
+* **The zip file is not byte-identical to GATK's and cannot be:** the entries carry the time of the run, the
+  deflate streams come from another zlib, and `summary.txt` has the command line. Every entry's uncompressed
+  content is identical except that one `# commandLine = ` line, which names the program (`mutect2-rs
+  ComposeSTRTableFile ...`). GATK lists the entries in directory order (`File.listFiles()`), which depends on
+  the file system; the table published by the Broad has another order than GATK gave here.
+* The whole contig is read at once (`--reference-sequence-buffer-size` is accepted without effect); memory is
+  the length of the longest contig. Without a `.dict` next to the FASTA the tool warns and writes `reference.dict`
+  from the FASTA index, where GATK stops. `--sequence-dictionary` is accepted when it lists the contigs of the
+  reference (its `@SQ` lines are then the ones written); another dictionary is refused.
+
+### CalibrateDragstrModel
+
+* Reads come straight from the alignment files, not through the engine's read filters: unmapped, secondary and
+  failed reads and reads without reference length are dropped, nothing else (`-RF`, `-DF` and the filter
+  arguments are accepted and do nothing; two GATK runs with them gave GATK's unfiltered result). The `XQ` tag
+  replaces the mapping quality when present (DRAGEN).
+* Per site of the table: the reads that span the STR plus `--pileup-padding` on both sides (cut at the contig
+  ends) give the depth, the number of insertions and deletions in or next to the repeat, the lowest mapping
+  quality and the supplementary count. The reads are buffered as GATK does (read up to the first read that starts
+  after the site, forget those that end before it); the buffer is kept sorted by start, so one site costs the
+  reads near it and not the whole buffer (the first cut scanned all of it: minutes on an exome).
+* Per period and repeat count: down-sample to `--down-sample-size` with the mask bits, then keep the sites with
+  `--minimum-depth` and `--sampling-min-mq`. Too few sites in any of the combinations of
+  `MINIMUM_CASES_BY_PERIOD_AND_LENGTH`: the default parameters (`DragstrParams.DEFAULT`) are written with
+  `estimatedOrDefaults = defaults`, unless `--force-estimation`.
+* The estimator is a literal port (`DragstrParametersEstimator`): the grids of `--gp-values`, `--api-values`,
+  `--gop-values`, the likelihood summed over the sites in their order, the grouping of neighbouring repeat counts
+  until `--min-loci-count`, the monotonicity pass with `--api-mono-threshold`. The likelihood of a site depends
+  only on its depth and indel count, so those are computed once per distinct pair and added in site order; the
+  result is the same double GATK gets. Java's `Math.log10`, `pow`, `log1p` and `exp` come from `m2_filter::jmath`.
+* Sequential run: one interval per contig of the reference (or the `-L` intervals). `--parallel` or `--threads`
+  above 1: the intervals are cut into shards of `--shard-size` as GATK does, and the per-shard results are
+  concatenated in the order GATK's fork-join reduction produces (`InterleavingListSpliterator`: odd elements
+  before even ones, recursively, with the split depth of a pool of `min(threads, shards)`); that order decides
+  which sites sum first. Shards also lose the few sites whose start lies before the previous site of another
+  shard; the port loses the same ones (1,914,109 of 1,914,236 with 100-base shards, as GATK).
+* `--debug-sites-output` writes the fate of every site. In a parallel run GATK writes the `downsampled-out` lines
+  from a hash set, in no stable order; the port writes them in table order. The `used` and `skipped` lines are in
+  GATK's order.
+* Not supported: a `--sequence-dictionary` other than the reference's. A STR table at a remote path
+  (`gs://` ...) is copied to the temporary directory first.
+
+### Verification against GATK 4.6.1.0
+
+VERIFICATION_PLACEHOLDER

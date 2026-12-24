@@ -254,7 +254,9 @@ impl Stratified {
 // reads
 // ------------------------------------------------------------------------------------------------------------
 
-/// What `CalibrateDragstrModel` looks at in a read.
+/// What `CalibrateDragstrModel` looks at in a read, and as an entry of the read buffer an `EquivalentReadSet`:
+/// `count` reads of one start, end and [`equivalence_hash`], with the mapping quality, supplementary flag and
+/// CIGAR of the set's example read.
 struct LiteRead {
     start: i32,
     end: i32,
@@ -262,6 +264,27 @@ struct LiteRead {
     supplementary: bool,
     /// BAM-encoded CIGAR (`length << 4 | op`)
     cigar: Vec<u32>,
+    /// reads in the set
+    count: i32,
+}
+
+/// Stand-ins for `CigarOperator.hashCode()` (M, I, D, N, S, H, P, =, X). In Java these are identity hash codes,
+/// 31-bit numbers that change from run to run, so GATK's own hash of two CIGARs with different operators
+/// collides by chance only (about 1 in 2^31 per pair); fixed numbers of the same kind keep that property.
+const OPERATOR_HASH: [i32; 9] = [0x2f0b_9d17, 0x5c61_e3a9, 0x1b87_4f63, 0x7a35_c0d5, 0x4e92_167b, 0x09d4_ab31, 0x63f8_52c7, 0x3817_e98d, 0x16ac_7d4f];
+
+/// `EquivalentReadSet.hashCode(read)`: `((Boolean.hashCode(supplementary) * 31) + mq * 31) + cigar.hashCode()`
+/// in Java `int` arithmetic. The read buffer joins the reads of one start and end by this number alone (it never
+/// calls `belongs`), so reads that differ can fall into one set: a supplementary read of mapping quality q + 6
+/// and a primary one of quality q with the same CIGAR (`Boolean.hashCode` is 1231 / 1237), or CIGARs with the
+/// same operators whose lengths cancel in the polynomial.
+fn equivalence_hash(supplementary: bool, mq: i32, cigar: &[u32]) -> i32 {
+    let mut h = 1i32; // List.hashCode
+    for &c in cigar {
+        let element = 31i32.wrapping_mul((c >> 4) as i32).wrapping_add(OPERATOR_HASH.get((c & 0xf) as usize).copied().unwrap_or(0));
+        h = h.wrapping_mul(31).wrapping_add(element);
+    }
+    (if supplementary { 1231i32 } else { 1237 }).wrapping_mul(31).wrapping_add(mq.wrapping_mul(31)).wrapping_add(h)
 }
 
 /// flags of the reads that are discarded: unmapped, secondary, failing vendor quality checks
@@ -329,7 +352,7 @@ impl Reads {
                             _ => return Err(format!("Attribute XQ not of (or convertible to) type integer (read {})", String::from_utf8_lossy(rec.qname())).into()),
                         };
                     }
-                    f.head = Some(LiteRead { start: start as i32, end: (start + ref_len - 1) as i32, mq, supplementary: rec.flags() & 0x800 != 0, cigar: cigar.to_vec() });
+                    f.head = Some(LiteRead { start: start as i32, end: (start + ref_len - 1) as i32, mq, supplementary: rec.flags() & 0x800 != 0, cigar: cigar.to_vec(), count: 1 });
                     return Ok(());
                 }
             }
@@ -337,13 +360,20 @@ impl Reads {
         Ok(())
     }
 
-    /// The next read of the query in coordinate order (ties: input order).
+    /// The next read of the query. One input: file order. Several: htsjdk's `MergingSamRecordIterator`, which
+    /// orders the heads of the inputs with `SAMRecordCoordinateComparator` (start, strand, name, flags, mapping
+    /// quality, mate, insert size); the order among reads of one start decides which read is the example of a
+    /// set of the read buffer.
     fn next_read(&mut self) -> Res<Option<LiteRead>> {
+        use m2_active::bam_input::{coordinate_compare_keys, SortKey};
+        // the reads of a query are on one contig; the mate's contig is compared by the index in its own file
+        fn key(f: &FileCursor) -> SortKey<'_> {
+            let r = &f.record;
+            SortKey { tid: 0, start: r.pos() + 1, flags: r.flags(), name: r.qname(), mapq: r.mapq(), mate_tid: r.mtid(), mate_start: r.mpos() + 1, tlen: r.insert_size() as i32 }
+        }
         let mut best: Option<usize> = None;
         for (i, f) in self.files.iter().enumerate() {
-            if let Some(h) = &f.head {
-                if best.is_none_or(|b| h.start < self.files[b].head.as_ref().unwrap().start) { best = Some(i); }
-            }
+            if f.head.is_some() && best.is_none_or(|b| coordinate_compare_keys(&key(f), &key(&self.files[b])) == std::cmp::Ordering::Less) { best = Some(i); }
         }
         let Some(i) = best else { return Ok(None) };
         let out = self.files[i].head.take();
@@ -352,21 +382,53 @@ impl Reads {
     }
 }
 
-/// `ShardReadBuffer`: the reads read so far that may still overlap a site, in the order they were read (by start).
-/// GATK keeps them in an interval tree; here the removed reads make a dead prefix that is cut off now and then.
+/// `ShardReadBuffer`: the reads read so far that may still overlap a site, as sets of equivalent reads in the
+/// order their first read came (by start). GATK keeps an interval tree with one node per start and end, each
+/// node a map from [`equivalence_hash`] to a set; here the sets of a node are entries with the same start and end,
+/// and the removed ones make a dead prefix that is cut off now and then.
 #[derive(Default)]
 struct ReadBuffer {
     reads: Vec<LiteRead>,
-    /// index of the first live read
+    /// `equivalence_hash` of the entries of `reads`
+    hashes: Vec<i32>,
+    /// index of the first live entry
     head: usize,
 }
 
 impl ReadBuffer {
     fn live(&self) -> &[LiteRead] { &self.reads[self.head..] }
 
-    fn push(&mut self, r: LiteRead) { self.reads.push(r); }
+    /// `add(start, end, read)`, i.e. `IntervalTree.merge` with `mergeEquivalentReadSets(new, present)`:
+    /// * no node of this start and end: a new node with the read as a set of one;
+    /// * the node has one set: with the same hash the NEW read becomes the example of the set (the function
+    ///   copies the new singleton map and adds the old set's size to it), with another hash there are two sets;
+    /// * the node has several sets: the read joins the set of its hash (whose example stays) or makes a new one.
+    fn push(&mut self, r: LiteRead) {
+        let hash = equivalence_hash(r.supplementary, r.mq, &r.cigar);
+        // the entries of the node are among those of the same start, which are the last ones
+        let (mut sets, mut same) = (0usize, None);
+        for i in (self.head..self.reads.len()).rev() {
+            let e = &self.reads[i];
+            if e.start != r.start { break; }
+            if e.end == r.end {
+                sets += 1;
+                if self.hashes[i] == hash { same = Some(i); }
+            }
+        }
+        match same {
+            Some(i) if sets == 1 => {
+                let count = self.reads[i].count + 1;
+                self.reads[i] = LiteRead { count, ..r };
+            }
+            Some(i) => self.reads[i].count += 1,
+            None => {
+                self.reads.push(r);
+                self.hashes.push(hash);
+            }
+        }
+    }
 
-    /// `removeUpstreamFrom(start)`: drops the reads that end before `start` (they all start before it, so only
+    /// `removeUpstreamFrom(start)`: drops the entries that end before `start` (they all start before it, so only
     /// that prefix is looked at; the order of the others is kept).
     fn remove_upstream_from(&mut self, start: i64) {
         let n = self.head + self.reads[self.head..].partition_point(|r| (r.start as i64) < start);
@@ -375,17 +437,19 @@ impl ReadBuffer {
             if self.reads[i].end as i64 >= start {
                 w -= 1;
                 self.reads.swap(w, i);
+                self.hashes.swap(w, i);
             }
         }
         self.head = w;
         if self.head > 4096 && self.head * 2 > self.reads.len() {
             self.reads.drain(..self.head);
+            self.hashes.drain(..self.head);
             self.head = 0;
         }
     }
 }
 
-/// `DragstrLocusCaseCollector`: the case of `locus` given the reads of the buffer (sorted by start).
+/// `DragstrLocusCaseCollector`: the case of `locus` given the read sets of the buffer (sorted by start).
 fn compose_case(locus: &Locus, buffer: &[LiteRead], padding: i64, contig_length: i64) -> Res<Case> {
     let (str_start, str_end) = (locus.start, locus.end());
     let str_end_plus_one = str_end + 1;
@@ -398,20 +462,22 @@ fn compose_case(locus: &Locus, buffer: &[LiteRead], padding: i64, contig_length:
         if r.start as i64 > str_end { break; }
         if (r.end as i64) < str_start { continue; }
         if r.start as i64 <= padded_start && r.end as i64 >= padded_end {
-            if r.supplementary { n_sup += 1; }
+            // the whole set counts as its example read
+            let size = r.count;
+            if r.supplementary { n_sup += size; }
             min_mq = min_mq.min(r.mq);
             let mut ref_pos = r.start as i64;
             for &c in &r.cigar {
                 let (op, length) = (c & 0xf, (c >> 4) as i64);
                 if op == 1 && ref_pos >= str_start && ref_pos <= str_end_plus_one {
-                    k += 1;
+                    k += size;
                 } else if op == 2 && ref_pos + length - 1 >= str_start && ref_pos <= str_end {
-                    k += 1;
+                    k += size;
                 }
                 if matches!(op, 0 | 2 | 3 | 7 | 8) { ref_pos += length; }
                 if ref_pos > str_end_plus_one { break; }
             }
-            n += 1;
+            n += size;
         }
     }
     if min_mq < 0 { return Err("the min-MQ must be 0 or positive".into()); }
@@ -902,6 +968,8 @@ pub struct CalibrateArgs {
     pub interval_padding: i64,
     pub interval_exclusion_padding: i64,
     pub interval_rules: IntervalRules,
+    /// `--sequence-dictionary` (must name the contigs of the reference)
+    pub sequence_dictionary: Option<PathBuf>,
     /// the `commandLine` annotation of the output
     pub command_line: String,
 }
@@ -911,7 +979,7 @@ impl Default for CalibrateArgs {
         CalibrateArgs {
             inputs: Vec::new(), reference: PathBuf::new(), str_table: PathBuf::new(), output: PathBuf::new(), parallel: false, threads: 0, shard_size: 1_000_000, down_sample_size: 4096,
             debug_sites_output: None, force_estimation: false, hyper: HyperParameters::default(), intervals: Vec::new(), exclude_intervals: Vec::new(), interval_padding: 0,
-            interval_exclusion_padding: 0, interval_rules: Default::default(), command_line: String::new(),
+            interval_exclusion_padding: 0, interval_rules: Default::default(), sequence_dictionary: None, command_line: String::new(),
         }
     }
 }
@@ -983,6 +1051,18 @@ fn read_groups_of(inputs: &[PathBuf], reference: &Path, header: &MergedHeader) -
 }
 
 /// `SequenceDictionaryUtils.compareDictionaries(reference, strTable, false)` accepting IDENTICAL and SUPERSET.
+/// `--sequence-dictionary` of the DRAGstr tools: GATK takes it as the dictionary of the run in place of the
+/// reference's. Only the case in which that changes nothing but the `@SQ` attributes is supported: the same contigs,
+/// in the same order, with the same lengths. Returns the text of the file.
+pub fn master_dictionary_text(path: &Path, reference: &SeqDict) -> Res<String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read the sequence dictionary {}: {e}", path.display()))?;
+    let d = crate::str_table::parse_dictionary(&text);
+    if d.names != reference.names || d.lengths != reference.lengths {
+        return Err(format!("--sequence-dictionary {} does not list the contigs of the reference; a dictionary other than the reference's is not supported by this tool", path.display()).into());
+    }
+    Ok(text)
+}
+
 fn check_dictionaries(reference: &SeqDict, table: &SeqDict) -> Res<()> {
     let fail = |what: &str| -> Res<()> { Err(format!("the reference and str-table sequence dictionary are incompatible: {what}").into()) };
     let mut common = 0usize;
@@ -1011,6 +1091,7 @@ pub fn run_calibrate_dragstr_model(a: &CalibrateArgs) -> Res<CalibrateSummary> {
 
     let reference = m2_active::reference::Reference::open(&a.reference).map_err(err)?;
     let ref_dict = reference.dict().clone();
+    if let Some(p) = &a.sequence_dictionary { master_dictionary_text(p, &ref_dict)?; }
     let (_, header) = m2_active::bam_input::MergedBamReader::open_with_reference(&a.inputs, Some(a.reference.as_path())).map_err(err)?;
     reference.check_compatible(&header.seq_dict, &[]).map_err(err)?;
 
@@ -1249,7 +1330,7 @@ mod tests {
 
     fn lite(start: i32, cigar: &[(u32, u32)], mq: i32, supplementary: bool) -> LiteRead {
         let ref_len: u32 = cigar.iter().filter(|c| matches!(c.1, 0 | 2 | 3 | 7 | 8)).map(|c| c.0).sum();
-        LiteRead { start, end: start + ref_len as i32 - 1, mq, supplementary, cigar: cigar.iter().map(|c| c.0 << 4 | c.1).collect() }
+        LiteRead { start, end: start + ref_len as i32 - 1, mq, supplementary, cigar: cigar.iter().map(|c| c.0 << 4 | c.1).collect(), count: 1 }
     }
 
     #[test]
@@ -1278,6 +1359,42 @@ mod tests {
         assert_eq!(c.depth, 1);
         let c = compose_case(&Locus::make(0, 3, 1, 4, 0).unwrap(), &[lite(1, &[(11, 0)], 60, false)], 5, 1000).unwrap();
         assert_eq!(c.depth, 1);
+    }
+
+    #[test]
+    fn read_buffer_joins_reads_by_hash() {
+        let locus = Locus::make(0, 100, 2, 10, 0).unwrap();
+        let case = |reads: Vec<LiteRead>| {
+            let mut b = ReadBuffer::default();
+            for r in reads { b.push(r); }
+            let c = compose_case(&locus, b.live(), 5, 1000).unwrap();
+            (c.depth, c.indels, c.min_mq, c.n_sup, b.live().len())
+        };
+        let m30 = [(30u32, 0u32)];
+        let ins = [(15u32, 0u32), (2, 1), (15, 0)];
+        // equal reads make one set
+        assert_eq!(case(vec![lite(90, &m30, 60, false), lite(90, &m30, 60, false), lite(90, &m30, 60, false)]), (3, 0, 60, 0, 1));
+        // 1231 + (q + 6) = 1237 + q: a supplementary read of quality 36 and a primary one of 30 share a hash; in a
+        // node of one set the LAST read is the example of all of them
+        assert_eq!(equivalence_hash(true, 36, &[30 << 4]), equivalence_hash(false, 30, &[30 << 4]));
+        assert_eq!(case(vec![lite(90, &m30, 36, true), lite(90, &m30, 30, false)]), (2, 0, 30, 0, 1));
+        assert_eq!(case(vec![lite(90, &m30, 30, false), lite(90, &m30, 36, true)]), (2, 0, 36, 2, 1));
+        // once the node has two sets the examples stay: the insertion read came first here
+        assert_eq!(case(vec![lite(90, &ins, 36, true), lite(90, &m30, 60, false), lite(90, &ins, 30, false)]), (3, 2, 36, 2, 2));
+        // and here the set of one takes the newer example before the second set arrives
+        assert_eq!(case(vec![lite(90, &ins, 36, true), lite(90, &ins, 30, false), lite(90, &m30, 60, false)]), (3, 2, 30, 0, 2));
+        // another end is another node
+        assert_eq!(case(vec![lite(90, &m30, 36, true), lite(90, &[(31, 0)], 30, false)]), (2, 0, 30, 1, 2));
+        // 50M40D50M and 51M8D81M: same span, same operators, lengths that cancel in the hash
+        let (a, b) = ([(50u32, 0u32), (40, 2), (50, 0)], [(51u32, 0u32), (8, 2), (81, 0)]);
+        assert_eq!(equivalence_hash(false, 60, &lite(1, &a, 60, false).cigar), equivalence_hash(false, 60, &lite(1, &b, 60, false).cigar));
+        // removal keeps the order and the hashes of the others
+        let mut buf = ReadBuffer::default();
+        for r in [lite(10, &[(5, 0)], 60, false), lite(11, &m30, 60, false), lite(12, &[(5, 0)], 60, false), lite(13, &m30, 50, false)] { buf.push(r); }
+        buf.remove_upstream_from(20);
+        assert_eq!(buf.live().iter().map(|r| r.start).collect::<Vec<_>>(), [11, 13]);
+        buf.push(lite(13, &m30, 50, false));
+        assert_eq!(buf.live().iter().map(|r| r.count).collect::<Vec<_>>(), [1, 2]);
     }
 
     #[test]

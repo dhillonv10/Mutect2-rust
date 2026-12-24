@@ -540,6 +540,8 @@ usage: mutect2-rs ComposeSTRTableFile -R ref.fasta -O ref.str.zip [options]\n\n\
   --max-repeats N                          repeat counts from this one on share a sampling counter (20; 1 to 100)\n\
   --generate-sites-text-output             also write the sites as text (sites.txt in the zip)\n\
   --reference-sequence-buffer-size N       accepted without effect (the contigs are read whole)\n\
+  --sequence-dictionary FILE               its @SQ lines go into the table (the contigs of the reference)\n\
+  -I, --input FILE                         accepted without effect, as in GATK\n\
   -L, --intervals X  -XL, --exclude-intervals X  -ip, --interval-padding N  -ixp, --interval-exclusion-padding N\n\
   -isr, --interval-set-rule UNION|INTERSECTION  -imr, --interval-merging-rule ALL|OVERLAPPING_ONLY\n\
   --quiet\n";
@@ -570,6 +572,7 @@ pub fn compose_str_table_file(argv: &[String]) -> Res<()> {
             }
             // reads are optional for every GATK tool; this one does not look at them
             "-I" | "--input" => { val()?; }
+            "--sequence-dictionary" => a.sequence_dictionary = Some(PathBuf::from(val()?)),
             "-L" | "--intervals" => a.intervals.push(val()?),
             "-XL" | "--exclude-intervals" => a.exclude_intervals.push(val()?),
             "-ip" | "--interval-padding" => a.interval_padding = num(&k, val()?)?,
@@ -617,6 +620,10 @@ usage: mutect2-rs CalibrateDragstrModel -R ref.fasta -I sample.bam -str ref.str.
   -md, --minimum-depth N (10)  --pileup-padding N (5)  --sampling-min-mq N (20)\n\
                                            reads must span the repeat and this many bases on either side; a site needs this\n\
                                            depth and no read below this mapping quality\n\
+  --sequence-dictionary FILE               accepted when it lists the contigs of the reference\n\
+  -RF, -DF, --disable-tool-default-read-filters and the read-filter arguments are accepted without effect:\n\
+                                           the tool reads the alignments itself and drops only unmapped, secondary and\n\
+                                           failed reads (GATK does the same)\n\
   -L, --intervals X  -XL, --exclude-intervals X  -ip, --interval-padding N  -ixp, --interval-exclusion-padding N\n\
   -isr, --interval-set-rule UNION|INTERSECTION  -imr, --interval-merging-rule ALL|OVERLAPPING_ONLY\n\
   --quiet\n";
@@ -665,7 +672,8 @@ pub fn calibrate_dragstr_model(argv: &[String]) -> Res<()> {
             "-ip" | "--interval-padding" => a.interval_padding = num(&k, val()?)?,
             "-ixp" | "--interval-exclusion-padding" => a.interval_exclusion_padding = num(&k, val()?)?,
             "-isr" | "--interval-set-rule" | "-imr" | "--interval-merging-rule" => { a.interval_rules.parse_arg(&k, &mut val).map_err(boxed)?; }
-            "--quiet" => quiet = true,
+"--sequence-dictionary" => a.sequence_dictionary = Some(PathBuf::from(val()?)),
+                        "--quiet" => quiet = true,
             "-h" | "--help" => {
                 print!("{CALIBRATE_USAGE}");
                 return Ok(());
