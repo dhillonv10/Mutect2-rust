@@ -1,0 +1,258 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##FILTER=<ID=artifact_in_normal,Description="artifact_in_normal">
+##FILTER=<ID=bad_haplotype,Description="Variant near filtered variant on same haplotype.">
+##FILTER=<ID=base_quality,Description="alt median base quality">
+##FILTER=<ID=chimeric_original_alignment,Description="NuMT variant with too many ALT reads originally from autosome">
+##FILTER=<ID=clustered_events,Description="Clustered events observed in the tumor">
+##FILTER=<ID=contamination,Description="contamination">
+##FILTER=<ID=duplicate_evidence,Description="evidence for alt allele is overrepresented by apparent duplicates">
+##FILTER=<ID=fragment_length,Description="abs(ref - alt) median fragment length">
+##FILTER=<ID=germline_risk,Description="Evidence indicates this site is germline, not somatic">
+##FILTER=<ID=low_avg_alt_quality,Description="Low average alt quality">
+##FILTER=<ID=mapping_quality,Description="ref - alt median mapping quality">
+##FILTER=<ID=multiallelic,Description="Site filtered because too many alt alleles pass tumor LOD">
+##FILTER=<ID=n_ratio,Description="Ratio of N to alt exceeds specified ratio">
+##FILTER=<ID=panel_of_normals,Description="Blacklisted site in panel of normals">
+##FILTER=<ID=read_orientation_artifact,Description="orientation bias detected by the orientation bias mixture model">
+##FILTER=<ID=read_position,Description="median distance of alt variants from end of reads">
+##FILTER=<ID=str_contraction,Description="Site filtered due to contraction of short tandem repeat region">
+##FILTER=<ID=strand_artifact,Description="Evidence for alt allele comes from one read direction only">
+##FILTER=<ID=strict_strand_bias,Description="Evidence for alt allele is not represented in both directions">
+##FILTER=<ID=t_lod,Description="Mutation does not meet likelihood threshold">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed">
+##FORMAT=<ID=AF,Number=A,Type=Float,Description="Allele fractions of alternate alleles in the tumor">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth (reads with MQ=255 or with bad mates are filtered)">
+##FORMAT=<ID=F1R2,Number=R,Type=Integer,Description="Count of reads in F1R2 pair orientation supporting each allele">
+##FORMAT=<ID=F2R1,Number=R,Type=Integer,Description="Count of reads in F2R1 pair orientation supporting each allele">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=PGT,Number=1,Type=String,Description="Physical phasing haplotype information, describing how the alternate alleles are phased in relation to one another">
+##FORMAT=<ID=PID,Number=1,Type=String,Description="Physical phasing ID information, where each unique ID within a given sample (but not across samples) connects records within a phasing group">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phasing set (typically the position of the first variant in the set)">
+##GATKCommandLine=<ID=FilterMutectCalls,CommandLine="FilterMutectCalls  --output /var/folders/56/l8cj86792b773xql3374k3dcmtd1k5/T/filtered1559917008537223475.vcf --variant /var/folders/56/l8cj86792b773xql3374k3dcmtd1k5/T/unfiltered8202263535126167317.vcf --verbosity ERROR  --log-somatic-prior -6.0 --tumor-lod 5.3 --normal-artifact-lod 0.0 --normal-p-value-threshold 0.001 --max-germline-posterior 0.1 --max-alt-allele-count 1 --min-pcr-slippage-size 8 --pcr-slippage-rate 0.1 --pcr-slippage-p-value 0.001 --min-median-mapping-quality 30 --min-median-base-quality 20 --max-median-fragment-length-difference 10000 --min-median-read-position 1 --max-events-in-region 2 --max-strand-artifact-probability 0.99 --min-strand-artifact-allele-fraction 0.01 --contamination-estimate 0.0 --max-contamination-probability 0.1 --unique-alt-read-count 0 --n-ratio Infinity --strict-strand-bias false --orientation-bias-fdr 0.05 --stats Mutect2FilteringStats.tsv --distance-on-haplotype 100 --long-indel-length 5 --lod-divided-by-depth 0.0035 --non-mt-alts-divided-by-alts 0.85 --mitochondria-mode false --interval-set-rule UNION --interval-padding 0 --interval-exclusion-padding 0 --interval-merging-rule ALL --read-validation-stringency SILENT --seconds-between-progress-updates 10.0 --disable-sequence-dictionary-validation false --create-output-bam-index true --create-output-bam-md5 false --create-output-variant-index true --create-output-variant-md5 false --lenient false --add-output-sam-program-record true --add-output-vcf-command-line true --cloud-prefetch-buffer 40 --cloud-index-prefetch-buffer -1 --disable-bam-index-caching false --sites-only-vcf-output false --help false --version false --showHidden false --QUIET false --use-jdk-deflater false --use-jdk-inflater false --gcs-max-retries 20 --gcs-project-for-requester-pays  --disable-tool-default-read-filters false",Version=Unavailable,Date="February 9, 2019 11:02:12 PM EST">
+##GATKCommandLine=<ID=SelectVariants,CommandLine="SelectVariants --output test.merged.vcf --variant gendb://ws_test --reference /home/user/data/human_g1k_v37.20.21.fasta --apply-jexl-filters-first false --invertSelect false --exclude-non-variants false --exclude-filtered false --preserve-alleles false --remove-unused-alternates false --restrict-alleles-to ALL --keep-original-ac false --keep-original-dp false --mendelian-violation false --invert-mendelian-violation false --mendelian-violation-qual-threshold 0.0 --select-random-fraction 1.0 --remove-fraction-genotypes 0.0 --ignore-non-ref-in-types false --fully-decode false --max-indel-size 2147483647 --min-indel-size 0 --max-filtered-genotypes 2147483647 --min-filtered-genotypes 0 --max-fraction-filtered-genotypes 1.0 --min-fraction-filtered-genotypes 0.0 --max-nocall-number 2147483647 --max-nocall-fraction 1.0 --set-filtered-gt-to-nocall false --allow-nonoverlapping-command-line-samples false --suppress-reference-path false --fail-on-unsorted-genotype false --genomicsdb-max-alternate-alleles 50 --call-genotypes false --genomicsdb-use-bcf-codec false --genomicsdb-shared-posixfs-optimizations false --genomicsdb-use-gcs-hdfs-connector false --interval-set-rule UNION --interval-padding 0 --interval-exclusion-padding 0 --interval-merging-rule ALL --read-validation-stringency SILENT --seconds-between-progress-updates 10.0 --disable-sequence-dictionary-validation false --create-output-bam-index true --create-output-bam-md5 false --create-output-variant-index true --create-output-variant-md5 false --max-variants-per-shard 0 --lenient false --add-output-sam-program-record true --add-output-vcf-command-line true --cloud-prefetch-buffer 40 --cloud-index-prefetch-buffer -1 --disable-bam-index-caching false --sites-only-vcf-output false --help false --version false --showHidden false --verbosity INFO --QUIET false --use-jdk-deflater false --use-jdk-inflater false --gcs-max-retries 20 --gcs-project-for-requester-pays  --disable-tool-default-read-filters false",Version="4.6.1.0",Date="December 23, 2026, 11:46:33?PM UTC">
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count in genotypes, for each ALT allele, in the same order as listed">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele Frequency, for each ALT allele, in the same order as listed">
+##INFO=<ID=AN,Number=1,Type=Integer,Description="Total number of alleles in called genotypes">
+##INFO=<ID=CONTQ,Number=1,Type=Float,Description="Phred-scaled qualities that alt allele are not due to contamination">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth; some reads may have been filtered">
+##INFO=<ID=ECNT,Number=1,Type=Integer,Description="Number of events in this haplotype">
+##INFO=<ID=GERMQ,Number=A,Type=Integer,Description="Phred-scaled qualities that alt allele are not germline variants">
+##INFO=<ID=MBQ,Number=R,Type=Integer,Description="median base quality">
+##INFO=<ID=MFRL,Number=R,Type=Integer,Description="median fragment length">
+##INFO=<ID=MMQ,Number=R,Type=Integer,Description="median mapping quality">
+##INFO=<ID=MPOS,Number=A,Type=Integer,Description="median distance from end of read">
+##INFO=<ID=NALOD,Number=A,Type=Float,Description="log odds of artifact in normal with same allele fraction as tumor">
+##INFO=<ID=NCount,Number=1,Type=Integer,Description="Count of N bases in the pileup">
+##INFO=<ID=NLOD,Number=A,Type=Float,Description="Normal LOD score">
+##INFO=<ID=OCM,Number=1,Type=Integer,Description="Number of alt reads whose original alignment doesn't match the current contig.">
+##INFO=<ID=PON,Number=0,Type=Flag,Description="site found in panel of normals">
+##INFO=<ID=POPAF,Number=A,Type=Float,Description="negative-log-10 population allele frequencies of alt alleles">
+##INFO=<ID=RPA,Number=.,Type=Integer,Description="Number of times tandem repeat unit is repeated, for each allele (including reference)">
+##INFO=<ID=RU,Number=1,Type=String,Description="Tandem repeat unit (bases)">
+##INFO=<ID=SAAF,Number=3,Type=Float,Description="MAP estimates of allele fraction given z">
+##INFO=<ID=SAPP,Number=3,Type=Float,Description="posterior probabilities of the presence of strand artifact">
+##INFO=<ID=STR,Number=0,Type=Flag,Description="Variant is a short tandem repeat">
+##INFO=<ID=TLOD,Number=A,Type=Float,Description="Log odds ratio score for variant">
+##INFO=<ID=UNIQ_ALT_READ_COUNT,Number=1,Type=Integer,Description="Number of ALT reads with unique start and mate end positions at a variant site">
+##MutectVersion=2.1
+##contig=<ID=20,length=63025520,assembly=human_g1k_v37.20.21.fasta>
+##contig=<ID=21,length=48129895,assembly=human_g1k_v37.20.21.fasta>
+##filtering_status=These calls have been filtered by FilterMutectCalls to label false positives with a list of failed filters and true positives with PASS.
+##reference=file:///home/user/data/human_g1k_v37.20.21.fasta
+##source=FilterMutectCalls
+##source=SelectVariants
+##tumor_sample=sample1
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	sample1	sample2	sample3	sample4
+20	577114	.	G	A	.	.	DP=13	GT:AD:AF:F1R2:F2R1:DP	./.:4,8:0.646:2,7:2,1:12	./.:100,1:.:.:.:.	./.:100,0:.:.:.:.	./.:100,3:.:.:.:.
+20	577180	.	G	GAAAACA	.	.	DP=15	GT:AD:AF:F1R2:F2R1:DP	./.:3,8:0.694:2,6:1,2:11	./.:10,30:.:.:.:.	./.:20,20:.:.:.:.	./.:30,10:.:.:.:.
+20	577548	.	C	G,T	.	.	DP=25	GT:AD:AF:F1R2:F2R1:DP	./.:14,10,.:0.423,.:9,8,.:5,2,.:24	./.:1000,10,.:.:.:.:.	./.:10000,100,.:.:.:.:.	./.:10000,100,1:.:.:.:.
+20	1838222	.	C	A	.	.	DP=18	GT:AD:AF:F1R2:F2R1:DP	./.:11,7:0.4:7,2:4,5:18	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	1838610	.	T	A	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:20,17:0.462:11,8:9,9:37	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	2916038	.	A	G	.	.	DP=14	GT:AD:AF:F1R2:F2R1:DP	./.:2,11:0.826:0,6:2,5:13	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	2916255	.	G	C	.	.	DP=17	GT:AD:AF:F1R2:F2R1:DP	./.:10,7:0.422:3,3:7,4:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	5270544	.	C	A	.	.	DP=33	GT:AD:AF:F1R2:F2R1:DP	./.:18,14:0.437:11,6:7,8:32	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	5758517	.	G	T	.	.	DP=23	GT:AD:AF:F1R2:F2R1:DP	./.:12,11:0.48:3,7:9,4:23	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	6947936	.	A	G	.	.	DP=24	GT:AD:AF:F1R2:F2R1:DP	./.:13,10:0.434:6,5:7,5:23	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	6948295	.	T	A	.	.	DP=18	GT:AD:AF:F1R2:F2R1:DP	./.:5,11:0.668:2,5:3,6:16	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	7492891	.	G	A	.	.	DP=31	GT:AD:AF:F1R2:F2R1:DP	./.:16,13:0.451:6,7:10,6:29	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	8957515	.	T	C	.	.	DP=23	GT:AD:AF:F1R2:F2R1:DP	./.:11,8:0.428:3,5:8,3:19	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	8957881	.	T	C	.	.	DP=18	GT:AD:AF:F1R2:F2R1:DP	./.:10,6:0.388:10,2:0,4:16	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	9080461	.	C	A	.	.	DP=23	GT:AD:AF:F1R2:F2R1:DP	./.:16,7:0.32:7,6:9,1:23	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	9080929	.	C	A	.	.	DP=38	GT:AD:AF:F1R2:F2R1:DP	./.:17,17:0.5:10,6:7,11:34	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	9081030	.	T	C	.	.	DP=32	GT:AD:AF:F1R2:F2R1:DP	./.:14,17:0.545:7,5:7,12:31	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	9081249	.	A	T	.	.	DP=29	GT:AD:AF:F1R2:F2R1:DP	./.:17,11:0.395:7,5:10,6:28	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	9081316	.	C	T	.	.	DP=18	GT:AD:AF:F1R2:F2R1:DP	./.:0,18:0.95:0,7:0,11:18	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	9081395	.	G	A	.	.	DP=19	GT:AD:AF:F1R2:F2R1:DP	./.:11,7:0.4:3,3:8,4:18	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	10000117	.	C	T	.	.	.	GT:AD	./.:50,50	.:.	.:.	.:.
+20	10022820	.	A	T	.	.	DP=30	GT:AD:AF:F1R2:F2R1:DP	./.:19,11:0.375:13,5:6,6:30	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	11000090	.	A	T	.	.	DP=17	GT:AD:AF:F1R2:F2R1:DP	./.:10,7:0.421:7,3:3,4:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	11000515	.	G	A	.	.	DP=10	GT:AD:AF:F1R2:F2R1:DP	./.:0,10:0.917:0,4:0,6:10	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	11000608	.	C	T	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:4,3:0.445:2,1:2,2:7	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	12753594	.	T	A	.	.	DP=16	GT:AD:AF:F1R2:F2R1:DP	./.:9,7:0.449:5,1:4,6:16	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	12753849	.	T	A	.	.	DP=32	GT:AD:AF:F1R2:F2R1:DP	./.:0,30:0.97:0,12:0,18:30	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	14282738	.	A	C	.	.	DP=15	GT:AD:AF:F1R2:F2R1:DP	./.:7,7:0.5:1,2:6,5:14	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	14282794	.	G	A	.	.	DP=22	GT:AD:AF:F1R2:F2R1:DP	./.:0,22:0.958:0,5:0,17:22	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	14331991	.	T	G	.	.	DP=36	GT:AD:AF:F1R2:F2R1:DP	./.:18,17:0.489:11,7:7,10:35	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	14996613	.	G	A	.	.	DP=32	GT:AD:AF:F1R2:F2R1:DP	./.:16,14:0.469:8,8:8,6:30	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	15048207	.	G	A	.	.	DP=14	GT:AD:AF:F1R2:F2R1:DP	./.:8,6:0.437:4,3:4,3:14	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	15048572	.	A	G	.	.	DP=21	GT:AD:AF:F1R2:F2R1:DP	./.:11,10:0.482:7,9:4,1:21	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	15493319	.	T	G	.	.	DP=26	GT:AD:AF:F1R2:F2R1:DP	./.:12,12:0.5:6,5:6,7:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	16178988	.	C	T	.	.	DP=26	GT:AD:AF:F1R2:F2R1:DP	./.:0,25:0.963:0,10:0,15:25	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	16179214	.	A	T	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	./.:10,8:0.449:4,5:6,3:18	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	17522420	.	T	G	.	.	DP=39	GT:AD:AF:F1R2:F2R1:DP	./.:21,18:0.463:9,7:12,11:39	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	18338338	.	A	G	.	.	DP=16	GT:AD:AF:F1R2:F2R1:DP	./.:5,9:0.626:2,4:3,5:14	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	18338663	.	C	A	.	.	DP=30	GT:AD:AF:F1R2:F2R1:DP	./.:0,29:0.968:0,16:0,13:29	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	18338744	.	T	G	.	.	DP=31	GT:AD:AF:F1R2:F2R1:DP	./.:16,15:0.485:10,9:6,6:31	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	18338854	.	G	A	.	.	DP=29	GT:AD:AF:F1R2:F2R1:DP	./.:10,19:0.645:5,9:5,10:29	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	19073098	.	A	C	.	.	DP=31	GT:AD:AF:F1R2:F2R1:DP	./.:16,14:0.472:8,8:8,6:30	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	19073348	.	A	G	.	.	DP=45	GT:AD:AF:F1R2:F2R1:DP	./.:0,43:0.978:0,18:0,25:43	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	19073371	.	G	A	.	.	DP=45	GT:AD:AF:F1R2:F2R1:DP	./.:0,43:0.978:0,16:0,27:43	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	19408459	.	G	C	.	.	DP=34	GT:AD:AF:F1R2:F2R1:DP	./.:19,13:0.411:7,9:12,4:32	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	19408592	.	T	C	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:19,16:0.459:10,8:9,8:35	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	20344310	.	G	T	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:0,7:0.888:0,1:0,6:7	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	20344343	.	A	G	.	.	DP=13	GT:AD:AF:F1R2:F2R1:DP	./.:3,10:0.731:1,3:2,7:13	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	20344377	.	A	C	.	.	DP=19	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:11,7:0.4:4,4:7,3:0|1:20344377_A_C:20344377:18	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	20344379	.	C	T	.	.	DP=19	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:11,7:0.4:4,4:7,3:0|1:20344377_A_C:20344377:18	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	20344707	.	G	A	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:12,21:0.634:6,13:6,8:33	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	20344852	.	C	A	.	.	DP=29	GT:AD:AF:F1R2:F2R1:DP	./.:14,13:0.483:8,7:6,6:27	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	20710460	.	G	T	.	.	DP=29	GT:AD:AF:F1R2:F2R1:DP	./.:16,13:0.452:8,4:8,9:29	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	20930107	.	T	A	.	.	DP=30	GT:AD:AF:F1R2:F2R1:DP	./.:16,12:0.433:5,5:11,7:28	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	21097397	.	A	T	.	.	DP=28	GT:AD:AF:F1R2:F2R1:DP	./.:15,11:0.431:5,6:10,5:26	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	21195803	.	C	A	.	.	DP=16	GT:AD:AF:F1R2:F2R1:DP	./.:9,7:0.444:5,5:4,2:16	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	21195894	.	A	C	.	.	DP=15	GT:AD:AF:F1R2:F2R1:DP	./.:8,7:0.471:4,5:4,2:15	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	21196089	.	A	G	.	.	DP=15	GT:AD:AF:F1R2:F2R1:DP	./.:8,7:0.471:2,5:6,2:15	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	22376634	.	A	T	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:7,4:0.385:1,4:6,0:11	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	22869267	.	T	G	.	.	DP=19	GT:AD:AF:F1R2:F2R1:DP	./.:10,8:0.45:4,5:6,3:18	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	23321576	.	A	C	.	.	DP=25	GT:AD:AF:F1R2:F2R1:DP	./.:13,11:0.468:9,5:4,6:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	29948750	.	T	A	.	.	DP=32	GT:AD:AF:F1R2:F2R1:DP	./.:16,13:0.451:5,6:11,7:29	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	29949235	.	C	A	.	.	DP=14	GT:AD:AF:F1R2:F2R1:DP	./.:9,5:0.379:7,1:2,4:14	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	29987377	.	A	G	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:20,16:0.447:8,8:12,8:36	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	29987885	.	T	C	.	.	DP=15	GT:AD:AF:F1R2:F2R1:DP	./.:7,7:0.5:5,4:2,3:14	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	30424273	.	G	T	.	.	DP=39	GT:AD:AF:F1R2:F2R1:DP	./.:20,18:0.475:6,9:14,9:38	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	30424632	.	T	C	.	.	DP=23	GT:AD:AF:F1R2:F2R1:DP	./.:0,19:0.955:0,13:0,6:19	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	30733473	.	A	G	.	.	DP=13	GT:AD:AF:F1R2:F2R1:DP	./.:0,12:0.93:0,3:0,9:12	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	30734006	.	C	T	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:18,16:0.469:5,10:13,6:34	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	32274251	.	G	C	.	.	DP=15	GT:AD:AF:F1R2:F2R1:DP	./.:9,5:0.379:4,1:5,4:14	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	32274380	.	G	A	.	.	DP=14	GT:AD:AF:F1R2:F2R1:DP	./.:5,9:0.631:2,4:3,5:14	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	32274420	.	G	C	.	.	DP=24	GT:AD:AF:F1R2:F2R1:DP	./.:0,23:0.961:0,10:0,13:23	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	32274471	.	C	G	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	./.:0,20:0.954:0,11:0,9:20	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	33361362	.	C	CTT	.	.	DP=36	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:0,34:0.973:0,12:0,22:0|1:33361362_C_CTT:33361362:34	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	33361364	.	A	T	.	.	DP=34	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:0,34:0.972:0,12:0,22:0|1:33361362_C_CTT:33361362:34	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	33361593	.	T	A	.	.	DP=29	GT:AD:AF:F1R2:F2R1:DP	./.:15,11:0.431:7,4:8,7:26	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	33361721	.	A	G	.	.	DP=28	GT:AD:AF:F1R2:F2R1:DP	./.:0,28:0.967:0,13:0,15:28	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	34726184	.	C	CT	.	.	DP=10	GT:AD:AF:F1R2:F2R1:DP	./.:0,5:0.875:0,4:0,1:5	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	34726286	.	C	G	.	.	DP=34	GT:AD:AF:F1R2:F2R1:DP	./.:18,16:0.472:12,8:6,8:34	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	34726524	.	TG	T	.	.	DP=47	GT:AD:AF:F1R2:F2R1:DP	./.:23,21:0.478:10,11:13,10:44	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	34726525	.	G	*	.	.	DP=47	GT:AD:AF:F1R2:F2R1:DP	./.:23,21:0.478:10,11:13,10:44	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	37509093	.	T	G	.	.	DP=25	GT:AD:AF:F1R2:F2R1:DP	./.:14,10:0.423:6,3:8,7:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	37622149	.	A	G	.	.	DP=24	GT:AD:AF:F1R2:F2R1:DP	./.:12,11:0.48:8,7:4,4:23	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	38244592	.	T	C	.	.	DP=12	GT:AD:AF:F1R2:F2R1:DP	./.:0,12:0.929:0,7:0,5:12	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	38244645	.	T	C	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	./.:0,19:0.953:0,12:0,7:19	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	38245142	.	G	A	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	./.:10,8:0.45:4,4:6,4:18	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	38245275	.	TAC	T,TACAC	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	././.:7,2,8:0.148,0.45:3,0,4:4,2,4:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	38245276	.	A	*	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	././.:7,2:0.148:3,0:4,2:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	38245277	.	C	*	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	././.:7,2:0.148:3,0:4,2:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	38853359	.	G	T	.	.	DP=29	GT:AD:AF:F1R2:F2R1:DP	./.:15,12:0.444:8,10:7,2:27	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	39008914	.	T	C	.	.	DP=22	GT:AD:AF:F1R2:F2R1:DP	./.:10,11:0.522:4,6:6,5:21	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	39087890	.	A	T	.	.	DP=44	GT:AD:AF:F1R2:F2R1:DP	./.:23,18:0.442:14,14:9,4:41	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	39291012	.	G	C	.	.	DP=45	GT:AD:AF:F1R2:F2R1:DP	./.:24,19:0.448:6,10:18,9:43	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	39291059	.	A	G	.	.	DP=47	GT:AD:AF:F1R2:F2R1:DP	./.:0,47:0.98:0,21:0,26:47	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	39291116	.	A	G	.	.	DP=30	GT:AD:AF:F1R2:F2R1:DP	./.:0,29:0.968:0,15:0,14:29	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	39305985	.	T	C	.	.	DP=33	GT:AD:AF:F1R2:F2R1:DP	./.:18,14:0.441:9,8:9,6:32	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	40966066	.	A	G	.	.	DP=35	GT:AD:AF:F1R2:F2R1:DP	./.:15,16:0.512:9,9:6,7:31	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	40966436	.	A	G	.	.	DP=24	GT:AD:AF:F1R2:F2R1:DP	./.:13,11:0.461:4,8:9,3:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	41521142	.	G	T	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	./.:7,11:0.601:3,8:4,3:18	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	41707194	.	A	G	.	.	DP=34	GT:AD:AF:F1R2:F2R1:DP	./.:18,16:0.472:8,7:10,9:34	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	42494657	.	G	T	.	.	DP=16	GT:AD:AF:F1R2:F2R1:DP	./.:9,7:0.449:3,6:6,1:16	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	42495038	.	T	C	.	.	DP=16	GT:AD:AF:F1R2:F2R1:DP	./.:3,13:0.776:1,6:2,7:16	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	42495138	.	T	C	.	.	DP=24	GT:AD:AF:F1R2:F2R1:DP	./.:0,24:0.961:0,12:0,12:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	43070308	.	T	A	.	.	DP=28	GT:AD:AF:F1R2:F2R1:DP	./.:14,14:0.5:9,7:5,7:28	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	43121857	.	G	C	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:2,4:0.627:1,2:1,2:6	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	43122116	.	T	C	.	.	DP=13	GT:AD:AF:F1R2:F2R1:DP	./.:7,5:0.418:4,2:3,3:12	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	43122397	.	A	C	.	.	DP=34	GT:AD:AF:F1R2:F2R1:DP	./.:15,16:0.518:9,12:6,4:31	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	43122747	.	A	ACAT	.	.	DP=24	GT:AD:AF:F1R2:F2R1:DP	./.:9,11:0.545:4,5:5,6:20	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	43578485	.	C	T	.	.	DP=17	GT:AD:AF:F1R2:F2R1:DP	./.:0,16:0.946:0,8:0,8:16	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	43578517	.	T	G	.	.	DP=17	GT:AD:AF:F1R2:F2R1:DP	./.:9,8:0.467:5,3:4,5:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44164890	.	GAA	G	.	.	DP=19	GT:AD:AF:F1R2:F2R1:DP	./.:0,17:0.949:0,9:0,8:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44164891	.	A	*	.	.	DP=19	GT:AD:AF:F1R2:F2R1:DP	./.:0,17:0.949:0,9:0,8:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44164892	.	A	*	.	.	DP=19	GT:AD:AF:F1R2:F2R1:DP	./.:0,17:0.949:0,9:0,8:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44165097	.	C	G	.	.	DP=32	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:0,30:0.97:0,19:0,11:0|1:44165097_C_G:44165097:30	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	44165113	.	T	C	.	.	DP=29	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:14,13:0.483:9,9:5,4:0|1:44165097_C_G:44165097:27	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	44165587	.	C	T	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	./.:0,19:0.953:0,11:0,8:19	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44655721	.	T	A	.	.	DP=36	GT:AD:AF:F1R2:F2R1:DP	./.:19,17:0.472:10,8:9,9:36	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44656137	.	T	A	.	.	DP=23	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:6,17:0.72:1,11:5,6:0|1:44656137_T_A:44656137:23	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	44656140	.	C	A	.	.	DP=23	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:6,17:0.72:1,11:5,6:0|1:44656137_T_A:44656137:23	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	44656267	.	CTGTT	C	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:0,2:0.798:0,2:0,0:2	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44656268	.	T	*	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:0,2:0.798:0,2:0,0:2	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44656269	.	G	*	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:0,2:0.798:0,2:0,0:2	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44656270	.	T	*	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:0,2:0.798:0,2:0,0:2	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	44656271	.	T	*	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:0,2:0.798:0,2:0,0:2	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	46952253	.	G	T	.	.	DP=30	GT:AD:AF:F1R2:F2R1:DP	./.:0,30:0.969:0,19:0,11:30	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	46952435	.	A	G	.	.	DP=34	GT:AD:AF:F1R2:F2R1:DP	./.:19,14:0.429:14,3:5,11:33	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47858922	.	T	G	.	.	DP=10	GT:AD:AF:F1R2:F2R1:DP	./.:5,5:0.5:1,3:4,2:10	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859015	.	A	G	.	.	DP=8	GT:AD:AF:F1R2:F2R1:DP	./.:5,2:0.331:0,2:5,0:7	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859217	.	G	A	.	.	DP=18	GT:AD:AF:F1R2:F2R1:DP	./.:4,13:0.738:2,8:2,5:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859254	.	CTTTTTTTTTTTTTT	C	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859255	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859256	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859257	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859258	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859259	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859260	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859261	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859262	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859263	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859264	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859265	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859266	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859267	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859268	.	T	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	./.:1,7:0.81:1,6:0,1:8	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	47859462	.	T	G	.	.	DP=23	GT:AD:AF:F1R2:F2R1:DP	./.:12,11:0.48:7,5:5,6:23	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	48530097	.	T	A	.	.	DP=34	GT:AD:AF:F1R2:F2R1:DP	./.:19,14:0.428:9,6:10,8:33	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	48530567	.	GAAAA	G,GA	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	././.:0,3,3:0.442,0.462:0,1,1:0,2,2:6	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	48530568	.	A	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	././.:0,3:0.442:0,1:0,2:6	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	48530569	.	A	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	././.:0,3:0.442:0,1:0,2:6	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	48530570	.	A	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	././.:0,3:0.442:0,1:0,2:6	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	48530571	.	A	*	.	.	DP=11	GT:AD:AF:F1R2:F2R1:DP	././.:0,3:0.442:0,1:0,2:6	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	48530583	.	A	C	.	.	DP=7	GT:AD:AF:F1R2:F2R1:DP	./.:0,7:0.889:0,2:0,5:7	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	49485566	.	G	A	.	.	DP=41	GT:AD:AF:F1R2:F2R1:DP	./.:21,19:0.476:10,6:11,13:40	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	50962345	.	C	A	.	.	DP=32	GT:AD:AF:F1R2:F2R1:DP	./.:17,14:0.454:10,9:7,5:31	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	51360519	.	T	C	.	.	DP=36	GT:AD:AF:F1R2:F2R1:DP	./.:24,12:0.342:12,6:12,6:36	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	51360640	.	G	A	.	.	DP=40	GT:AD:AF:F1R2:F2R1:DP	./.:0,37:0.975:0,18:0,19:37	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	51360786	.	G	T	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:20,17:0.466:8,10:12,7:37	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	51361284	.	C	A	.	.	DP=12	GT:AD:AF:F1R2:F2R1:DP	./.:7,4:0.384:4,1:3,3:11	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	53355622	.	C	T	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	./.:12,8:0.412:7,2:5,6:20	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	54008686	.	G	T	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:13,24:0.641:7,16:6,8:37	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	54008833	.	A	G	.	.	DP=33	GT:AD:AF:F1R2:F2R1:DP	./.:15,16:0.515:6,9:9,7:31	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	55635346	.	G	C	.	.	DP=13	GT:AD:AF:F1R2:F2R1:DP	./.:6,5:0.461:4,2:2,3:11	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	55635518	.	A	T	.	.	DP=18	GT:AD:AF:F1R2:F2R1:DP	./.:7,11:0.6:5,7:2,4:18	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	55862104	.	G	A	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:22,14:0.396:10,8:12,6:36	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	55921364	.	G	C	.	.	DP=37	GT:AD:AF:F1R2:F2R1:DP	./.:19,17:0.47:7,6:12,11:36	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	56318639	.	G	T	.	.	DP=31	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:16,12:0.433:9,9:7,3:0|1:56318639_G_T:56318639:28	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	56318641	.	T	C	.	.	DP=29	GT:AD:AF:F1R2:F2R1:PGT:PID:PS:DP	.|.:0,28:0.967:0,19:0,9:0|1:56318639_G_T:56318639:28	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.	.:.:.:.:.:.:.:.:.
+20	56957640	.	C	G	.	.	DP=20	GT:AD:AF:F1R2:F2R1:DP	./.:10,10:0.5:5,5:5,5:20	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	57294654	.	A	T	.	.	DP=36	GT:AD:AF:F1R2:F2R1:DP	./.:19,16:0.458:10,8:9,8:35	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	57295129	.	A	G	.	.	DP=26	GT:AD:AF:F1R2:F2R1:DP	./.:12,13:0.519:2,11:10,2:25	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	57364025	.	G	T	.	.	DP=36	GT:AD:AF:F1R2:F2R1:DP	./.:16,18:0.538:7,5:9,13:34	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	57364345	.	C	G	.	.	DP=39	GT:AD:AF:F1R2:F2R1:DP	./.:21,18:0.464:10,13:11,5:39	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	57364651	.	GC	G,GCC	.	.	DP=26	GT:AD:AF:F1R2:F2R1:DP	././.:1,18,5:0.705,0.222:0,11,3:1,7,2:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	57364652	.	C	*	.	.	DP=26	GT:AD:AF:F1R2:F2R1:DP	././.:1,18:0.705:0,11:1,7:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	58587225	.	G	A	.	.	DP=43	GT:AD:AF:F1R2:F2R1:DP	./.:20,17:0.463:11,8:9,9:37	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	58587382	.	C	T	.	.	DP=36	GT:AD:AF:F1R2:F2R1:DP	./.:19,16:0.462:8,9:11,7:35	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	59116017	.	CTG	C	.	.	DP=3	GT:AD:AF:F1R2:F2R1:DP	./.:1,2:0.623:1,2:0,0:3	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	59116018	.	T	*	.	.	DP=3	GT:AD:AF:F1R2:F2R1:DP	./.:1,2:0.623:1,2:0,0:3	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	59116019	.	G	*	.	.	DP=3	GT:AD:AF:F1R2:F2R1:DP	./.:1,2:0.623:1,2:0,0:3	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	59116472	.	T	A	.	.	DP=21	GT:AD:AF:F1R2:F2R1:DP	./.:11,9:0.454:6,5:5,4:20	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	60961769	.	A	G	.	.	DP=45	GT:AD:AF:F1R2:F2R1:DP	./.:21,24:0.528:8,10:13,14:45	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	60962022	.	T	C	.	.	DP=35	GT:AD:AF:F1R2:F2R1:DP	./.:17,17:0.497:9,8:8,9:34	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	62037829	.	C	T	.	.	DP=34	GT:AD:AF:F1R2:F2R1:DP	./.:18,16:0.463:7,8:11,8:34	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	62083552	.	CAT	C	.	.	DP=26	GT:AD:AF:F1R2:F2R1:DP	./.:0,24:0.963:0,14:0,10:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	62083553	.	A	*	.	.	DP=26	GT:AD:AF:F1R2:F2R1:DP	./.:0,24:0.963:0,14:0,10:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	62083554	.	T	*	.	.	DP=26	GT:AD:AF:F1R2:F2R1:DP	./.:0,24:0.963:0,14:0,10:24	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	62083880	.	G	T	.	.	DP=44	GT:AD:AF:F1R2:F2R1:DP	./.:22,20:0.482:11,12:11,8:42	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	62542024	.	GT	G	.	.	DP=25	GT:AD:AF:F1R2:F2R1:DP	./.:13,4:0.259:6,4:7,0:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	62542025	.	T	*	.	.	DP=25	GT:AD:AF:F1R2:F2R1:DP	./.:13,4:0.259:6,4:7,0:17	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.
+20	62542083	.	T	C	.	.	DP=25	GT:AD:AF:F1R2:F2R1:DP	./.:15,10:0.407:9,5:6,5:25	.:.:.:.:.:.	.:.:.:.:.:.	.:.:.:.:.:.

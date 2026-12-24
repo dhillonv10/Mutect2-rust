@@ -246,3 +246,138 @@ up to 4 edges, a per-thread workspace for the aligner. A possible further gain i
 * `--dont-use-soft-clipped-bases`: `prep::finalize_region_with(.., dont_use_soft_clipped_bases)`.
 * `--min-base-quality-score` sets both `min_base_quality_score` (tail clipping uses `mbq - 1`) and
   `min_base_quality_to_use_in_assembly`, like `createReadThreadingAssembler`.
+
+## Linked de Bruijn graph (p3/graph)
+
+`--linked-de-bruijn-graph` (`AssemblyParams::linked_de_bruijn_graph`): `linked.rs` + the `linked` branches of
+`rt_graph.rs`.
+
+* `JunctionTreeLinkedDeBruijnGraph` differs from `ReadThreadingGraph` in: no non-unique-kmer handling at all (its
+  `kmers` set is never filled, so `isThreadingStart` is `!startThreadingOnlyAtExistingVertex`), `kmerToVertexMap`
+  filled with `putIfAbsent`, the reference may revisit vertices (reference source/sink = the ends of the stored
+  `referencePath`, `getReferencePath` overridden for the dangling-end code), `isLowQualityGraph` is false and
+  there is no cycle check.
+* `postProcessForHaplotypeFinding`: a symbolic end vertex `_` is attached to the reference sink (edge of
+  multiplicity 1, non-reference), every non-reference sequence is threaded again to build the junction trees
+  (`ThreadingTree` / `ThreadingNode`; a tree exists only if its root got a child), then the trees are pruned with
+  threshold 1.
+* `JunctionTreeKBestHaplotypeFinder.findBestHaplotypes` and `JTBestHaplotype` are ported statement by statement.
+  Both queues are `java.util.PriorityQueue`s; `JavaPriorityQueue` reproduces the JDK `siftUp` / `siftDown` so
+  that ties pop in the JDK order (the pivotal-edge queue compares a score that is always 0, i.e. it is ordered by
+  the heap mechanics alone). `annotatePathBasedOnGraph` is commented out in GATK, so `containsSuspectHaplotypes` is
+  never set.
+* One thing is not reproducible in GATK itself: `ThreadingNode.childrenNodes` is a `HashMap` keyed by edges with
+  identity hash codes, and its iteration order decides between equally supported branches. Here the children are
+  kept in insertion order. No difference was seen in any comparison below.
+* `assembleGraphsAndExpandKmersGivenHaplotypes`: kmer list = the sorted `--kmer-size` values plus six increments
+  of 10 (unless `--dont-increase-kmer-sizes-for-cycles`); the result is the reference haplotype followed by the
+  haplotypes of the first graph that yields any.
+* `--disable-artificial-haplotype-recovery`: GATK's `setArtificialHaplotypeRecoveryMode` throws
+  ("requires '--linked-de-bruijn-graph' to be set") exactly when the linked graph IS selected (`generateSeqGraph`
+  is false then), and does nothing otherwise. The binary does the same: error with the linked graph, no effect
+  without it.
+* `ReadThreadingAssembler` sorts the kmer sizes; `--enable-legacy-graph-cycle-detection` prunes the chains after
+  the cycle and low-complexity checks instead of before; `--num-matching-bases-in-dangling-end-to-recover` was
+  already a parameter.
+
+Verification (GATK 4.6.1.0, records and `.stats` byte-identical in every run): NA12878 WGS 20:10.0-10.1 Mb (256
+records) and 20:10.0-10.6 Mb (501), HCC1143 tumor-normal 20:30-32 Mb (12), DREAM tumor-normal sets 1-4 on
+20:1-12 Mb (11, 15, 57, 118), DREAM set 2 tumor-only 20:30-45 Mb (60), NA12878 exome 20:1-20 Mb (1572); with
+`--recover-all-dangling-branches`, with `--kmer-size 15 --kmer-size 35 --dont-increase-kmer-sizes-for-cycles`,
+with `--allow-non-unique-kmers-in-ref --kmer-size 10`, with `--disable-adaptive-pruning`, with
+`--num-matching-bases-in-dangling-end-to-recover 2 --min-dangling-branch-length 2` (each on WGS 0.4 Mb, HCC
+1.5 Mb, DREAM 4 and exome 8 Mb); `-ERC GVCF` (HCC tumor-only 1.5 Mb, 23,609 records and WGS 0.4 Mb);
+`--bam-output` (WGS 0.1 Mb, 20,002 BAM records identical).
+
+## Pileup detection (p3/graph)
+
+`--pileup-detection` and its arguments (`AssemblyParams::pileup`, `pileup.rs`): `PileupBasedAlleles` and
+`AssemblyResultSet.injectPileupEvents`.
+
+* The pileups are `LocusIteratorByState` elements (M/=/X/D, not N, not inside the adaptor) at the loci of the
+  region span, taken from the reads after `cleanOverlappingReadPairs` and before `removeUnmarkedDuplicates`. A
+  deletion element counts as base `D` with quality 16. SNP: base != ref and quality >
+  `--pileup-detection-snp-basequality-filter`; indels only with `--pileup-detection-enable-indel-pileup-calling`.
+  An M-I-D element has a null insertion key in Java (it would throw); such elements are skipped.
+* Event order: the per-locus `HashMap<Byte|String|Integer, int[]>`s, the `HashMap<Event, Integer>` and the
+  `HashSet<Event>` of good events are iterated in Java hash order (`java_hash_order`, `event_hash` =
+  `HashCodeBuilder(17, 37)` over start, ref and alt allele).
+* `callRegion` order: the good events join `allVariationEvents` before the given alleles; after `trimTo` and
+  `addGivenAlleles`, `inject_pileup_events` builds the artificial haplotypes (base haplotypes = the five best,
+  kmer filter over the hard-clipped pileup reads with `--artifical-haplotype-filtering-kmer-size`, at most
+  `--num-artificial-haplotypes-to-add-per-allele`, SNPs within
+  `--pileup-detection-snp-adjacent-to-assembled-indel-range` of an assembled indel skipped).
+* Accepted without effect, with the evidence:
+  * `--use-pdhmm`, `--use-pdhmm-overlap-optimization`, `--pdhmm-results-file`,
+    `--make-determined-haps-from-pd-code`, `--fallback-gga-if-pdhmm-fails`: the fields are read only by
+    `PartiallyDeterminedHaplotypeComputationEngine` and `HaplotypeCallerEngine`; `Mutect2Engine` never does.
+    `--print-pileupcalling-status` only prints.
+  * `--pileup-detection-filter-assembly-alt-bad-read-tolerance` and
+    `--pileup-detection-edit-distance-read-badness-for-assembly-filtering-threshold`: they feed
+    `removeHaplotypesWithBadAlleles`, which Mutect2 calls right after `trimTo`; the trimmed haplotypes are new
+    objects without event maps, so the method removes nothing.
+  * `--reference-model-deletion-quality`: `SomaticReferenceConfidenceModel` never reads it.
+* NOT ported (the binary rejects them):
+  * `--pileup-detection-bad-read-tolerance` > 0 (with `-proper-pair-read-badness`, `-chimeric-read-badness`,
+    `-edit-distance-read-badness-threshold`, `-template-mean/std-badness-threshold`, which only matter then): the
+    heuristics need the `NM` and `SA` tags of every read, which the caller does not keep. `is_bad_pileup_read` and
+    the `read_tags` hook exist but were never run against GATK.
+  * `--pileup-detection-active-region-phred-threshold` other than 0: needs the per-locus activity scores of the
+    traversal in the workers.
+* GATK side effect in the bamout: `isActive` tags every read of every pileup with `MZ` (mismatch percentage);
+  see the m2-bamout notes.
+
+Verification (records and `.stats` byte-identical): `--pileup-detection` on the nine data sets listed for the
+linked graph (262, 515, 11, 11, 15, 57, 118, 58, 1671 records); with indel pileup calling (516 on WGS 0.6 Mb, 11,
+11, 15, 58, 118, 58, 1727); together with the linked graph (505, 12, 11, 15, 58, 118, 60, 1799); with all
+threshold arguments changed (`-snp-alt-threshold 0.02 -indel-alt-threshold 0.03 -absolute-alt-depth 1
+-snp-adjacent-to-assembled-indel-range 0 -snp-basequality-filter 5 --num-artificial-haplotypes-to-add-per-allele 2
+--artifical-haplotype-filtering-kmer-size 7`: HCC 9, WGS 521, DREAM 4 122, exome 894); `-ERC GVCF` (HCC
+tumor-only, 23,626 records; WGS); with `--alleles` on HCC (9); linked graph + pileup + indels + `-ERC GVCF` +
+`--alleles` + `--bam-output` (23,639 records, 38,016 BAM records identical).
+With `--alleles very-small-gnomad.vcf` on NA12878 WGS 20:10.0-10.4 Mb, 140 of 45,532 compared lines differ in the
+last digit of an AF, with and without pileup detection: that is a difference of force-calling itself in an STR
+(20:10037074-10037144), present on main without any argument of this branch.
+
+## Trimming, read error correction, soft clips (p3/graph)
+
+* `--padding-around-indels/-snps/-strs`: parameters of `trimmer::trim`.
+* `--enable-legacy-assembly-region-trimming` + `--max-extension-into-assembly-region-padding-legacy`:
+  `trimmer::trim_legacy` (`AssemblyRegionTrimmer.trimLegacy`; the variant span is the span of the events that
+  overlap the region and may reach beyond it).
+* `--error-correction-log-odds`: `error_correct::pileup_correct_reads` (`PileupReadErrorCorrector`), applied to the
+  reads of the assembly only.
+* `--error-correct-reads`: `NearbyKmerErrorCorrector.correctReads` works from kmer counts that only
+  `addReadsToKmers` fills, and nothing in GATK calls that method; the corrector therefore never changes a read.
+  What the flag does change is the tail quality of `finalizeRegion`
+  (`MIN_TAIL_QUALITY_WITH_ERROR_CORRECTION = 6`). `--kmer-length-for-read-error-correction` (validated > 0 like
+  the Java constructor) and `--min-observations-for-kmer-to-be-solid` have no effect.
+* `--soft-clip-low-quality-ends`, `--override-fragment-softclip-check`: `prep::finalize_region_full`.
+* Accepted without effect: `--alm-path`, `--alm-interval` (the `AlleleLikelihoodWriter` is created by
+  `HaplotypeCallerEngine` only), `--capture-assembly-failure-bam` (written only when assembly throws, and GATK then
+  aborts), `--trim-to-haplotype`, `--exact-matching` (read by the flow-based likelihood engine only),
+  `--debug-assembly` (log messages), `--haplotype-debug-histogram-output` (`printDebugHistograms` is called by
+  `HaplotypeCallerEngine` only; GATK's Mutect2 creates no file, checked).
+
+Verification (byte-identical on WGS 0.4 Mb / DREAM 4 12 Mb / exome 8 Mb unless noted; HCC 1.5 Mb in addition where
+four numbers are given, order WGS, HCC, DREAM, exome): paddings 30/5/40 (503, 119, 766); legacy trimming (511, 8, 118, 788) and with `-legacy 5 --padding-around-indels 40` (511,
+9, 118, 788), `-ERC GVCF` (HCC tumor-only 23,594, WGS 32,556); `--error-correct-reads` with its two arguments
+(511, 9, 118, 787); `--error-correction-log-odds -2.0` (505, 9, 118, 798) and `3.0` with the linked graph (502,
+12, 114, 820); `--soft-clip-low-quality-ends` (494, 114, 787); `--override-fragment-softclip-check` (511, 118,
+792); `--enable-legacy-graph-cycle-detection` (511, 118, 787); `--num-matching-bases-in-dangling-end-to-recover 3`
+(513, 119, 791); the no-effect arguments together (511, 9, 118, 787 and 515, 118, 865 with pileup detection).
+
+## Debug outputs (p3/graph)
+
+* `--graph-output` (`dot.rs`, `AssemblyWorkspace::graph_text`): GATK reopens the file for every assembled region,
+  so it holds the graphs of the last one; so does the binary (the last region in traversal order, whatever the
+  thread count). NOT byte-identical and cannot be: GATK names vertices by JVM identity hash. Known deviations:
+  vertex ids are graph indices; an edge label is `multiplicity` (GATK: `multiplicity/pruningMultiplicity` on
+  `MultiSampleEdge`s); line order follows this port's storage; the junction-tree statements (blue edges) of a
+  linked graph are missing. Compared structurally with GATK (multiset of vertices with label and `+` mark,
+  edges with multiplicity and dotted style, reference edges): identical on three last regions of the sequence
+  graph (3 to 16 edges) and three of the linked graph (257 to 279 edges), and on the test fixture.
+* `--debug-graph-transformations`: only its effect on `--graph-output` (first graph, kmer < 50). The per-step
+  `<loc>-sequenceGraph.<k>.<n>.<m>.<name>.dot` files GATK drops into the working directory are NOT written (a
+  warning says so).
+* `--debug-assembly-variants-out` (`AssemblyWorkspace::debug_events`): see the mutect2-rs notes.

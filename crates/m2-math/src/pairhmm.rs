@@ -976,9 +976,16 @@ pub struct PairHMM {
     /// (read index, haplotype index) work list
     pairs: Vec<(u32, u32)>,
     redo: Vec<(u32, u32)>,
+    /// `--native-pair-hmm-use-double-precision`: the GKL flavours skip the single precision pass
+    force_double: bool,
 }
 
 impl PairHMM {
+    /// `--native-pair-hmm-use-double-precision` (GKL `use_double`): every pair is computed by the double
+    /// precision kernel (what the default mode only does for pairs that underflow in single precision).
+    /// No effect on [`PairHmmImplementation::Logless`].
+    pub fn set_double_precision(&mut self, on: bool) { self.force_double = on; }
+
     /// Engine for `implementation` using the best SIMD level of the running CPU.
     pub fn new(implementation: PairHmmImplementation) -> Self {
         Self::with_simd_level(implementation, SimdLevel::detect())
@@ -1001,6 +1008,7 @@ impl PairHMM {
             read_off: Vec::new(),
             pairs: Vec::new(),
             redo: Vec::new(),
+            force_double: false,
         }
     }
 
@@ -1088,11 +1096,16 @@ impl PairHMM {
             }
             PairHmmImplementation::GklAvx512 | PairHmmImplementation::GklAvx => {
                 self.probs32.clear();
+                if !self.force_double {
                 for r in reads {
                     read_row_probs(gkl_tables_f32(), r.quals, r.ins_gop, r.del_gop, r.gcp, &mut self.probs32);
                 }
+                }
                 let redo = &mut self.redo;
                 redo.clear();
+                if self.force_double {
+                    redo.extend_from_slice(&self.pairs);
+                } else {
                 dispatch32!(self.kern32, self.bufs, &self.probs32, &self.read_off, &self.pairs, reads, haps, GKL_INITIAL_CONSTANT_F32, true; |ri, hi, v| {
                     if v < GKL_MIN_ACCEPTED {
                         redo.push((ri as u32, hi as u32));
@@ -1100,6 +1113,7 @@ impl PairHMM {
                         out[ri * n_haps + hi] = gkl_finish_f32(v);
                     }
                 });
+                }
                 if !redo.is_empty() {
                     // double precision rows are only needed for the reads that fell through
                     self.probs64.clear();

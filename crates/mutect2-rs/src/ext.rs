@@ -158,6 +158,7 @@ fn call_region_ext(job: Job, n_samples: usize, ctx: &GenotypingContext, ap: &Ass
                 if let Some(&(s, i)) = index.get(id) { annos[s][i].supported_alleles.push((*start, *allele)); }
             }
         }
+        bam.source.contig_reference = Some(contig.clone()); // [graph] MZ of reads without NM
         out.bam = Some(region_records(bam.writer_type, bam.jdk19_or_later, &asm.haplotypes, &extras.called_haplotypes_in_order, asm.padded_reference_loc, asm.genotyping_span, &reads, &annos,
                                       original_padded, &bam.header, &bam.bam_header, &mut bam.source)?);
     }
@@ -205,7 +206,8 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     // ---- VCF header ----
     let mut extra_header = erc_header_lines(x.erc, &x.lod_bands)?;
     extra_header.extend(extra_header_lines);
-    let vcf = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, None, &extra_header)?;
+    let out_opts = crate::out_cmd::OutOpts::from_env();
+    let vcf = VcfWriter::new(out_opts.create_vcf(&args.output)?, &ctx, crate::out_cmd::contig_assemblies(&args.bams, &header.seq_dict.names).as_deref(), &extra_header)?;
     let mut combiner = if erc { Some(GvcfBlockCombiner::new(x.erc, &x.lod_bands, header.seq_dict.names.clone())?) } else { None };
 
     // ---- worker pool ----
@@ -224,7 +226,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
             let bam = match bam_header {
                 None => None,
                 Some(bam_header) => match AuxSource::open_with_reference(&bams, &header, Some(&reference)) {
-                    Ok(source) => Some(BamCtx { writer_type, jdk19_or_later, header: header.clone(), bam_header, source }),
+                    Ok(mut source) => { source.mismatch_tag = crate::side::mismatch_tag(); Some(BamCtx { writer_type, jdk19_or_later, header: header.clone(), bam_header, source }) } // [graph] MZ
                     Err(e) => { let _ = res_tx.send((u64::MAX, Err(e))); return; }
                 },
             };
@@ -242,6 +244,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
                         Err(format!("internal error in region {}:{}-{}: {msg}", ctx.seq_dict.name(loc.tid), loc.start, loc.end))
                     }
                 };
+                crate::side::region(seq, &mut w.ws, &mut w.scratch); // [graph]
                 if res_tx.send((seq, r)).is_err() { break; }
             }
         })?);
@@ -278,6 +281,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
             n_records = c.records;
         }
         out.flush().map_err(|e| e.to_string())?;
+        drop(out);
         let bam_records = match bam_writer { Some(w) => w.finish()?, None => 0 };
         Ok((n_records, bam_records))
     })?;
@@ -313,6 +317,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
             // nothing to compute for a region without reads: every site has an empty pileup
             let r = RegionOut { tid, padded_start: region.padded_loc.start, contig, calls: Vec::new(), bam: None,
                                 items: vec![RefConfItem::EmptyRun { start: region.loc.start, end: region.loc.end, tlod: empty_tlod }] };
+            crate::side::none(seq); // [graph]
             if res_tx.send((seq, Ok(r))).is_err() { failed = true; break; }
         } else if job_tx.send(Job { seq, contig_len: hdr.seq_dict.len(tid), region, contig }).is_err() { failed = true; break; }
         seq += 1;
@@ -324,8 +329,11 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
     for w in workers { w.join().map_err(|_| "worker thread panicked")?; }
     let (n, bam_records) = sink.join().map_err(|_| "output thread panicked")??;
     if failed { return Err("worker pool died".into()); }
+    out_opts.finish_vcf(&args.output)?;
+    out_opts.finish_bam(x.bam_output.as_ref())?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
+    crate::side::finish()?; // [graph]
 
     if let Some(p) = &args.timing_json {
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
@@ -333,7 +341,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
             args.threads, stats.regions, stats.active_regions, n, bam_records, stats.callable_sites, stats.filter_counts.processed, t_trav, t0.elapsed().as_secs_f64(), s(0), s(1), s(2)))?;
     }
     if !args.quiet {
-        eprint!("{}", stats.filter_counts.summary());
+        eprintln!("{}", crate::filter_summary(&stats.filter_counts));
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
         log(&format!("done: {} regions ({} active), {} records, {} bamout records, callable sites {}; traversal wall {:.2}s; worker cpu: assembly {:.2}s, likelihoods {:.2}s, genotyping {:.2}s; threads {}",
             stats.regions, stats.active_regions, n, bam_records, stats.callable_sites, t_trav, s(0), s(1), s(2), args.threads));

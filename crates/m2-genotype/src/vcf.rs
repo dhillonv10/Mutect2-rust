@@ -62,8 +62,17 @@ pub const STATIC_HEADER_LINES: &[&str] = &[
 /// `contig_assemblies[tid]` is the `AS` attribute of the BAM `@SQ` line (GATK copies it to `assembly=`), if any.
 /// `command_line`, if given, is written as `##GATKCommandLine=<ID=Mutect2,CommandLine="...">`-style line verbatim.
 pub fn header_lines(seq_dict: &SeqDict, contig_assemblies: Option<&[Option<String>]>, samples: &[String], is_normal: &[bool], extra_lines: &[String]) -> Vec<String> {
+    header_lines_with(STATIC_HEADER_LINES, seq_dict, contig_assemblies, samples, is_normal, extra_lines)
+}
+
+/// `--add-output-vcf-command-line false`: GATK then writes neither the command-line line nor `##source`.
+pub static OMIT_SOURCE_LINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// [`header_lines`] with another set of `##FORMAT` / `##INFO` / ... lines (a non-default annotation set).
+pub fn header_lines_with(static_lines: &[&str], seq_dict: &SeqDict, contig_assemblies: Option<&[Option<String>]>, samples: &[String], is_normal: &[bool], extra_lines: &[String]) -> Vec<String> {
     enum L { Plain(String), Contig(usize, String) }
-    let mut lines: Vec<L> = STATIC_HEADER_LINES.iter().map(|s| L::Plain(s.to_string())).collect();
+    let omit_source = OMIT_SOURCE_LINE.load(std::sync::atomic::Ordering::Relaxed);
+    let mut lines: Vec<L> = static_lines.iter().filter(|s| !(omit_source && s.starts_with("##source="))).map(|s| L::Plain(s.to_string())).collect();
     for (i, name) in seq_dict.names.iter().enumerate() {
         let mut s = format!("##contig=<ID={},length={}", name, seq_dict.lengths[i]);
         if let Some(Some(a)) = contig_assemblies.map(|c| c.get(i).cloned().flatten()) {
@@ -171,6 +180,8 @@ pub fn format_record(rec: &VariantRecord, contig_name: &str) -> String {
         s.push_str(k);
     }
     for g in &rec.genotypes {
+        // AllelePseudoDepth values that depend on the records written before (see `ann_ext::resolve_apd`)
+        let apd = crate::ann_ext::resolve_apd(g);
         s.push('\t');
         // writeGtField
         for (i, a) in g.alleles.iter().enumerate() {
@@ -184,6 +195,8 @@ pub fn format_record(rec: &VariantRecord, contig_name: &str) -> String {
             .map(|&k| match k {
                 "AD" => g.ad.as_ref().map_or(".".to_string(), |ad| format_value(&Value::Ints(ad.clone()))),
                 "DP" => g.dp.map_or(".".to_string(), |d| d.to_string()),
+                "DD" if apd.is_some() => apd.as_ref().unwrap().0.clone(),
+                "DF" if apd.is_some() => apd.as_ref().unwrap().1.clone(),
                 _ => g.attributes.get(k).map_or(".".to_string(), format_value),
             })
             .collect();
@@ -208,7 +221,18 @@ pub struct VcfWriter<W: Write> {
 impl<W: Write> VcfWriter<W> {
     /// Writes the header. `contig_assemblies` / `extra_header_lines`: see [`header_lines`].
     pub fn new(mut out: W, ctx: &GenotypingContext, contig_assemblies: Option<&[Option<String>]>, extra_header_lines: &[String]) -> io::Result<Self> {
-        for l in header_lines(&ctx.seq_dict, contig_assemblies, &ctx.samples, &ctx.is_normal, extra_header_lines) {
+        let lines = match &ctx.params.annotations {
+            None => header_lines(&ctx.seq_dict, contig_assemblies, &ctx.samples, &ctx.is_normal, extra_header_lines),
+            Some(cfg) => {
+                crate::ann_ext::reset_apd_state();
+                let mut st: Vec<&str> = crate::ann_header::BASE_HEADER_LINES.to_vec();
+                st.extend(cfg.header_lines());
+                // (the OCM line is only added by the caller for the default set)
+                let extra: Vec<String> = extra_header_lines.iter().filter(|l| !l.starts_with("##INFO=<ID=OCM,") || cfg.has(crate::ann_config::Ann::OriginalAlignment)).cloned().collect();
+                header_lines_with(&st, &ctx.seq_dict, contig_assemblies, &ctx.samples, &ctx.is_normal, &extra)
+            }
+        };
+        for l in lines {
             out.write_all(l.as_bytes())?;
             out.write_all(b"\n")?;
         }

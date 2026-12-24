@@ -82,6 +82,9 @@ pub struct Graph {
     e_ref: Vec<bool>,
     e_alive: Vec<bool>,
     n_edges: usize,
+    /// `--graph-output` only: per vertex, whether its `additionalInfo` is `+` (a vertex of the kmer map when the
+    /// read threading graph was built); empty otherwise
+    pub info_plus: Vec<bool>,
 }
 
 impl Graph {
@@ -89,7 +92,7 @@ impl Graph {
         assert!(kmer_size > 0, "kmerSize must be > 0 but got {kmer_size}");
         Graph {
             kmer_size, debruijn, arena: Vec::new(), v_off: Vec::new(), v_len: Vec::new(), v_alive: Vec::new(), v_out: Vec::new(), v_in: Vec::new(),
-            n_vertices: 0, e_src: Vec::new(), e_dst: Vec::new(), e_mult: Vec::new(), e_ref: Vec::new(), e_alive: Vec::new(), n_edges: 0,
+            n_vertices: 0, e_src: Vec::new(), e_dst: Vec::new(), e_mult: Vec::new(), e_ref: Vec::new(), e_alive: Vec::new(), n_edges: 0, info_plus: Vec::new(),
         }
     }
 
@@ -99,7 +102,7 @@ impl Graph {
         self.arena.clear(); self.v_off.clear(); self.v_len.clear(); self.v_alive.clear();
         self.v_out.clear(); self.v_in.clear();
         self.n_vertices = 0;
-        self.e_src.clear(); self.e_dst.clear(); self.e_mult.clear(); self.e_ref.clear(); self.e_alive.clear(); self.n_edges = 0;
+        self.e_src.clear(); self.e_dst.clear(); self.e_mult.clear(); self.e_ref.clear(); self.e_alive.clear(); self.n_edges = 0; self.info_plus.clear();
     }
 
     pub fn reserve(&mut self, vertices: usize, bytes: usize) {

@@ -24,18 +24,76 @@ All arguments are declared in one table (`SECTIONS`) with GATK's long name, shor
 * Values that exist in several parameter structs are set together (`--max-mnp-distance`, `--pcr-snv-qual`,
   `--pcr-indel-qual`, `--phred-scaled-global-read-mismapping-rate`, `--genotype-germline-sites`,
   `--min-base-quality-score`).
-* `--disable-read-filter` accepts 8 of the 12 default read filters (`DISABLEABLE_READ_FILTERS`); the other four
-  (mapped, non-zero reference length, good CIGAR, well-formed) protect the engine and stay on. `--read-filter`
-  (adding filters) is not supported.
-* `--annotation` accepts `OriginalAlignment` and the names of the default annotations; `--annotation-group`
-  only `StandardMutectAnnotation`. Other annotations and `--annotations-to-exclude` are not supported.
+* Read filters: `--read-filter`, `--inverted-read-filter`, `--disable-read-filter`,
+  `--disable-tool-default-read-filters` and every filter argument are collected in `ReadFilterArgs` and resolved
+  by `m2_active::read_filters::ReadFilterChain::resolve` (see `m2-active/NOTES.md`); the default set stays on the
+  fast path (`ActiveParams::read_filter_chain == None`).
+* Annotations: `-A`, `-G`, `-AX`, `--disable-tool-default-annotations`, `--enable-all-annotations` and the
+  annotation arguments are resolved by `m2_genotype::ann_config::AnnotationConfig::resolve` (see
+  `m2-genotype/NOTES.md`); the default set (and default + OriginalAlignment) stays on the default path
+  (`GenotypingParams::annotations == None`).
+* Engine arguments: `--arguments_file` (whitespace-separated tokens, `#` comment lines; expanded before parsing,
+  no nesting), `--version`, `--sequence-dictionary` (see below), `--disable-sequence-dictionary-validation`,
+  `--interval-set-rule`, `--interval-merging-rule`. `--max-variants-per-shard` and
+  `--add-output-vcf-command-line` are acted on by `out_cmd.rs`.
+* Accepted without effect (`NO_EFFECT`), with the Java evidence: `--tumor-sample` (`M2ArgumentCollection.tumorSample`
+  has no reader; GATK accepts any name, verified), `--lenient` (only relaxes htsjdk's header checks of the output
+  writer), `--gatk-config-file` (JVM / engine system properties), `--read-index` (indices are found next to the
+  inputs), `--read-validation-stringency` (htsjdk SAM record validation; the port has none to relax),
+  `--verbosity`, `--QUIET` (alias of `--quiet`), `--tmp-dir`, `--seconds-between-progress-updates`,
+  `--use-jdk-deflater/-inflater`, `--gcs-*`, `--cloud-*`, `--disable-bam-index-caching`, `--showHidden`,
+  `--native-pair-hmm-threads`, `--smith-waterman` (all implementations give the same alignments),
+  `--add-output-sam-program-record`.
+* `GATK_UNSUPPORTED` (rejected with "not supported") now only holds the deferred engine features: flow-based mode
+  (`--flow-*`, `--likelihood-calculation-engine`, `--keep-boundary-flows`, `--flow-order-for-annotations`), DRAGstr
+  (`--dragstr-*`, `--dont-use-dragstr-pair-hmm-scores`), the Mutect3 dataset (`--mutect3-*`) and
+  `--dirichlet-*` / `--pseudo-count-weight-decay-rate`: 42 names. Two more are accepted but rejected for some
+  values: `--pileup-detection-bad-read-tolerance` > 0 and `--pileup-detection-active-region-phred-threshold` != 0
+  (see the m2-assembly notes).
+  All 255 names of `gatk Mutect2 --help --showHidden true` are in one of the three tables (checked by script).
 
 ## Intervals (`src/intervals.rs`)
 
-`-L` / `-XL` take literal intervals or `.list` / `.intervals` / `.interval_list` / `.bed` files, with
-`--interval-padding` and `--interval-exclusion-padding` (default `--interval-set-rule UNION`,
-`--interval-merging-rule ALL`; other rules are rejected). Without `-XL` and padding the `-L` list is passed to the
-traversal unchanged, as before.
+Port of `IntervalArgumentCollection.parseIntervals` / `IntervalUtils.loadIntervals`:
+
+* One `-L` / `-XL` argument is a literal (`chr`, `chr:pos`, `chr:start-end`, `chr:start+`, `unmapped`), a feature
+  file (`.vcf[.gz]`: start..END / start+len(REF)-1 of each record; `.bed[.gz]`; `.interval_list`), or a GATK
+  interval file (`.list`, `.intervals`). Any other existing file and the legacy `a;b` syntax are GATK's errors.
+* Per argument: parse, pad (`--interval-padding`; padded lists are sorted and merged with rule ALL, like
+  `getIntervalsWithFlanks`), then combine with the previous arguments by `--interval-set-rule` (UNION appends;
+  INTERSECTION is the literal two-pointer walk of `mergeListsBySetOperator` over the lists as given; an empty
+  result is GATK's "empty intersection" error). Then sort and merge by `--interval-merging-rule`
+  (OVERLAPPING_ONLY keeps abutting intervals apart; `ActiveParams::keep_abutting_intervals` stops the traversal
+  from merging them again, so each one is its own shard as in GATK). `-XL` is always a union.
+* `-L unmapped`: Mutect2 traverses no locus for it. Alone it gives a header-only VCF and `callable 0.0`
+  (`ActiveParams::traverse_nothing`); next to other intervals it is ignored. `-XL unmapped` is GATK's error.
+* With the default rules, no `-XL` and no padding the parsed `-L` list is passed to the traversal unchanged.
+* `--sequence-dictionary`: GATK parses the intervals against the master dictionary (error
+  `Badly formed genome unclippedLoc` for an interval outside it), then validates it against the reads (errors: no
+  common contig, common contig with another length; skipped by `--disable-sequence-dictionary-validation`). The
+  `##contig` lines stay those of the reads (verified). DEVIATION: without `--sequence-dictionary` GATK parses
+  intervals against the reference dictionary, the port against the reads' dictionary; the two only differ for a
+  contig that is in the BAM header and not in the reference, which GATK rejects and the port fails on later.
+
+## Output sharding and command-line header (`src/out_cmd.rs`)
+
+`--max-variants-per-shard N` (N > 0) is `ShardingVCFWriter`: the output becomes `<base>.shard_NNNNN.vcf.gz`
+(block-gzipped, `.tbi` / `.md5` as configured, every shard with the full header, at most N records; `<base>` is
+`-O` without `.vcf` / `.vcf.gz` / `.bcf`); no unsharded file remains; the `.stats` name is unchanged. It was
+listed as "no effect" before. `--add-output-vcf-command-line false` drops the command-line header line and, as in
+GATK, the `##source` line. Both apply to Mutect2 (VCF and GVCF) and FilterMutectCalls and were compared with GATK.
+
+## Engine arguments of FilterMutectCalls / LearnReadOrientationModel (`src/filter_cmd.rs`)
+
+`engine_args` expands `--arguments_file`, answers `--version` and drops the arguments that cannot change these
+tools' output (tables `ENGINE_NO_EFFECT`, `WALKER_NO_EFFECT`: logging, temp dir, cloud / htsjdk options, `-I`,
+`--read-index`, the whole read-filter plugin - FilterMutectCalls reads no reads; read filter names are still
+validated). FilterMutectCalls takes `-L`, `-XL`, paddings and both interval rules: as a `VariantWalker` GATK then
+visits only the records overlapping the intervals in both passes, so the records are restricted before
+filtering (the learned threshold and the filtering stats change accordingly). The dictionary is the reference's
+(`.fai`) when `-R` is given, else the `##contig` lines of the input. `--variant-output-filtering`
+(STARTS_IN / ENDS_IN / OVERLAPS / CONTAINED / ANYWHERE) is `IntervalFilteringVcfWriter`: both passes still see
+every overlapping record, only the written records are restricted (the output file is rewritten after filtering). GATK needs `-R` and an index for `-L`; the port does not.
 
 ## Force-calling
 
@@ -79,3 +137,22 @@ and filteringStats identical; mitochondria chain (Mutect2 and FilterMutectCalls 
 
 Bamout of CRAM input: htslib regenerates the MD/NM tags samtools drops when writing CRAM, htsjdk does not; the
 aux reader therefore runs with `CRAM_OPT_DECODE_MD` off (and gets the reference passed explicitly).
+
+## Advanced assembly / likelihood arguments and debug outputs (p3/graph)
+
+* The arguments are in one marked block (`[graph]`) of `SECTIONS` and of `Args::apply`; what each does and how it
+  was verified is in the m2-assembly, m2-likelihood and m2-bamout notes.
+* `src/side.rs` writes the debug outputs in region order whatever the number of threads: the workers hand over
+  the text of each region with its sequence number (`side::region`, one line in each pipeline; `side::none` for
+  regions that never reach a worker), a `BTreeMap` holds what arrives early.
+  * `--pair-hmm-results-file`: header without line terminator, then one line per read and haplotype. Byte-identical
+    to GATK (18.9 MB on WGS 30 kb, DREAM 4 tumor-only 4 x 0.5 Mb with `-ERC GVCF`), 1 and 4 threads.
+  * `--debug-assembly-variants-out`: GATK keeps the events in a `PriorityQueue` it never polls; once the queue
+    holds 300 records, the first 200 of its backing array are written again before every further insertion, and
+    at shutdown the whole array is written. The file is therefore unsorted and full of repeats; it is reproduced
+    as is (same queue mechanics, `JavaPriorityQueue`). Byte-identical on the same runs. GATK's `.idx` next to it
+    is not written.
+  * `--graph-output`: see m2-assembly notes (structure identical, text not).
+* `side::init` also keeps the traversal intervals for the `MZ` tag of the bamout.
+* Tests: `tests/graph_features.rs` on `tests/data/graph` (8 kb of the public NA12878 WGS BAM, 2.2 MB with the
+  GATK outputs; commands in `gen.sh.txt`): 9 tests, each run with 1 and 4 threads.

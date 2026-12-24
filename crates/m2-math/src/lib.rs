@@ -3,6 +3,7 @@
 //! See NOTES.md for the API summary, provenance and known deviations.
 
 mod java_tables;
+pub mod javafmt;
 pub mod mathutils;
 pub mod pairhmm;
 pub mod random;

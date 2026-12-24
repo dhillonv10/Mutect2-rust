@@ -63,6 +63,35 @@ pub struct AssemblyParams {
     pub dangling_end_sw_parameters: SWParameters,
     /// `--smith-waterman-haplotype-to-reference-*` (NEW_SW_PARAMETERS)
     pub haplotype_to_reference_sw_parameters: SWParameters,
+    /// `--soft-clip-low-quality-ends` (false)
+    pub soft_clip_low_quality_ends: bool,
+    /// `--override-fragment-softclip-check` (false)
+    pub override_soft_clip_fragment_check: bool,
+    /// `--enable-legacy-graph-cycle-detection` (false): prune chains after instead of before the cycle check
+    pub enable_legacy_graph_cycle_detection: bool,
+    /// `--error-correct-reads` (false): only changes the tail quality of `finalizeRegion` (see `error_correct`)
+    pub error_correct_reads: bool,
+    /// `--error-correction-log-odds` (not set = -infinity): `PileupReadErrorCorrector` before assembly
+    pub pileup_error_correction_log_odds: Option<f64>,
+    /// `--enable-legacy-assembly-region-trimming` (false)
+    pub enable_legacy_assembly_region_trimming: bool,
+    /// `--max-extension-into-assembly-region-padding-legacy` (25); only read by the legacy trimming
+    pub max_extension_into_region_padding: i64,
+    /// `--linked-de-bruijn-graph` (false)
+    pub linked_de_bruijn_graph: bool,
+    /// `--disable-artificial-haplotype-recovery` (false); only read with `linked_de_bruijn_graph`
+    pub disable_artificial_haplotype_recovery: bool,
+    /// `--pileup-detection` and its arguments
+    pub pileup: crate::pileup::PileupDetectionArgs,
+    /// `--flow-assembly-collapse-hmer-size` (0) and `--flow-assembly-collapse-partial-mode` (false)
+    pub flow_assembly_collapse_hmer_size: i32,
+    pub flow_assembly_collapse_partial_mode: bool,
+    /// `--graph-output`: keep the .dot text of the region's graphs in the workspace
+    pub graph_output: bool,
+    /// `--debug-assembly-variants-out`: keep the variation events of each region in the workspace
+    pub debug_assembly_variants_out: bool,
+    /// `--debug-graph-transformations` (false): only changes which graphs `--graph-output` prints
+    pub debug_graph_transformations: bool,
 }
 
 /// `AssemblyBasedCallerUtils.REFERENCE_PADDING_FOR_ASSEMBLY`
@@ -112,6 +141,21 @@ impl Default for AssemblyParams {
             dont_use_soft_clipped_bases: false,
             dangling_end_sw_parameters: DANGLING_END_SW_PARAMETERS,
             haplotype_to_reference_sw_parameters: HAPLOTYPE_TO_REFERENCE_SW_PARAMETERS,
+            soft_clip_low_quality_ends: false,
+            override_soft_clip_fragment_check: false,
+            enable_legacy_graph_cycle_detection: false,
+            error_correct_reads: false,
+            pileup_error_correction_log_odds: None,
+            enable_legacy_assembly_region_trimming: false,
+            max_extension_into_region_padding: 25,
+            linked_de_bruijn_graph: false,
+            disable_artificial_haplotype_recovery: false,
+            pileup: crate::pileup::PileupDetectionArgs::default(),
+            flow_assembly_collapse_hmer_size: 0,
+            flow_assembly_collapse_partial_mode: false,
+            graph_output: false,
+            debug_assembly_variants_out: false,
+            debug_graph_transformations: false,
         }
     }
 }

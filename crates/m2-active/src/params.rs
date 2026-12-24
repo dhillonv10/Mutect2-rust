@@ -51,6 +51,16 @@ pub struct Params {
     pub max_read_length: usize,
     /// `--disable-read-filter`: bit `i` set = filter `filters::FILTER_NAMES[i]` is not applied (0 = all on)
     pub disabled_read_filters: u16,
+    /// A non-default read filter set (`--read-filter`, `--inverted-read-filter`, ...); `None` = the Mutect2 defaults
+    /// (minus `disabled_read_filters`) on the fast path. Verdict indices of a chain are `filters::CHAIN_BASE + position`.
+    pub read_filter_chain: Option<std::sync::Arc<crate::read_filters::ReadFilterChain>>,
+    /// `--interval-merging-rule OVERLAPPING_ONLY`: the intervals are already sorted and merged; abutting ones stay
+    /// separate traversal intervals (default `false` = rule ALL)
+    pub keep_abutting_intervals: bool,
+    /// only `-L unmapped`: no locus is traversed
+    pub traverse_nothing: bool,
+    /// `--disable-sequence-dictionary-validation`
+    pub skip_dictionary_validation: bool,
     /// `Mutect2Engine.MIN_PALINDROME_SIZE` (5)
     pub min_palindrome_size: usize,
     /// Seed of the global java.util.Random (`Utils.GATK_RANDOM_SEED` = 47382911)
@@ -93,6 +103,10 @@ impl Default for Params {
             max_mapping_quality: i32::MAX,
             max_read_length: i32::MAX as usize,
             disabled_read_filters: 0,
+            read_filter_chain: None,
+            keep_abutting_intervals: false,
+            traverse_nothing: false,
+            skip_dictionary_validation: false,
             min_palindrome_size: 5,
             random_seed: crate::local_util::JavaRandom::GATK_RANDOM_SEED,
             threads: 0,

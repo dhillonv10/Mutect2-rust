@@ -31,6 +31,8 @@ impl PairHmmImpl {
 pub struct HmmScratch {
     hmm: Option<PairHMM>,
     by_read: Vec<f64>,
+    /// `--native-pair-hmm-use-double-precision`
+    pub double_precision: bool,
 }
 
 /// Fills `out` (allele-major: `out[hap * reads.len() + read]`) with the log10 likelihood of every read given
@@ -50,6 +52,7 @@ pub fn compute_log10_likelihoods(imp: PairHmmImpl, haplotypes: &[&[u8]], reads: 
         scratch.hmm = Some(PairHMM::new(kernel_imp));
     }
     let hmm = scratch.hmm.as_mut().expect("just initialised");
+    hmm.set_double_precision(scratch.double_precision);
     let hmm_reads: Vec<PairHmmRead<'_>> = reads.iter().map(|r| PairHmmRead { bases: &r.bases, quals: &r.quals, ins_gop: &r.ins, del_gop: &r.del, gcp: &r.gcp }).collect();
     if n_haps == 1 {
         hmm.compute_log10_likelihoods_into(&hmm_reads, haplotypes, out);

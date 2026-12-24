@@ -39,6 +39,10 @@ pub enum PairHmmImpl {
     GklAvxLike,
 }
 
+/// `ReadLikelihoodCalculationEngine.Implementation` (`--likelihood-calculation-engine`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LikelihoodEngineImplementation { PairHmm, FlowBased, FlowBasedHmm }
+
 /// `PairHMMLikelihoodCalculationEngine.PCRErrorModel` (`--pcr-indel-model`)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PcrErrorModel {
@@ -83,10 +87,26 @@ pub struct LikelihoodParams {
     pub disable_cap_read_qualities_to_map_q: bool,
     /// `--smith-waterman-read-to-haplotype-*` (10, -15, -30, -5)
     pub read_to_haplotype_sw_parameters: SWParameters,
-    // Hard-coded defaults of options that are not ported:
-    //   --enable-dynamic-read-disqualification-for-genotyping false (dynamic threshold table not ported)
-    //   --dragstr-params-path null (DRAGstr imputator not ported)
-    //   --likelihood-calculation-engine PairHMM (flow based engines not ported)
+    /// `--enable-dynamic-read-disqualification-for-genotyping` (false)
+    pub dynamic_read_disqualification: bool,
+    /// `--dynamic-read-disqualification-threshold` (1.0)
+    pub read_disqualification_threshold_constant: f64,
+    /// `--native-pair-hmm-use-double-precision` (false); only read by the GKL-like kernels
+    pub native_double_precision: bool,
+    /// `--dragstr-params-path` unless `--dont-use-dragstr-pair-hmm-scores` (none)
+    pub dragstr_params: Option<std::sync::Arc<crate::dragstr::DragstrParams>>,
+    /// `--pair-hmm-results-file`: collect the PairHMM inputs and results in `EngineScratch::results_text`
+    pub collect_pair_hmm_results: bool,
+    /// `--likelihood-calculation-engine` (PairHMM)
+    pub implementation: LikelihoodEngineImplementation,
+    /// the flow-based likelihood arguments (`FlowBasedAlignmentArgumentCollection`); read by the flow engines only
+    pub flow: crate::flow::FlowBasedArgs,
+    /// `--flow-hmm-engine-min-indel-adjust` (6), `--flow-hmm-engine-flat-insertion-penatly` (45), `--flow-hmm-engine-flat-deletion-penatly` (45)
+    pub flow_hmm_min_usable_indel_score: i32,
+    pub flow_hmm_flat_insertion_penalty: i32,
+    pub flow_hmm_flat_deletion_penalty: i32,
+    // `dragstr_params`, `implementation`, `flow*`: compiled but NOT verified against GATK and not reachable from the
+    // command line (the arguments are rejected); see NOTES.md
     //   handleSoftclips/modifySoftclippedBases = true for Mutect2: reads are NOT hard-clipped of soft clips here
 }
 
@@ -102,6 +122,16 @@ impl Default for LikelihoodParams {
             symmetrically_normalize_alleles_to_reference: true,
             disable_cap_read_qualities_to_map_q: false,
             read_to_haplotype_sw_parameters: sw::READ_TO_HAPLOTYPE_SW_PARAMETERS,
+            dynamic_read_disqualification: false,
+            read_disqualification_threshold_constant: 1.0,
+            native_double_precision: false,
+            dragstr_params: None,
+            collect_pair_hmm_results: false,
+            implementation: LikelihoodEngineImplementation::PairHmm,
+            flow: crate::flow::FlowBasedArgs::default(),
+            flow_hmm_min_usable_indel_score: 6,
+            flow_hmm_flat_insertion_penalty: 45,
+            flow_hmm_flat_deletion_penalty: 45,
         }
     }
 }
@@ -311,6 +341,41 @@ pub struct EngineScratch {
     processed: Vec<ProcessedRead>,
     repeats: RepeatScratch,
     repeat_lengths: Vec<u8>,
+    /// `--pair-hmm-results-file` lines of the regions processed since the caller last took the text
+    pub results_text: String,
+    dynamic_thresholds: std::collections::HashMap<u64, f64>,
+}
+
+/// `ReadLikelihoodCalculationEngine.dynamicReadQualThreshLookupTable`: baseQ, mean, variance
+pub const DYNAMIC_READ_QUAL_THRESH_LOOKUP_TABLE: [f64; 120] = [
+    1.0, 5.996842844, 0.196616587, 2.0, 5.870018422, 1.388545569, 3.0, 5.401558531, 5.641990128,
+    4.0, 4.818940919, 10.33176216, 5.0, 4.218758304, 14.25799688, 6.0, 3.646319832, 17.02880749,
+    7.0, 3.122346753, 18.64537883, 8.0, 2.654731979, 19.27521677, 9.0, 2.244479156, 19.13584613,
+    10.0, 1.88893867, 18.43922003, 11.0, 1.583645342, 17.36842261, 12.0, 1.3233807, 16.07088712,
+    13.0, 1.102785365, 14.65952563, 14.0, 0.916703025, 13.21718577, 15.0, 0.760361881, 11.80207947,
+    16.0, 0.629457387, 10.45304833, 17.0, 0.520175654, 9.194183767, 18.0, 0.42918208, 8.038657241,
+    19.0, 0.353590663, 6.991779595, 20.0, 0.290923699, 6.053379213, 21.0, 0.23906788, 5.219610436,
+    22.0, 0.196230431, 4.484302033, 23.0, 0.160897421, 3.839943445, 24.0, 0.131795374, 3.27839108,
+    25.0, 0.1078567, 2.791361596, 26.0, 0.088189063, 2.370765375, 27.0, 0.072048567, 2.008921719,
+    28.0, 0.058816518, 1.698687797, 29.0, 0.047979438, 1.433525748, 30.0, 0.039111985, 1.207526336,
+    31.0, 0.031862437, 1.015402928, 32.0, 0.025940415, 0.852465956, 33.0, 0.021106532, 0.714585285,
+    34.0, 0.017163711, 0.598145851, 35.0, 0.013949904, 0.500000349, 36.0, 0.011332027, 0.41742159,
+    37.0, 0.009200898, 0.348056286, 38.0, 0.007467036, 0.289881373, 39.0, 0.006057179, 0.241163527,
+    40.0, 0.004911394, 0.200422214];
+
+/// `PairHMM.writeToResultsFileIfApplicable`: `"\n" + hap + " " + read + " " + quals + " " + ins + " " + del + " " + gcp + " " + String.format("%e", lk)`
+pub fn write_pair_hmm_result(out: &mut String, hap: &[u8], read: &ProcessedRead, lk: f64) {
+    fn fastq(out: &mut String, q: &[u8]) { for &b in q { out.push((b.wrapping_add(33)) as char); } }
+    out.push('\n');
+    out.push_str(&String::from_utf8_lossy(hap));
+    out.push(' ');
+    out.push_str(&String::from_utf8_lossy(&read.bases));
+    out.push(' ');
+    fastq(out, &read.quals); out.push(' ');
+    fastq(out, &read.ins); out.push(' ');
+    fastq(out, &read.del); out.push(' ');
+    fastq(out, &read.gcp); out.push(' ');
+    out.push_str(&m2_math::javafmt::format_sci(lk, 6));
 }
 
 /// `PairHMMLikelihoodCalculationEngine`. Immutable after construction; share freely between threads and give
@@ -336,7 +401,10 @@ impl PairHmmLikelihoodCalculationEngine {
                 *c = get_error_model_adjusted_qual(i, rate_factor);
             }
         }
-        PairHmmLikelihoodCalculationEngine { params: params.clone(), log10_global_read_mismapping_rate, pcr_indel_error_model_cache: cache }
+        let mut params = params.clone();
+        // this.pcrErrorModel = this.dragstrParams == null ? pcrErrorModel : PCRErrorModel.NONE
+        if params.dragstr_params.is_some() { params.pcr_error_model = PcrErrorModel::None; }
+        PairHmmLikelihoodCalculationEngine { params, log10_global_read_mismapping_rate, pcr_indel_error_model_cache: cache }
     }
 
     pub fn params(&self) -> &LikelihoodParams { &self.params }
@@ -418,6 +486,33 @@ impl PairHmmLikelihoodCalculationEngine {
         self.cap_minimum_read_qualities(read.mapq, &mut out.quals, &mut out.ins, &mut out.del);
         out.gcp.clear();
         out.gcp.resize(n, self.params.constant_gcp);
+        if let Some(d) = &self.params.dragstr_params {
+            // DragstrPairHMMInputScoreImputator: one array serves as insertion and deletion open penalties
+            crate::dragstr::impute(d, &out.bases, &mut out.ins, &mut out.gcp);
+            out.del.clear();
+            out.del.extend_from_slice(&out.ins);
+        }
+    }
+
+    /// `ReadLikelihoodCalculationEngine.calculateLog10DynamicReadQualThreshold(read, dynamicReadQualConstant)`;
+    /// `hmm_quals` is the `HMMQuals` transient attribute (the capped base qualities handed to the PairHMM).
+    pub fn calculate_log10_dynamic_read_qual_threshold(hmm_quals: &[u8], dynamic_read_qual_constant: f64) -> f64 {
+        let mut sum_mean = 0.0;
+        let mut sum_variance = 0.0;
+        for &bq in hmm_quals {
+            let bq = bq as usize;
+            // bound the base qualities for lookup between 1 and 40
+            let entry_index = if bq <= 1 { 0 } else { bq.min(40) - 1 };
+            sum_mean += DYNAMIC_READ_QUAL_THRESH_LOOKUP_TABLE[entry_index * 3 + 1];
+            sum_variance += DYNAMIC_READ_QUAL_THRESH_LOOKUP_TABLE[entry_index * 3 + 2];
+        }
+        let threshold = sum_mean + dynamic_read_qual_constant * sum_variance.sqrt();
+        mathutils::qual_to_error_prob_log10(threshold)
+    }
+
+    /// `log10MinTrueLikelihood(expectedErrorRatePerBase, capLikelihoods = false)`
+    pub fn log10_min_true_likelihood_uncapped(&self, read_length: usize) -> f64 {
+        (read_length as f64 * self.params.expected_error_rate_per_base).ceil() * -4.0
     }
 
     /// `log10MinTrueLikelihood(expectedErrorRatePerBase, capLikelihoods = true)` for a read of the given length
@@ -449,14 +544,39 @@ impl PairHmmLikelihoodCalculationEngine {
                 self.modify_read_qualities_with(&matrix.evidence()[i], &mut scratch.processed[i], &mut scratch.repeats, &mut scratch.repeat_lengths);
             }
             // Run the PairHMM to calculate the log10 likelihood of each (processed) read arising from each haplotype
+            scratch.hmm.double_precision = self.params.native_double_precision;
             kernel::compute_log10_likelihoods(self.params.pair_hmm, &hap_bases, &scratch.processed[..n], matrix.values_mut(), &mut scratch.hmm);
+            if self.params.collect_pair_hmm_results {
+                // PairHMM.writeToResultsFileIfApplicable: read-major, haplotypes in list order
+                let vals = matrix.values_mut();
+                for (r, pr) in scratch.processed[..n].iter().enumerate() {
+                    for (h, hb) in hap_bases.iter().enumerate() {
+                        crate::engine::write_pair_hmm_result(&mut scratch.results_text, hb, pr, vals[h * n + r]);
+                    }
+                }
+            }
+            if self.params.dynamic_read_disqualification {
+                for i in 0..n { scratch.dynamic_thresholds.insert(matrix.evidence()[i].id, Self::calculate_log10_dynamic_read_qual_threshold(&scratch.processed[i].quals, self.params.read_disqualification_threshold_constant)); }
+            }
         }
         if haplotypes.is_empty() {
             return result;
         }
         result.normalize_likelihoods(self.log10_global_read_mismapping_rate, self.params.symmetrically_normalize_alleles_to_reference);
-        // filterPoorlyModeledEvidence(result, dynamicDisqualification = false, expectedErrorRatePerBase, ..)
-        result.filter_poorly_modeled_evidence(|read| self.log10_min_true_likelihood(read.len()));
+        // filterPoorlyModeledEvidence(result, dynamicDisqualification, expectedErrorRatePerBase, readDisqualificationScale)
+        if self.params.dynamic_read_disqualification {
+            // daynamicLog10MinLiklihoodModel: the smaller of the dynamic threshold and the uncapped standard one
+            let dynamic = std::mem::take(&mut scratch.dynamic_thresholds);
+            result.filter_poorly_modeled_evidence(|read| {
+                let standard = self.log10_min_true_likelihood_uncapped(read.len());
+                let d = dynamic.get(&read.id).copied().unwrap_or(standard);
+                if d < standard { d } else { standard }
+            });
+            scratch.dynamic_thresholds = dynamic;
+            scratch.dynamic_thresholds.clear();
+        } else {
+            result.filter_poorly_modeled_evidence(|read| self.log10_min_true_likelihood(read.len()));
+        }
         result
     }
 }

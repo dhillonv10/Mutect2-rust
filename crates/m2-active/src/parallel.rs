@@ -415,6 +415,13 @@ fn reader_thread(file_index: usize, path: PathBuf, reference_path: PathBuf, head
 /// index of the first failing read filter or `PASS`. A read that fails one of the flag / MAPQ filters is not
 /// decoded further (the merge only needs its sort key to keep htsjdk's order).
 fn convert_record(rec: &bam::Record, file_index: usize, header: &MergedHeader, params: &Params, contig: &[u8], read: &mut Read) -> Result<u8> {
+    if let Some(chain) = &params.read_filter_chain {
+        // non-default filter set: decode everything, then run the chain in order
+        let extra = fill_read(rec, file_index, header, read)?;
+        if let Some(f) = chain.first_failing(read, &extra, header) { return Ok((crate::filters::CHAIN_BASE + f) as u8); }
+        if !params.dont_clip_itr_artifacts { palindrome_artifact_clip(read, contig, params.min_palindrome_size); }
+        return Ok(PASS);
+    }
     fill_light_read(rec, read);
     if let Some(f) = first_failing_cheap_filter(read, params) { return Ok(f as u8); }
     let extra = fill_read(rec, file_index, header, read)?;
@@ -601,7 +608,7 @@ fn merge_thread(header: Arc<MergedHeader>, params: Params, shards: Arc<Vec<Shard
                 pq.offer(i, &mut |a, b| coordinate_compare_keys(&f[a].head.as_ref().unwrap().sort_key(), &f[b].head.as_ref().unwrap().sort_key()));
             }
             counts.processed += 1;
-            if item.verdict != PASS { counts.filtered[item.verdict as usize] += 1; continue; }
+            if item.verdict != PASS { counts.bump(item.verdict as usize); continue; }
             // PushToPullIterator around the MutectDownsampler: finalized reads are consumed as soon as there are any
             downsampler.submit(item, &mut rng);
             if downsampler.has_finalized_items() {

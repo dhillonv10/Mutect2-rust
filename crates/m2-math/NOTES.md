@@ -186,3 +186,11 @@ aligner is ~6x faster than Java but still ~25-35 % slower than the native AVX-51
 * `tests/java_math.rs`, `tests/java_sw.rs`, `tests/java_hmm.rs` compare against those fixtures and print
   deviation statistics; benchmarks are `#[ignore]` tests:
   `cargo test -p m2-math --release -- --ignored --nocapture bench`.
+
+## Double precision switch, `javafmt` (p3/graph)
+
+* `PairHmm::set_double_precision(true)` (`--native-pair-hmm-use-double-precision`): every pair is computed in
+  double, skipping the float pass, as GKL does with `useDoublePrecision`. Records identical to GATK on three data
+  sets (see m2-likelihood notes).
+* `javafmt` is a copy of the m2-genotype module of the same name (Java `%e` formatting), needed by the PairHMM
+  results file.

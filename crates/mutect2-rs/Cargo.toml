@@ -18,6 +18,7 @@ m2-genotype = { path = "../m2-genotype" }
 m2-refconf = { path = "../m2-refconf" }
 m2-bamout = { path = "../m2-bamout" }
 m2-filter = { path = "../m2-filter" }
+m2-tools = { path = "../m2-tools" }
 
 # [gvcf/bamout] decoding the BAM outputs in tests/erc_bamout_e2e.rs
 [dev-dependencies]

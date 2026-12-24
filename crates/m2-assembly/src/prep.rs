@@ -214,24 +214,43 @@ pub fn finalize_region(reads: &[Read], padded_span: Loc, min_tail_quality: u8) -
 
 /// [`finalize_region`] with `dontUseSoftClippedBases` (`--dont-use-soft-clipped-bases`)
 pub fn finalize_region_with(reads: &[Read], padded_span: Loc, min_tail_quality: u8, dont_use_soft_clipped_bases: bool) -> Vec<Read> {
+    finalize_region_full(reads, padded_span, min_tail_quality, dont_use_soft_clipped_bases, false, false, false).0
+}
+
+/// `AssemblyBasedCallerUtils.finalizeRegion` with all the options Mutect2 can set: `dontUseSoftClippedBases`,
+/// `softClipLowQualityEnds` (`--soft-clip-low-quality-ends`), `overrideSoftclipFragmentCheck`
+/// (`--override-fragment-softclip-check`) and `trackHardclippedReads`. Returns `(readsToUse,
+/// hardClippedReadsToUse)`; the second list (the region's "hard clipped pileup reads", used by pileup detection)
+/// is only built with `track_hard_clipped_reads`.
+pub fn finalize_region_full(reads: &[Read], padded_span: Loc, min_tail_quality: u8, dont_use_soft_clipped_bases: bool, soft_clip_low_quality_ends: bool,
+                            override_soft_clip_fragment_check: bool, track_hard_clipped_reads: bool) -> (Vec<Read>, Vec<Read>) {
     let mut reads_to_use: Vec<Read> = Vec::with_capacity(reads.len());
-    for original_read in reads {
-        // TODO unclipping soft clips may introduce bases that aren't in the extended region if the unclipped bases
-        // TODO include a deletion w.r.t. the reference.  We must remove kmers that occur before the reference haplotype start
-        let read_temp = if dont_use_soft_clipped_bases || !has_well_defined_fragment_size(original_read) { hard_clip_soft_clipped_bases(original_read) } else { revert_soft_clipped_bases(original_read) };
-        let read = hard_clip_low_qual_ends(&read_temp, min_tail_quality);
-        // HardClipAndPossiblyAddToCollection
-        if get_start(&read) <= get_end(&read) && !is_unmapped(&read) {
-            let adaptor_clipped_read = hard_clip_adaptor_sequence(&read);
+    let mut hard_clipped_reads_to_use: Vec<Read> = Vec::new();
+    // HardClipAndPossiblyAddToCollection
+    let add = |read: &Read, out: &mut Vec<Read>| {
+        if get_start(read) <= get_end(read) && !is_unmapped(read) {
+            let adaptor_clipped_read = hard_clip_adaptor_sequence(read);
             if !adaptor_clipped_read.is_empty() && cigar_read_len(&adaptor_clipped_read.cigar) > 0 {
                 let clipped = hard_clip_to_region(&adaptor_clipped_read, padded_span.start, padded_span.end);
                 if get_start(&clipped) <= get_end(&clipped) && clipped.len() > 0 && read_overlaps(&adaptor_clipped_read, &padded_span) {
-                    reads_to_use.push(clipped);
+                    out.push(clipped);
                 }
             }
+        }
+    };
+    for original_read in reads {
+        // TODO unclipping soft clips may introduce bases that aren't in the extended region if the unclipped bases
+        // TODO include a deletion w.r.t. the reference.  We must remove kmers that occur before the reference haplotype start
+        let read_temp = if dont_use_soft_clipped_bases || !(override_soft_clip_fragment_check || has_well_defined_fragment_size(original_read)) { hard_clip_soft_clipped_bases(original_read) } else { revert_soft_clipped_bases(original_read) };
+        let read = if soft_clip_low_quality_ends { m2_core::clipping::soft_clip_low_qual_ends(&read_temp, min_tail_quality) } else { hard_clip_low_qual_ends(&read_temp, min_tail_quality) };
+        add(&read, &mut reads_to_use);
+        if track_hard_clipped_reads {
+            let hard_clipped_read = hard_clip_low_qual_ends(&hard_clip_soft_clipped_bases(original_read), min_tail_quality);
+            add(&hard_clipped_read, &mut hard_clipped_reads_to_use);
         }
     }
     // List.sort is a stable merge sort
     reads_to_use.sort_by(read_coordinate_compare);
-    reads_to_use
+    hard_clipped_reads_to_use.sort_by(read_coordinate_compare);
+    (reads_to_use, hard_clipped_reads_to_use)
 }

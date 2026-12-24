@@ -433,3 +433,32 @@ overlap cleaning.
   tag naming another contig") for the `OriginalAlignment` annotation, because `m2_core::Read` (frozen) has no
   tag storage. Nothing is recorded unless `enable_tracking()` was called (`--annotation OriginalAlignment` /
   `--mitochondria-mode`).
+
+## Read filter plugin (`src/read_filters.rs`)
+
+`--read-filter`, `--inverted-read-filter`, `--disable-read-filter`, `--disable-tool-default-read-filters` with all
+56 read filters of GATK 4.6.1.0 and their arguments.
+
+* `ReadFilterChain::resolve` is `GATKReadFilterPluginDescriptor`: tool defaults (minus disabled) in default order,
+  then `-RF` in command-line order (a default named again is only a warning), then `-XRF` negated; with
+  `--disable-tool-default-read-filters` only the user's. GATK's errors are reproduced (unknown name, enabled or
+  disabled twice, enabled and disabled, inverted default without disabling the defaults, a filter argument given
+  for a filter that is not enabled, missing required filter arguments).
+* The default filter set (minus `--disable-read-filter` of defaults) keeps the old two-stage fast path of
+  `filters.rs`; `Params::read_filter_chain` is `None` then. Any other set runs the general chain: the full read
+  is built first (`parallel.rs::convert_record`), then the filters in order; the first failing one is counted
+  (`FilterCounts::chain`). The summary is GATK's flat form, an inverted filter printed as `NOT Name`.
+* Tags: only when a filter of the chain needs them (`aux::set_wanted`), `bam_input::fill_read` captures the wanted
+  aux fields into a side table keyed by (name, flags, tid, start), because the frozen `Read` type has no tag map.
+  The default path never touches it.
+* `JexlExpressionReadTagValueFilter` uses a small evaluator (`jexl`), a SUBSET of JEXL 2: tag names (value = the
+  tag as a String), integer / decimal / string / boolean / null literals, `== != < <= > >=` (and `eq ne lt le gt
+  ge`), `&& || !` (`and or not`), parentheses, with JexlArithmetic's coercions. Arithmetic, `=~`, method calls and
+  the like are rejected with an error. A tag that the read lacks and that the expression evaluates ends the run
+  with an error, as GATK's strict engine does (`undefined variable`).
+* `ReadTagValueFilter` compares `Float.parseFloat(tag)`; float tags are rendered with an approximation of
+  `Float.toString` (`aux::java_float_to_string`), exact for the integer-valued and short decimal values checked.
+* Disabling `MappedReadFilter`, `NonZeroReferenceLengthAlignmentReadFilter`, `GoodCigarReadFilter` or
+  `WellformedReadFilter` is allowed now and was compared with GATK on HCC1143 (identical; those inputs have no read
+  the filters would have removed that reaches the engine).
+* `IntervalOverlapReadFilter --keep-intervals` takes the same interval forms as `-L`.

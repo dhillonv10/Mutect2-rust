@@ -180,6 +180,9 @@ pub struct ReadThreadingGraph {
     pub min_matching_bases_to_dangling_end_recovery: i32,
     /// `MultiSampleEdge`'s per-sample pruning multiplicities; only tracked for `--disable-adaptive-pruning`
     pruning: Option<PruningMultiplicities>,
+    /// `JunctionTreeLinkedDeBruijnGraph` (`--linked-de-bruijn-graph`): no non-unique kmer handling (every kmer maps
+    /// to one vertex, cycles are allowed), reference source / sink / path taken from the threaded reference
+    pub linked: bool,
 }
 
 /// The `singleSampleMultiplicities` / `currentSingleSampleMultiplicity` state of every `MultiSampleEdge`, indexed by
@@ -226,9 +229,21 @@ impl ReadThreadingGraph {
         ReadThreadingGraph {
             g: Graph::new(kmer_size, true), kmer_table: KmerTable::default(), non_unique_kmers: HashSet::default(), ref_source: None,
             reference_path: Vec::new(), already_built: false, min_base_quality_to_use_in_assembly, min_matching_bases_to_dangling_end_recovery,
-            pruning: None,
+            pruning: None, linked: false,
         }
     }
+    /// `new JunctionTreeLinkedDeBruijnGraph(kmerSize, ...)`
+    pub fn new_linked(kmer_size: usize, min_base_quality_to_use_in_assembly: u8, min_matching_bases_to_dangling_end_recovery: i32) -> Self {
+        let mut g = Self::new(kmer_size, min_base_quality_to_use_in_assembly, min_matching_bases_to_dangling_end_recovery);
+        g.linked = true;
+        g
+    }
+    /// `kmerToVertexMap.get(kmer)`
+    pub fn kmer_vertex(&self, kmer: &[u8]) -> Option<VId> { self.kmer_table.get(&self.g, kmer, hash_kmer(kmer)) }
+    /// `getReferenceSourceVertex()` of the linked graph: first vertex of the threaded reference
+    pub fn linked_reference_source(&self) -> Option<VId> { self.reference_path.first().copied() }
+    /// `getReferenceSinkVertex()` of the linked graph: last vertex of the threaded reference
+    pub fn linked_reference_sink(&self) -> Option<VId> { self.reference_path.last().copied() }
     /// Track `MultiSampleEdge` pruning multiplicities with `numPruningSamples` (call before [`Self::build_by_sample`]).
     pub fn track_pruning_multiplicities(&mut self, num_pruning_samples: usize) {
         self.pruning = Some(PruningMultiplicities { capacity: num_pruning_samples.max(1), current: Vec::new(), queues: Vec::new() });
@@ -272,7 +287,8 @@ impl ReadThreadingGraph {
         let mut total = 0usize;
         for s in pending {
             total += (s.stop - s.start).saturating_sub(k) + 1;
-            determine_non_unique_kmers(s, k, scratch, |kmer| { if !nu.contains(kmer) { nu.insert(kmer.into()); } });
+            // JunctionTreeLinkedDeBruijnGraph.preprocessReads() is a no-op
+            if !self.linked { determine_non_unique_kmers(s, k, scratch, |kmer| { if !nu.contains(kmer) { nu.insert(kmer.into()); } }); }
         }
         let expected = (total / 8).max(pending.first().map(|s| s.sequence.len()).unwrap_or(0)) + 64;
         self.kmer_table.clear(expected);
@@ -300,6 +316,9 @@ impl ReadThreadingGraph {
         let k = self.g.kmer_size;
         let mut i = s.start;
         while i + k < s.stop {
+            // JunctionTreeLinkedDeBruijnGraph.isThreadingStart: !startThreadingOnlyAtExistingVertex || kmers.contains(kmer)
+            // (`kmers` is never filled)
+            if self.linked { return Some(i); }
             // isThreadingStart with startThreadingOnlyAtExistingVertex == false
             if self.non_unique_kmers.is_empty() || !self.non_unique_kmers.contains(&s.sequence[i..i + k]) { return Some(i); }
             i += 1;
@@ -379,10 +398,11 @@ impl ReadThreadingGraph {
         let kmer = &sequence[kmer_start..kmer_start + k];
         // getNextKmerVertexForChainExtension -> getKmerVertex(kmer, allowRefSource = false)
         let h = hash_kmer(kmer);
-        let is_ref_source = self.ref_source.as_deref() == Some(kmer);
+        // (JunctionTreeLinkedDeBruijnGraph: kmerToVertexMap.get(kmer), the reference may revisit a vertex)
+        let is_ref_source = !self.linked && self.ref_source.as_deref() == Some(kmer);
         let in_table = self.kmer_table.get(&self.g, kmer, h);
         let merge_vertex = if is_ref_source { None } else { in_table };
-        assert!(!(is_ref && merge_vertex.is_some()), "Found a unique vertex to merge into the reference graph");
+        assert!(self.linked || !(is_ref && merge_vertex.is_some()), "Found a unique vertex to merge into the reference graph");
         let next = match merge_vertex {
             Some(v) => v,
             None => self.create_vertex(kmer, h, in_table.is_none()),
@@ -396,7 +416,7 @@ impl ReadThreadingGraph {
     pub fn non_unique_kmer_count(&self) -> usize { self.non_unique_kmers.len() }
 
     /// `isLowQualityGraph()`
-    pub fn is_low_quality_graph(&self) -> bool { self.non_unique_kmers.len() * 4 > self.kmer_table.len }
+    pub fn is_low_quality_graph(&self) -> bool { !self.linked && self.non_unique_kmers.len() * 4 > self.kmer_table.len }
 
     /// `AbstractReadThreadingGraph.removeVertex(v)`: also forgets the vertex's kmer (whichever vertex it maps to)
     pub fn remove_vertex(&mut self, v: VId) -> bool {
@@ -415,7 +435,13 @@ impl ReadThreadingGraph {
 
     /// `removePathsNotConnectedToRef()`
     pub fn remove_paths_not_connected_to_ref(&mut self) {
-        let to_remove = self.g.vertices_not_on_paths_connected_to_ref();
+        let to_remove = if self.linked {
+            // getReferenceSourceVertex() / getReferenceSinkVertex() are the ends of the threaded reference
+            let (src, snk) = (self.linked_reference_source().expect("ref source"), self.linked_reference_sink().expect("ref sink"));
+            let from_source = self.g.reachable(src, false, true);
+            let from_sink = self.g.reachable(snk, true, false);
+            self.g.vertices().filter(|&v| !(from_source[v as usize] && from_sink[v as usize])).collect()
+        } else { self.g.vertices_not_on_paths_connected_to_ref() };
         self.remove_all_vertices(&to_remove);
         assert!(self.g.get_sinks().len() <= 1, "Should have eliminated all but the reference sink");
         assert!(self.g.get_sources().len() <= 1, "Should have eliminated all but the reference source");
@@ -702,6 +728,18 @@ impl ReadThreadingGraph {
 
     /// `getReferencePath(start, direction, blacklistedEdge)`
     pub fn get_reference_path(&self, start: VId, direction: TraversalDirection, blacklisted_edge: Option<EId>) -> Vec<VId> {
+        if self.linked {
+            return match direction {
+                TraversalDirection::Downwards => self.linked_reference_path_forward_from_kmer(start, blacklisted_edge),
+                TraversalDirection::Upwards => {
+                    // getReferencePathBackwardsForKmer
+                    match self.reference_path.iter().position(|&v| v == start) {
+                        None => vec![start],
+                        Some(first) => self.reference_path[..=first].iter().rev().copied().collect(),
+                    }
+                }
+            };
+        }
         let mut path = Vec::new();
         let mut v = Some(start);
         while let Some(x) = v {
@@ -714,6 +752,26 @@ impl ReadThreadingGraph {
             };
         }
         path
+    }
+
+    /// `JunctionTreeLinkedDeBruijnGraph.getReferencePathForwardFromKmer(targetKmer, blacklistedEdge)`
+    fn linked_reference_path_forward_from_kmer(&self, target: VId, blacklisted_edge: Option<EId>) -> Vec<VId> {
+        let last_index_of = |v: VId| self.reference_path.iter().rposition(|&x| x == v);
+        let mut extra: Vec<VId> = Vec::with_capacity(2);
+        let mut vert = Some(target);
+        let mut final_index = last_index_of(target);
+        while let (None, Some(v)) = (final_index, vert) {
+            // if the current vertex is not a reference vertex but exists, add it to our list of extra bases
+            extra.push(v);
+            // walk forward while the path is unambiguous
+            let mut it = self.g.out_edges(v).iter().copied().filter(|&e| Some(e) != blacklisted_edge);
+            vert = match (it.next(), it.next()) { (Some(e), None) => Some(self.g.target(e)), _ => None };
+            // defense against loops, kill the attempt if we are stuck in a loop
+            if let Some(x) = vert { if extra.contains(&x) { vert = None; } }
+            final_index = vert.and_then(last_index_of);
+        }
+        if let Some(i) = final_index { extra.extend_from_slice(&self.reference_path[i..]); }
+        extra
     }
 
     /// `getBasesForPath(path, expandSource)`
@@ -730,12 +788,22 @@ impl ReadThreadingGraph {
     }
 
     /// `toSequenceGraph()`
-    pub fn to_sequence_graph(&self) -> Graph {
+    pub fn to_sequence_graph(&self) -> Graph { self.to_sequence_graph_marked(false) }
+
+    /// `--graph-output`: the vertices in the kmer map when the graph was built
+    pub fn unique_kmer_marks(&self) -> Vec<bool> {
+        let g = &self.g;
+        (0..g.vertex_capacity() as VId).map(|v| g.contains_vertex(v) && g.seq_len(v) == g.kmer_size && self.kmer_vertex(g.seq(v)) == Some(v)).collect()
+    }
+
+    /// [`Self::to_sequence_graph`]; with `mark` the `additionalInfo` of the vertices is carried over (`--graph-output`).
+    pub fn to_sequence_graph_marked(&self, mark: bool) -> Graph {
         let g = &self.g;
         let mut sg = Graph::new(g.kmer_size, false);
         let mut map: Vec<VId> = vec![u32::MAX; g.vertex_capacity()];
         for v in g.vertices() {
             map[v as usize] = sg.add_vertex(g.additional_sequence(v, g.is_source(v)));
+            if mark { sg.info_plus.push(g.seq_len(v) == g.kmer_size && self.kmer_vertex(g.seq(v)) == Some(v)); }
         }
         for e in g.edges() {
             sg.add_edge(map[g.source(e) as usize], map[g.target(e) as usize], g.is_ref(e), g.mult(e));

@@ -121,6 +121,7 @@ pub fn fill_read(rec: &bam::Record, file_index: usize, header: &MergedHeader, re
             original_alignment::record(&read.name, read.flags, oa_contig != header.seq_dict.name(read.tid));
         }
     }
+    if crate::read_filters::aux::wanted() { crate::read_filters::aux::capture(rec, read); }
     let indel_quals = |v: Option<&str>| v.map(|s| s.bytes().map(|b| b.saturating_sub(33)).collect::<Vec<u8>>());
     // NonChimericOriginalAlignmentReadFilter
     let non_chimeric = match (oa, xm) {

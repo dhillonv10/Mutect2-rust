@@ -19,7 +19,12 @@ use std::time::Instant;
 
 mod cli;
 mod intervals;
+mod side;
 mod filter_cmd;
+// companion tools (GetPileupSummaries, CalculateContamination, ...)
+mod tools_cmd;
+// [tools] bgzip/tabix/md5/sites-only output plumbing
+mod out_cmd;
 // [gvcf/bamout] reference-confidence output (-ERC) and --bam-output live in their own module
 mod ext;
 
@@ -49,6 +54,41 @@ pub(crate) struct Pipeline {
 
 /// Opens the inputs and resources and builds the parameter structs. `erc`: reference-confidence mode
 /// (`MTAC.emitReferenceConfidence != NONE`).
+/// `--sequence-dictionary`: GATK validates the master dictionary against the reads and the reference
+/// (`GATKTool.validateSequenceDictionaries`: an error without common contigs or with a common contig of another
+/// length) and then parses the intervals against it. The VCF header keeps the contigs of the reads (verified
+/// against GATK), so apart from the validation the argument changes nothing here.
+fn check_master_dictionary(path: &str, reads: &m2_active::SeqDict, skip_validation: bool, intervals: &[String]) -> Res<()> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("A USER ERROR has occurred: Couldn't read file {path}. Error was: {e}"))?;
+    let mut master: Vec<(String, i64)> = Vec::new();
+    for line in text.lines().filter(|l| l.starts_with("@SQ")) {
+        let field = |k: &str| line.split('\t').find_map(|f| f.strip_prefix(k));
+        let (Some(n), Some(l)) = (field("SN:"), field("LN:").and_then(|l| l.parse::<i64>().ok())) else { return Err(format!("A USER ERROR has occurred: bad @SQ line in {path}: {line}").into()) };
+        master.push((n.to_string(), l));
+    }
+    if master.is_empty() { return Err(format!("A USER ERROR has occurred: {path} has no @SQ lines (--sequence-dictionary needs a .dict file)").into()); }
+    // the intervals are parsed against the master dictionary first
+    for spec in intervals {
+        for iv in intervals::expand_interval(spec)? {
+            if iv.eq_ignore_ascii_case("unmapped") { continue; }
+            let len_of = |name: &str| master.iter().find(|m| m.0 == name).map(|m| m.1);
+            let ok = len_of(&iv).is_some() || iv.rsplit_once(':').is_some_and(|(c, range)| len_of(c).is_some_and(|len| {
+                let nums: Vec<i64> = range.trim_end_matches('+').split('-').filter_map(|x| x.replace(',', "").parse().ok()).collect();
+                !nums.is_empty() && nums.iter().all(|&x| x >= 1 && x <= len)
+            }));
+            if !ok { return Err(format!("A USER ERROR has occurred: Badly formed genome unclippedLoc: Query interval \"{iv}\" is not valid for this input.").into()); }
+        }
+    }
+    if !skip_validation {
+        let common: Vec<(&(String, i64), i64)> = master.iter().filter_map(|m| reads.tid(&m.0).map(|t| (m, reads.len(t)))).collect();
+        if common.is_empty() { return Err("A USER ERROR has occurred: Input files master sequence dictionary and reads have incompatible contigs: No overlapping contigs found.".into()); }
+        if let Some((m, len)) = common.iter().find(|(m, len)| m.1 != *len) {
+            return Err(format!("A USER ERROR has occurred: Input files master sequence dictionary and reads have incompatible contigs: Found contigs with the same name but different lengths:\n  contig master sequence dictionary = {} / {}\n  contig reads = {} / {}.", m.0, m.1, m.0, len).into());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pipeline> {
     // the header is needed to resolve intervals; open once without intervals, then for real
     let probe = Traversal::new(&args.bams, &args.reference, &[], &args.normals, ActiveParams::default())?;
@@ -59,15 +99,33 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
         // ReferenceConfidenceModel.calculateRefConfidence: Utils.validateArg(readLikelihoods.numberOfSamples() == 1, ...)
         return Err(format!("readLikelihoods must contain exactly one sample but it contained {} (--emit-ref-confidence supports a single sample)", probe.header().samples.len()).into());
     }
-    let locs: Vec<Loc> = intervals::resolve(&args.intervals, &args.exclude_intervals, args.interval_padding, args.interval_exclusion_padding, probe.header())?;
+    if let Some(d) = &args.sequence_dictionary { check_master_dictionary(d, &probe.header().seq_dict, args.active.skip_dictionary_validation, &[&args.intervals[..], &args.exclude_intervals[..]].concat())?; }
+    let resolved = intervals::resolve_with(&args.intervals, &args.exclude_intervals, args.interval_padding, args.interval_exclusion_padding, probe.header(), args.interval_rules)?;
+    let locs: Vec<Loc> = resolved.locs;
+    side::init(args, &locs, &probe.header().seq_dict.names)?; // [graph]
     drop(probe);
     if args.original_alignment_annotation { m2_active::bam_input::original_alignment::enable_tracking(); }
     let mut active_params = ActiveParams { threads: args.threads, ..args.active.clone() };
+    active_params.traverse_nothing = resolved.nothing;
+    // with a non-default merging rule the list is already sorted and merged the way GATK does it
+    active_params.keep_abutting_intervals = args.interval_rules.overlapping_only;
     if erc {
         // getInitialLogOdds(): DEFAULT_GVCF_LOG_10_ODDS; reference-confidence mode also looks at inactive regions
         active_params.initial_tumor_log10_odds = f64::NEG_INFINITY;
         active_params.inactive_region_reads = true;
     }
+    if args.read_filter_chain {
+        let mut rf = args.read_filters.clone();
+        if !args.keep_intervals.is_empty() {
+            let probe = Traversal::new(&args.bams, &args.reference, &[], &args.normals, ActiveParams::default())?;
+            rf.keep_intervals = intervals::resolve(&args.keep_intervals, &[], 0, 0, probe.header())?;
+        }
+        let chain = m2_active::read_filters::ReadFilterChain::resolve(&rf).map_err(|e| format!("A USER ERROR has occurred: {e}"))?;
+        m2_active::read_filters::aux::set_wanted(&chain.wanted_tags());
+        active_params.read_filter_chain = Some(Arc::new(chain));
+    }
+    for w in &args.warnings { log(&format!("WARN  {w}")); }
+    let _ = FILTER_SUMMARY_PARAMS.set(active_params.clone());
     active_params.validate()?;
     let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, active_params)?;
     let header = Arc::new(traversal.header().clone());
@@ -99,11 +157,22 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
     if args.germline.is_some() || args.pon.is_some() || args.alleles.is_some() { traversal.set_locus_resources(Some(Box::new(active_res))); }
 
     let cmdline = format!("##Mutect2RsCommandLine=<ID=mutect2-rs,Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'"));
-    let mut extra_header_lines = vec![cmdline];
+    let mut extra_header_lines = if out_cmd::OutOpts::from_env().vcf_command_line { vec![cmdline] } else {
+        m2_genotype::vcf::OMIT_SOURCE_LINE.store(true, Ordering::Relaxed);
+        Vec::new()
+    };
     if args.original_alignment_annotation {
         extra_header_lines.push("##INFO=<ID=OCM,Number=1,Type=Integer,Description=\"Number of alt reads whose original alignment doesn't match the current contig.\">".to_string());
     }
     Ok(Pipeline { traversal, header, ctx: Arc::new(ctx), given, assembly_params: Arc::new(args.assembly.clone()), lik_params: Arc::new(args.likelihood.clone()), extra_header_lines })
+}
+
+/// The traversal parameters of the run, for the read-filter summary.
+static FILTER_SUMMARY_PARAMS: std::sync::OnceLock<ActiveParams> = std::sync::OnceLock::new();
+
+/// The read-filter summary GATK logs at the end of the traversal.
+pub(crate) fn filter_summary(counts: &m2_active::FilterCounts) -> String {
+    match FILTER_SUMMARY_PARAMS.get() { Some(p) => counts.summary_for(p), None => counts.summary() }
 }
 
 impl Given {
@@ -118,6 +187,7 @@ impl Given {
 
 fn run() -> Res<()> {
     if let Some(r) = filter_cmd::dispatch() { return r; }
+    if let Some(r) = tools_cmd::dispatch() { return r; }
     let args = cli::parse_args()?;
     let t0 = Instant::now();
     // [gvcf/bamout] reference-confidence mode and --bam-output run their own (streaming) pipeline
@@ -148,6 +218,7 @@ fn run() -> Res<()> {
                     let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
                     format!("internal error in region {}:{}-{}: {msg}", ctx.seq_dict.name(loc.tid), loc.start, loc.end)
                 });
+                side::region(seq, &mut ws, &mut scratch); // [graph]
                 if res_tx.send((seq, r)).is_err() { break; }
             }
         })?);
@@ -195,12 +266,15 @@ fn run() -> Res<()> {
     if results.len() as u64 != seq { return Err("lost region results".into()); }
     results.sort_by_key(|r| r.0);
 
-    let mut w = VcfWriter::new(BufWriter::new(std::fs::File::create(&args.output)?), &ctx, None, &extra_header_lines)?;
+    let out_opts = out_cmd::OutOpts::from_env();
+    let mut w = VcfWriter::new(out_opts.create_vcf(&args.output)?, &ctx, out_cmd::contig_assemblies(&args.bams, &header.seq_dict.names).as_deref(), &extra_header_lines)?;
     let mut n = 0usize;
     for (_, recs) in &results { n += recs.len(); w.write_records(recs.iter())?; }
-    w.finish()?;
+    drop(w.finish()?);
+    out_opts.finish_vcf(&args.output)?;
     write_stats(format!("{}.stats", args.output), stats.callable_sites)?;
     if let Some(p) = &args.f1r2_tar_gz { traversal.write_f1r2(p)?; }
+    side::finish()?; // [graph]
 
     if let Some(p) = &args.timing_json {
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
@@ -208,7 +282,7 @@ fn run() -> Res<()> {
             args.threads, stats.regions, stats.active_regions, n, stats.callable_sites, stats.filter_counts.processed, t_trav, t0.elapsed().as_secs_f64(), s(0), s(1), s(2)))?;
     }
     if !args.quiet {
-        eprint!("{}", stats.filter_counts.summary());
+        eprintln!("{}", filter_summary(&stats.filter_counts));
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
         log(&format!("done: {} regions ({} active), {} records, callable sites {}; traversal wall {:.2}s; worker cpu: assembly {:.2}s, likelihoods {:.2}s, genotyping {:.2}s; threads {}",
             stats.regions, stats.active_regions, n, stats.callable_sites, t_trav, s(0), s(1), s(2), args.threads));
