@@ -472,3 +472,12 @@ overlap cleaning.
   (and without the callable-site count of the last lines). Verified through `--assembly-region-out` (see the
   m2-genotype notes).
 * The overlapping-mate BI / BD handling of `fragments.rs` is skipped while `flow_tags` is on.
+* Read filters that read tags (`read_filters::aux`): the table of captured tags keeps one entry per decoded
+  record, in reading order. It used to keep one entry per (name, flags, position); a file that holds the same
+  record twice (GATK's `FlowBasedHaplotype_HC_flow_chr9.part.bam` has 8 such pairs) lost the tags of the second
+  copy, which then failed `FlowBasedTPAttributeSymetricReadFilter` (110 reads filtered instead of GATK's 102).
+* The flow read filters were run on Ultima data for the first time here: `FlowBasedTPAttributeValidReadFilter`
+  (also with `--read-filter-max-hmer 8`), `FlowBasedTPAttributeSymetricReadFilter`, `HmerQualitySymetricReadFilter`,
+  `ReadGroupHasFlowOrderReadFilter`, `WellformedFlowBasedReadFilter`, combined with the default engine, FlowBased,
+  FlowBasedHMM and `--flow-mode STANDARD`, on three Ultima BAMs: 13 runs, records and `.stats` identical to
+  GATK 4.6.1.0 (43-95 records on the two chr9 BAMs, 10-16 on the chr1 BAM).
