@@ -1,0 +1,16 @@
+Mutect2
+--R
+{S}/mini.fasta
+-input
+{S}/tumor.bam
+--emit-lod
+4
+-max-mnp-distance
+2
+-verbosity
+INFO
+--force-active
+--force-active
+-O
+{O}
+--quiet

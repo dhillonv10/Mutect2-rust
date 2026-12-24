@@ -1,0 +1,12 @@
+Mutect2
+-R
+{S}/mini.fasta
+-I
+{S}/tumor.bam
+--tumor-lod-to-emit
+3
+--tumor-lod-to-emit
+4
+-O
+{O}
+--quiet

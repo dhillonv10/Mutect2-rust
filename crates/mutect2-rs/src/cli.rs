@@ -395,8 +395,9 @@ Not ported (rejected with an error): the linked de Bruijn graph, read error corr
 }
 
 fn find(name: &str) -> Option<&'static ArgDef> {
-    let long = name.strip_prefix("--");
-    SECTIONS.iter().flat_map(|s| s.1.iter()).find(|d| long == Some(d.long) || d.aliases.contains(&name))
+    // Barclay (jopt-simple) takes every name with one or two dashes: --emit-lod, -tumor-lod-to-emit, --L
+    let bare = name.strip_prefix("--").or_else(|| name.strip_prefix('-'))?;
+    SECTIONS.iter().flat_map(|s| s.1.iter()).find(|d| bare == d.long || d.aliases.iter().any(|al| al.trim_start_matches('-') == bare))
 }
 
 fn parse_bool(v: &str) -> Option<bool> {
@@ -713,10 +714,14 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
                     None => match it.peek().and_then(|n| parse_bool(n)) { Some(b) => { it.next(); b.to_string() } None => "true".to_string() },
                 },
             };
+            // Barclay: of the arguments with a value, only collections may be given more than once
+            if def.kind == Val && args.set.contains(def.long) && !def.doc.contains("(repeatable") {
+                return Err(format!("A USER ERROR has occurred: Illegal argument value: Argument '{}' cannot be specified more than once.", def.long).into());
+            }
             args.apply(def.long, &value)?;
             continue;
         }
-        let no_effect = NO_EFFECT.iter().find(|x| name.strip_prefix("--") == Some(x.0)).or_else(|| NO_EFFECT_ALIASES.iter().find(|x| x.0 == name).and_then(|al| NO_EFFECT.iter().find(|x| x.0 == al.1)));
+        let no_effect = NO_EFFECT.iter().find(|x| name.strip_prefix("--").or_else(|| name.strip_prefix('-')) == Some(x.0)).or_else(|| NO_EFFECT_ALIASES.iter().find(|x| x.0.trim_start_matches('-') == bare).and_then(|al| NO_EFFECT.iter().find(|x| x.0 == al.1)));
         if let Some(&(_, takes_value)) = no_effect {
             if inline.is_none() { if takes_value { it.next(); } else if it.peek().and_then(|n| parse_bool(n)).is_some() { it.next(); } }
             continue;
