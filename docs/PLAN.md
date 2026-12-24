@@ -10,8 +10,8 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | # | Stage | Branch | State |
 |---|---|---|---|
 | 1 | Companion tools | `p3/tools` | done, merged |
-| 2 | Engine surface: all read filters, annotations, remaining arguments | `p3/cli` | in progress |
-| 3 | Caller engine A: linked de Bruijn graph, pileup detection, small assembly/likelihood arguments | `p3/graph` | paused, partial WIP commit |
+| 2 | Engine surface: all read filters, annotations, remaining arguments | `p3/cli` | done, merged |
+| 3 | Caller engine A: linked de Bruijn graph, pileup detection, small and hidden assembly/likelihood arguments | `p3/graph` | in progress |
 | 4 | FilterAlignmentArtifacts and mitochondria tools; first run on real chrM data | `p3/faa` | paused, partial WIP commit |
 | 5 | Realism campaign (no new features; find and fix bugs) | `p3/realism` | paused, barely started |
 | 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/graph` (continue) | not started |
@@ -32,7 +32,10 @@ Update this table at the end of every stage.
    unsupported list in `crates/mutect2-rs/src/cli.rs` holds only names owned by stages 3 and 6.
 3. **Caller engine A.** `--linked-de-bruijn-graph`, `--pileup-detection` and its arguments, `--graph-output`,
    `--debug-assembly`, `--pair-hmm-results-file`, `--soft-clip-low-quality-ends`,
-   `--enable-dynamic-read-disqualification-for-genotyping`, `--native-pair-hmm-use-double-precision`.
+   `--enable-dynamic-read-disqualification-for-genotyping`, `--native-pair-hmm-use-double-precision`, and the
+   hidden/advanced arguments stage 2 found still rejected (`--padding-around-indels/snps/strs`, read error
+   correction, dangling-end and artificial-haplotype arguments, legacy trimming and the rest of the list in
+   `cli.rs`).
 4. **FilterAlignmentArtifacts and mitochondria tools.** Needs BWA-MEM: if its licence is GPL it must not be
    copied into this Apache-2.0 repository (optional feature or external `bwa`). `NuMTFilterTool`,
    `MTLowHeteroplasmyFilterTool`, and the whole mitochondria chain on the real chrM test data in the GATK
@@ -41,7 +44,8 @@ Update this table at the end of every stage.
    data, malformed inputs, fuzz comparison of random regions and argument combinations, thread-count
    independence, memory with a large germline resource, AVX2 PairHMM flavour if GATK can be made to run it,
    scattered whole-workflow run. Output: `docs/realism.md`. Placed after stage 4 so it also covers stages 1-4.
-6. **Caller engine B.** Flow-based mode and its ~25 arguments, DRAGstr parameters, Mutect3 dataset output.
+6. **Caller engine B.** Flow-based mode and its ~25 arguments, DRAGstr parameters, Mutect3 dataset output,
+   the `--dirichlet-*` / `--pseudo-count-weight-decay-rate` / `--flow-order-for-annotations` annotation arguments.
    Lowest user value and least test data; last so it can be dropped without affecting the rest.
 7. **Final pass.** Re-run every comparison script on the merged build, update README and figures.
 
