@@ -1,0 +1,10 @@
+Mutect2
+-R
+{S}/mini.fasta
+-I
+{S}/tumor.bam
+-L
+{D}/empty.bed
+-O
+{O}
+--quiet

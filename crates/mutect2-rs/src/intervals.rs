@@ -67,6 +67,8 @@ pub fn expand_interval(s: &str) -> Res<Vec<String>> {
         else if f.len() >= 3 && f[1].parse::<i64>().is_ok() { out.push(format!("{}:{}-{}", f[0], f[1], f[2])); }
         else { out.push(t.to_string()); }
     }
+    // IntervalUtils.intervalFileToList
+    if gatk_list && out.is_empty() { return user(format!("File {s} is malformed: It contains no intervals.")); }
     Ok(out)
 }
 
@@ -157,7 +159,8 @@ pub fn resolve_with(intervals: &[String], exclude: &[String], padding: i64, excl
     if exclude.is_empty() && padding == 0 && rules == IntervalRules::default() {
         let strings = expand_intervals(intervals)?;
         let locs: Vec<Loc> = strings.iter().filter(|s| !is_unmapped(s)).map(|s| header.parse_interval(s).map_err(Into::into)).collect::<Res<_>>()?;
-        return Ok(Resolved { nothing: locs.is_empty() && !strings.is_empty(), locs });
+        // -L files without any interval (an empty BED or a VCF without records) leave nothing to traverse
+        return Ok(Resolved { nothing: locs.is_empty() && !intervals.is_empty(), locs });
     }
     let (include, unmapped) = if intervals.is_empty() {
         ((0..header.seq_dict.names.len() as i32).map(|tid| Loc::new(tid, 1, header.seq_dict.len(tid))).collect(), false)
@@ -168,12 +171,13 @@ pub fn resolve_with(intervals: &[String], exclude: &[String], padding: i64, excl
             } else { e }
         })?
     };
-    let nothing = include.is_empty() && unmapped;
+    let nothing = include.is_empty() && !intervals.is_empty();
     if exclude.is_empty() { return Ok(Resolved { locs: include, nothing }); }
     let (exclude_locs, xl_unmapped) = load_intervals(exclude, exclusion_padding, header, IntervalRules { intersection: false, ..rules })?;
     if xl_unmapped { return user("-XL unmapped is not currently supported".to_string()); }
     let out = subtract(&include, &exclude_locs);
-    if out.is_empty() && !nothing {
+    // only `-L unmapped` escapes this check; a -L file without intervals does not
+    if out.is_empty() && !(include.is_empty() && unmapped) {
         return user(format!("Argument -L,-XL has a bad value: [{}], [{}]. The intervals specified for exclusion with -XL removed all territory specified by -L.", intervals.join(", "), exclude.join(", ")));
     }
     Ok(Resolved { locs: out, nothing })
