@@ -719,7 +719,7 @@ impl StrTableBuilder {
         let mut zip = ZipWriter::new(BufWriter::with_capacity(1 << 16, out));
         // GATK zips `File.listFiles()` in the order the file system gives; this is the order ext4 gave in the reference runs
         let mut names = vec![SITES_FILE_NAME, SITES_INDEX_FILE_NAME, SUMMARY_FILE_NAME, REF_DICTIONARY_FILE_NAME, DECIMATION_TABLE_FILE_NAME];
-        if self.text.is_some() { names.push(SITES_TEXT_FILE_NAME); }
+        if self.text.is_some() { names.insert(2, SITES_TEXT_FILE_NAME); }
         for name in names {
             let mut f = std::fs::File::open(self.dir.path().join(name))?;
             zip.add(name, &mut f).map_err(|e| format!("problems flushing the str-table-file content from {} to {}: {e}", self.dir.path().display(), path.display()))?;

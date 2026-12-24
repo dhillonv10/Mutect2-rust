@@ -94,10 +94,16 @@ pub struct BestPeriodRepeat {
 
 /// `findBestPeriodRepeatCombination(sequence, pos, length, unitBuffer)`: the STR at 1-based `pos` of the contig
 /// `seq`; `None` if the base there is not A, C, G or T.
-#[inline]
 pub fn find_best_period_repeat(seq: &[u8], pos: i64, max_period: i32) -> Option<BestPeriodRepeat> {
-    let length = seq.len() as i64;
-    let code = |p: i64| CODES[seq[(p - 1) as usize] as usize];
+    let codes: Vec<u8> = seq.iter().map(|&b| CODES[b as usize]).collect();
+    find_best_in_codes(&codes, pos, max_period)
+}
+
+/// [`find_best_period_repeat`] on the nucleotide codes of the contig (see `CODES`; 0 never equals anything).
+#[inline]
+fn find_best_in_codes(codes: &[u8], pos: i64, max_period: i32) -> Option<BestPeriodRepeat> {
+    let length = codes.len() as i64;
+    let code = |p: i64| codes[(p - 1) as usize];
     let is_standard = |c: u8| (1..=4).contains(&c);
     let first = code(pos);
     if !is_standard(first) { return None; }
@@ -114,10 +120,10 @@ pub fn find_best_period_repeat(seq: &[u8], pos: i64, max_period: i32) -> Option<
     for period in 2..=max_period_at_pos {
         // the last base of the unit must be A, C, G or T
         if !is_standard(code(pos + period as i64 - 1)) { break; }
-        let unit = |i: i32| code(pos + i as i64);
+        let unit = &codes[(pos - 1) as usize..(pos - 1) as usize + period as usize];
         let mut beg = pos - 1;
         let mut cmp = period - 1;
-        while beg >= 1 && code(beg) == unit(cmp) {
+        while beg >= 1 && code(beg) == unit[cmp as usize] {
             cmp -= 1;
             if cmp == -1 { cmp = period - 1; }
             beg -= 1;
@@ -125,7 +131,7 @@ pub fn find_best_period_repeat(seq: &[u8], pos: i64, max_period: i32) -> Option<
         beg += 1;
         let mut cmp = 0;
         let mut end = pos + period as i64;
-        while end <= length && code(end) == unit(cmp) {
+        while end <= length && code(end) == unit[cmp as usize] {
             cmp += 1;
             if cmp == period { cmp = 0; }
             end += 1;
@@ -182,13 +188,14 @@ pub fn run_compose_str_table(a: &ComposeArgs) -> Res<ComposeSummary> {
     let mut i = 0usize;
     while i < locs.len() {
         let tid = locs[i].tid;
-        let seq = reference.load_contig(dict.name(tid)).map_err(|e| e.to_string())?;
+        let mut seq = reference.load_contig(dict.name(tid)).map_err(|e| e.to_string())?;
+        for b in seq.iter_mut() { *b = CODES[*b as usize]; }
         let mut next_masks = vec![tid; (max_period + 1) * (max_repeat + 1)];
         while i < locs.len() && locs[i].tid == tid {
             let (seq_start, seq_end) = (locs[i].start, locs[i].end.min(seq.len() as i64));
             let mut pos = seq_start;
             while pos <= seq_end {
-                if let Some(best) = find_best_period_repeat(&seq, pos, a.max_period) {
+                if let Some(best) = find_best_in_codes(&seq, pos, a.max_period) {
                     pos = best.end;
                     // emitOrDecimateSTR
                     let effective_repeats = (best.repeats as usize).min(max_repeat);

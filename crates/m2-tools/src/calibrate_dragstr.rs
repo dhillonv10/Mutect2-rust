@@ -352,7 +352,40 @@ impl Reads {
     }
 }
 
-/// `DragstrLocusCaseCollector`: the case of `locus` given the reads of the buffer.
+/// `ShardReadBuffer`: the reads read so far that may still overlap a site, in the order they were read (by start).
+/// GATK keeps them in an interval tree; here the removed reads make a dead prefix that is cut off now and then.
+#[derive(Default)]
+struct ReadBuffer {
+    reads: Vec<LiteRead>,
+    /// index of the first live read
+    head: usize,
+}
+
+impl ReadBuffer {
+    fn live(&self) -> &[LiteRead] { &self.reads[self.head..] }
+
+    fn push(&mut self, r: LiteRead) { self.reads.push(r); }
+
+    /// `removeUpstreamFrom(start)`: drops the reads that end before `start` (they all start before it, so only
+    /// that prefix is looked at; the order of the others is kept).
+    fn remove_upstream_from(&mut self, start: i64) {
+        let n = self.head + self.reads[self.head..].partition_point(|r| (r.start as i64) < start);
+        let mut w = n;
+        for i in (self.head..n).rev() {
+            if self.reads[i].end as i64 >= start {
+                w -= 1;
+                self.reads.swap(w, i);
+            }
+        }
+        self.head = w;
+        if self.head > 4096 && self.head * 2 > self.reads.len() {
+            self.reads.drain(..self.head);
+            self.head = 0;
+        }
+    }
+}
+
+/// `DragstrLocusCaseCollector`: the case of `locus` given the reads of the buffer (sorted by start).
 fn compose_case(locus: &Locus, buffer: &[LiteRead], padding: i64, contig_length: i64) -> Res<Case> {
     let (str_start, str_end) = (locus.start, locus.end());
     let str_end_plus_one = str_end + 1;
@@ -361,8 +394,9 @@ fn compose_case(locus: &Locus, buffer: &[LiteRead], padding: i64, contig_length:
     let (mut n, mut k, mut n_sup) = (0i32, 0i32, 0i32);
     let mut min_mq = 255i32; // SAMRecord.UNKNOWN_MAPPING_QUALITY
     for r in buffer {
-        // ShardReadBuffer.overlapping(locus.start, locus.end)
-        if r.start as i64 > str_end || (r.end as i64) < str_start { continue; }
+        // ShardReadBuffer.overlapping(locus.start, locus.end); the reads after this one start later still
+        if r.start as i64 > str_end { break; }
+        if (r.end as i64) < str_start { continue; }
         if r.start as i64 <= padded_start && r.end as i64 >= padded_end {
             if r.supplementary { n_sup += 1; }
             min_mq = min_mq.min(r.mq);
@@ -390,8 +424,7 @@ fn collect_interval(reads: &mut Reads, header: &MergedHeader, table: &StrTable, 
     // strTable.locusReader(interval): the contig index is that of the table's dictionary (-1: no sites)
     let table_tid = table.dictionary.tid(contig).unwrap_or(-1);
     let mut loci = table.locus_reader(table_tid, start as i32, end as i32)?;
-    let mut buffer: Vec<LiteRead> = Vec::new();
-    let mut min_end = i32::MAX;
+    let mut buffer = ReadBuffer::default();
     let mut started = false;
     let mut more = true;
     while let Some(locus) = loci.next_locus()? {
@@ -403,24 +436,20 @@ fn collect_interval(reads: &mut Reads, header: &MergedHeader, table: &StrTable, 
                 None => more = false,
             }
         }
-        // readBuffer.removeUpstreamFrom(locus.start)
-        if (min_end as i64) < locus.start {
-            buffer.retain(|r| r.end as i64 >= locus.start);
-            min_end = buffer.iter().map(|r| r.end).min().unwrap_or(i32::MAX);
-        }
-        // read up to and including the first read that starts after the site
+        buffer.remove_upstream_from(locus.start);
+        // read up to and including the first read that starts after the site (every site reads at least one
+        // more read, so between covered regions the buffer runs ahead of the sites, as GATK's does)
         while more {
             match reads.next_read()? {
                 Some(r) => {
                     let s = r.start as i64;
-                    min_end = min_end.min(r.end);
                     buffer.push(r);
                     if s > locus.end() { break; }
                 }
                 None => more = false,
             }
         }
-        out.push(compose_case(&locus, &buffer, padding, contig_length)?);
+        out.push(compose_case(&locus, buffer.live(), padding, contig_length)?);
     }
     Ok(out)
 }
