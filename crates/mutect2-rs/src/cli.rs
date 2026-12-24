@@ -51,6 +51,17 @@ pub struct Args {
     pub f1r2_tar_gz: Option<String>,
     f1r2: m2_active::F1r2Params,
     gvcf_lod_bands: Vec<f64>,
+    /// `--read-filter`, `--inverted-read-filter`, `--disable-read-filter`, `--disable-tool-default-read-filters` and
+    /// the arguments of the read filters (`keep_intervals` is filled in by `main::prepare`)
+    pub read_filters: m2_active::read_filters::ReadFilterArgs,
+    /// `--annotation`, `--annotation-group`, `--annotations-to-exclude`, ... as given
+    pub annotation_args: m2_genotype::ann_config::AnnotationArgs,
+    /// `--keep-intervals` (IntervalOverlapReadFilter), as given
+    pub keep_intervals: Vec<String>,
+    /// the filter set differs from the tool default by more than disabled default filters: a filter chain is built
+    pub read_filter_chain: bool,
+    /// warnings to log before the run (GATK logs the same)
+    pub warnings: Vec<String>,
     /// long names of the arguments given explicitly
     pub set: HashSet<&'static str>,
 }
@@ -99,8 +110,17 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
     ("Modes", &[
         a("mitochondria-mode", &[], Flag, "", "sets --af-of-alleles-not-in-resource 0.004, --tumor-lod-to-emit 0, --initial-tumor-lod 0, --recover-all-dangling-branches, --pruning-lod-threshold -9.21 and --annotation OriginalAlignment unless given explicitly"),
         a("independent-mates", &[], Flag, "", "let the two reads of a pair support different haplotypes"),
-        a("annotation", &["-A"], Val, "NAME", "extra annotation; only OriginalAlignment (and the default Mutect2 annotations) are available"),
-        a("annotation-group", &["-G"], Val, "NAME", "only StandardMutectAnnotation (the default) is available"),
+        a("annotation", &["-A"], Val, "NAME", "add an annotation (repeatable; every GATK annotation, listed below)"),
+        a("annotation-group", &["-G"], Val, "NAME", "add the annotations of a group (repeatable; groups listed below)"),
+        a("annotations-to-exclude", &["-AX"], Val, "NAME", "remove an annotation (repeatable)"),
+        a("disable-tool-default-annotations", &[], Flag, "", "do not run the default (StandardMutectAnnotation) annotations"),
+        a("enable-all-annotations", &[], Flag, "", "run every annotation"),
+        a("assembly-complexity-reference-mode", &[], Flag, "", "AssemblyComplexity: measure against the reference haplotype instead of the germline haplotypes"),
+        a("pedigree", &["-ped"], Val, "FILE", "pedigree file for the pedigree annotations (which emit nothing on Mutect2 genotypes)"),
+        a("founder-id", &[], Val, "NAME", "founder sample for the pedigree annotations (repeatable)"),
+        a("denovo-depth-threshold", &[], Val, "INT", "PossibleDeNovo: minimum depth [0]"),
+        a("denovo-parent-gq-threshold", &[], Val, "INT", "PossibleDeNovo: minimum parent GQ [20]"),
+        a("allow-old-rms-mapping-quality-annotation-data", &[], Flag, "", "RMSMappingQuality: accept the old raw MQ format (no such data exists in Mutect2)"),
     ]),
     ("Reference confidence, bamout and F1R2 outputs", &[
         a("emit-ref-confidence", &["-ERC"], Val, "X", "NONE (default) | GVCF | BP_RESOLUTION (single sample only)"),
@@ -146,6 +166,35 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
         a("min-read-length", &[], Val, "INT", "ReadLengthReadFilter minimum [30]"),
         a("max-read-length", &[], Val, "INT", "ReadLengthReadFilter maximum [2147483647]"),
         a("disable-read-filter", &["-DF"], Val, "NAME", "disable one of the default read filters (repeatable; see below)"),
+    ]),
+    ("Read filters (all GATK read filters; defaults: the 12 Mutect2 filters)", &[
+        a("read-filter", &["-RF"], Val, "NAME", "apply this read filter after the default ones (repeatable)"),
+        a("inverted-read-filter", &["-XRF"], Val, "NAME", "apply this read filter with flipped acceptance (repeatable, after the -RF filters)"),
+        a("disable-tool-default-read-filters", &[], Flag, "", "switch all default read filters off"),
+        a("ambig-filter-bases", &[], Val, "INT", "AmbiguousBaseReadFilter: maximum number of ambiguous bases [none: use the fraction]"),
+        a("ambig-filter-frac", &[], Val, "FLOAT", "AmbiguousBaseReadFilter: maximum fraction of ambiguous bases [0.05]"),
+        a("max-clipped-bases", &[], Val, "INT", "ExcessiveEndClippedReadFilter: maximum clipped bases on either end [1000]"),
+        a("read-filter-max-hmer", &[], Val, "INT", "FlowBasedTPAttributeValidReadFilter: maxHmer [12]"),
+        a("max-fragment-length", &[], Val, "INT", "FragmentLengthReadFilter: maximum insert size [1000000]"),
+        a("min-fragment-length", &[], Val, "INT", "FragmentLengthReadFilter: minimum insert size [0]"),
+        a("keep-intervals", &[], Val, "STR|FILE", "IntervalOverlapReadFilter: intervals to keep (repeatable)"),
+        a("read-filter-expression", &[], Val, "JEXL", "JexlExpressionReadTagValueFilter: expression over read tags (repeatable; see NOTES.md for the JEXL subset)"),
+        a("library", &[], Val, "NAME", "LibraryReadFilter: library to keep (repeatable)"),
+        a("mate-too-distant-length", &[], Val, "INT", "MateDistantReadFilter: minimum start difference of distant mates [1000]"),
+        a("dont-require-soft-clips-both-ends", &[], Flag, "", "OverclippedReadFilter: one soft-clipped block is enough"),
+        a("filter-too-short", &[], Val, "INT", "OverclippedReadFilter: minimum number of aligned bases [30]"),
+        a("platform-filter-name", &[], Val, "NAME", "PlatformReadFilter: platform (PL) to match (repeatable)"),
+        a("black-listed-lanes", &[], Val, "NAME", "PlatformUnitReadFilter: platform unit (PU) to filter out (repeatable)"),
+        a("read-group-black-list", &[], Val, "TAG:VALUE", "ReadGroupBlackListReadFilter: read group attribute to filter out (repeatable)"),
+        a("keep-read-group", &[], Val, "ID", "ReadGroupReadFilter: read group to keep"),
+        a("read-name", &[], Val, "NAME", "ReadNameReadFilter: read name to keep (repeatable)"),
+        a("keep-reverse-strand-only", &[], Val, "BOOL", "ReadStrandFilter: keep only reverse (true) or forward (false) strand reads"),
+        a("read-filter-tag", &[], Val, "TAG", "ReadTagValueFilter: tag to look at"),
+        a("read-filter-tag-comp", &[], Val, "FLOAT", "ReadTagValueFilter: value to compare with [0.0]"),
+        a("read-filter-tag-op", &[], Val, "OP", "ReadTagValueFilter: LESS, LESS_OR_EQUAL, GREATER, GREATER_OR_EQUAL, EQUAL, NOT_EQUAL [EQUAL]"),
+        a("sample", &[], Val, "NAME", "SampleReadFilter: sample to keep (repeatable)"),
+        a("max-soft-clipped-leading-trailing-ratio", &[], Val, "FLOAT", "SoftClippedReadFilter: maximum ratio of leading/trailing soft-clipped bases"),
+        a("max-soft-clipped-ratio", &[], Val, "FLOAT", "SoftClippedReadFilter: maximum ratio of soft-clipped bases"),
     ]),
     ("Assembly", &[
         a("kmer-size", &[], Val, "INT", "kmer size of the read threading assembler (repeatable) [10, 25]"),
@@ -210,15 +259,14 @@ const NO_EFFECT_ALIASES: &[(&str, &str)] = &[("-jdk-deflater", "use-jdk-deflater
 
 /// The remaining arguments of GATK 4.6.1.0 `Mutect2 --help --showHidden false`: recognised, not ported.
 const GATK_UNSUPPORTED: &[&str] = &[
-    "annotations-to-exclude", "-AX", "arguments_file",
+    "arguments_file",
     "disable-sequence-dictionary-validation", "dont-use-dragstr-pair-hmm-scores", "dragstr-het-hom-ratio", "dragstr-params-path",
     "enable-dynamic-read-disqualification-for-genotyping", 
-    "flow-order-for-annotations", "founder-id", "gatk-config-file", "graph-output", "-graph", "interval-merging-rule", "-imr",
-    "interval-set-rule", "-isr", "inverted-read-filter", "-XRF", "lenient", "-LE", "mutect3-alt-downsample", "mutect3-dataset",
+    "flow-order-for-annotations", "gatk-config-file", "graph-output", "-graph", "interval-merging-rule", "-imr",
+    "interval-set-rule", "-isr", "lenient", "-LE", "mutect3-alt-downsample", "mutect3-dataset",
     "mutect3-non-artifact-ratio", "mutect3-ref-downsample", "mutect3-training-mode", "mutect3-training-truth",
-    "native-pair-hmm-use-double-precision", "pedigree", "-ped", "read-filter", "-RF", "sequence-dictionary",
+    "native-pair-hmm-use-double-precision", "sequence-dictionary",
     "tumor-sample", "-tumor", "use-pdhmm", "version", "debug-assembly", "-debug",
-    "disable-tool-default-annotations", "disable-tool-default-read-filters", "enable-all-annotations",
     "flow-assembly-collapse-partial-mode", "flow-disallow-probs-larger-than-call", "flow-fill-empty-bins-value", "flow-filter-alleles",
     "flow-filter-alleles-qual-threshold", "flow-filter-alleles-sor-threshold", "flow-filter-lone-alleles", "flow-lump-probs",
     "flow-matrix-mods", "flow-mode", "flow-probability-scaling-factor", "flow-quantization-bins",
@@ -227,27 +275,7 @@ const GATK_UNSUPPORTED: &[&str] = &[
     "keep-boundary-flows", "likelihood-calculation-engine", "linked-de-bruijn-graph", "mutect3-dataset-mode", "pair-hmm-results-file",
     "pileup-detection", "reference-model-deletion-quality", "soft-clip-low-quality-ends", "use-pdhmm-overlap-optimization",
     "dirichlet-keep-prior-in-count", "dirichlet-prior-pseudo-count", "pseudo-count-weight-decay-rate",
-    "assembly-complexity-reference-mode", "denovo-depth-threshold", "denovo-parent-gq-threshold",
-    "allow-old-rms-mapping-quality-annotation-data", "ambig-filter-bases", "ambig-filter-frac", "max-clipped-bases",
-    "read-filter-max-hmer", "max-fragment-length", "min-fragment-length", "keep-intervals", "read-filter-expression", "library",
-    "mate-too-distant-length", "dont-require-soft-clips-both-ends", "filter-too-short", "platform-filter-name", "black-listed-lanes",
-    "read-group-black-list", "keep-read-group", "read-name", "keep-reverse-strand-only", "read-filter-tag", "read-filter-tag-comp",
-    "read-filter-tag-op", "sample", "max-soft-clipped-leading-trailing-ratio", "max-soft-clipped-ratio",
 ];
-
-/// Default read filters that `--disable-read-filter` can switch off, with their index in
-/// `m2_active::filters::FILTER_NAMES`. The remaining four (MappedReadFilter,
-/// NonZeroReferenceLengthAlignmentReadFilter, GoodCigarReadFilter, WellformedReadFilter) protect the engine
-/// from reads it cannot process and stay on.
-pub const DISABLEABLE_READ_FILTERS: &[(&str, usize)] = &[
-    ("MappingQualityReadFilter", 0), ("MappingQualityAvailableReadFilter", 1), ("MappingQualityNotZeroReadFilter", 2),
-    ("NotSecondaryAlignmentReadFilter", 4), ("NotDuplicateReadFilter", 5), ("PassesVendorQualityCheckReadFilter", 6),
-    ("NonChimericOriginalAlignmentReadFilter", 7), ("ReadLengthReadFilter", 9),
-];
-
-/// Annotations of the default group `StandardMutectAnnotation`.
-const DEFAULT_ANNOTATIONS: &[&str] = &["Coverage", "DepthPerAlleleBySample", "DepthPerSampleHC", "TandemRepeat", "BaseQuality", "FragmentLength",
-    "MappingQuality", "ReadPosition", "StrandBiasBySample", "FragmentDepthPerAlleleBySample", "OrientationBiasReadCounts", "AS_StrandBiasMutectAnnotation"];
 
 pub fn usage() -> String {
     let mut s = String::from("mutect2-rs - Rust port of GATK Mutect2 (4.6.1.0)\n\n\
@@ -269,16 +297,21 @@ optional true/false. A GATK Mutect2 argument that is not listed here is rejected
             else { s.push_str(&format!("  {names}\n  {:<44} {}\n", "", d.doc)); }
         }
     }
-    s.push_str("\nRead filters that --disable-read-filter accepts:\n  ");
-    s.push_str(&DISABLEABLE_READ_FILTERS.iter().map(|x| x.0).collect::<Vec<_>>().join(", "));
+    s.push_str("\nRead filters (-RF / -XRF; the first 12 are the defaults, which -DF accepts):\n  ");
+    let all = m2_active::read_filters::ALL_FILTERS;
+    let defaults = m2_active::read_filters::TOOL_DEFAULT_FILTERS;
+    s.push_str(&defaults.iter().chain(all.iter().filter(|f| !defaults.contains(f))).copied().collect::<Vec<_>>().join(", "));
+    s.push_str("\n\nAnnotations (-A / -AX):\n  ");
+    s.push_str(&m2_genotype::ann_config::ANNOTATIONS.iter().map(|x| x.0).collect::<Vec<_>>().join(", "));
+    s.push_str("\n\nAnnotation groups (-G; StandardMutectAnnotation is the default):\n  ");
+    s.push_str(&m2_genotype::ann_config::GROUPS.join(", "));
     s.push_str("\n\nAccepted for compatibility with GATK command lines, without effect on the output:\n  ");
     s.push_str(&NO_EFFECT.iter().map(|x| format!("--{}", x.0)).collect::<Vec<_>>().join(", "));
     s.push_str("\n\nOutput files: -O x.vcf.gz is block-gzipped and gets a tabix index x.vcf.gz.tbi (--create-output-variant-index\n\
   false: no index; an uncompressed VCF gets no .idx). --create-output-variant-md5 and --create-output-bam-md5 write\n\
   <file>.md5, --sites-only-vcf-output drops the genotype columns.");
     s.push_str("\n\nInputs: BAM or CRAM reads, plain or bgzip-compressed FASTA.\n\
-Not ported (rejected with an error): --read-filter, --annotations-to-exclude and annotations other than those\n\
-  above, the linked de Bruijn graph, pileup detection, flow-based and DRAGEN options, Mutect3 dataset output.\n");
+Not ported (rejected with an error): the linked de Bruijn graph, pileup detection, flow-based and DRAGEN options, Mutect3 dataset output.\n");
     s
 }
 
@@ -300,7 +333,7 @@ impl Args {
             quiet: false, timing_json: None, assembly_region_out: None, mitochondria: false, original_alignment_annotation: false,
             active: ActiveParams::default(), assembly: AssemblyParams::default(), likelihood: LikelihoodParams::default(),
             genotyping: GenotypingParams::default(), ext: crate::ext::ExtArgs::default(), f1r2_tar_gz: None, f1r2: m2_active::F1r2Params::default(),
-            gvcf_lod_bands: Vec::new(), set: HashSet::new(),
+            gvcf_lod_bands: Vec::new(), annotation_args: Default::default(), read_filters: Default::default(), keep_intervals: Vec::new(), read_filter_chain: false, warnings: Vec::new(), set: HashSet::new(),
         }
     }
 
@@ -326,11 +359,16 @@ impl Args {
             "genotype-pon-sites" => self.active.genotype_pon_sites = flag()?,
             "mitochondria-mode" => self.mitochondria = flag()?,
             "independent-mates" => self.genotyping.independent_mates = flag()?,
-            "annotation" => {
-                if v == "OriginalAlignment" { self.original_alignment_annotation = true; }
-                else if !DEFAULT_ANNOTATIONS.contains(&v) { return Err(format!("annotation '{v}' is not supported by mutect2-rs (available: OriginalAlignment and the default Mutect2 annotations)").into()); }
-            }
-            "annotation-group" => if v != "StandardMutectAnnotation" { return Err(format!("annotation group '{v}' is not supported by mutect2-rs (only StandardMutectAnnotation)").into()); },
+            "annotation" => self.annotation_args.enabled.push(v.to_string()),
+            "annotation-group" => self.annotation_args.groups.push(v.to_string()),
+            "annotations-to-exclude" => self.annotation_args.excluded.push(v.to_string()),
+            "disable-tool-default-annotations" => self.annotation_args.disable_tool_default = flag()?,
+            "enable-all-annotations" => self.annotation_args.enable_all = flag()?,
+            "assembly-complexity-reference-mode" => { self.annotation_args.assembly_complexity_reference_mode = flag()?; self.annotation_args.dependent_given.push((long, m2_genotype::ann_config::Ann::AssemblyComplexity)); }
+            "pedigree" => { if !std::path::Path::new(v).exists() { return Err(format!("A USER ERROR has occurred: Couldn't read file {v}. Error was: It doesn't exist.").into()); } self.annotation_args.pedigree_given = true; }
+            "founder-id" => self.annotation_args.pedigree_given = true,
+            "denovo-depth-threshold" | "denovo-parent-gq-threshold" => { let _: i32 = num(long, v)?; self.annotation_args.dependent_given.push((long, m2_genotype::ann_config::Ann::PossibleDeNovo)); }
+            "allow-old-rms-mapping-quality-annotation-data" => { flag()?; self.annotation_args.dependent_given.push((long, m2_genotype::ann_config::Ann::RMSMappingQuality)); }
             "emit-ref-confidence" => self.ext.erc = m2_refconf::ReferenceConfidenceMode::parse(v).ok_or_else(|| format!("unknown reference confidence mode {v} (NONE, BP_RESOLUTION, GVCF)"))?,
             "gvcf-lod-band" => self.gvcf_lod_bands.push(num(long, v)?),
             "bam-output" => self.ext.bam_output = Some(v.to_string()),
@@ -372,10 +410,37 @@ impl Args {
             "maximum-mapping-quality" => self.active.max_mapping_quality = num(long, v)?,
             "min-read-length" => self.active.min_read_length = num(long, v)?,
             "max-read-length" => self.active.max_read_length = num(long, v)?,
-            "disable-read-filter" => match DISABLEABLE_READ_FILTERS.iter().find(|x| x.0 == v) {
-                Some(&(_, i)) => self.active.disabled_read_filters |= 1 << i,
-                None => return Err(format!("read filter '{v}' cannot be disabled in mutect2-rs (can be disabled: {})", DISABLEABLE_READ_FILTERS.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")).into()),
-            },
+            "disable-read-filter" => self.read_filters.disabled.push(v.to_string()),
+            "read-filter" => self.read_filters.enabled.push(v.to_string()),
+            "inverted-read-filter" => self.read_filters.inverted.push(v.to_string()),
+            "disable-tool-default-read-filters" => self.read_filters.disable_tool_default = flag()?,
+            "ambig-filter-bases" => { self.read_filters.ambig_filter_bases = Some(num(long, v)?); self.read_filters.dependent_given.push((long, "AmbiguousBaseReadFilter")); }
+            "ambig-filter-frac" => { self.read_filters.ambig_filter_frac = num(long, v)?; self.read_filters.dependent_given.push((long, "AmbiguousBaseReadFilter")); }
+            "max-clipped-bases" => { self.read_filters.max_clipped_bases = num(long, v)?; self.read_filters.dependent_given.push((long, "ExcessiveEndClippedReadFilter")); }
+            "read-filter-max-hmer" => { self.read_filters.read_filter_max_hmer = num(long, v)?; self.read_filters.dependent_given.push((long, "FlowBasedTPAttributeValidReadFilter")); }
+            "max-fragment-length" => { self.read_filters.max_fragment_length = num(long, v)?; self.read_filters.dependent_given.push((long, "FragmentLengthReadFilter")); }
+            "min-fragment-length" => { self.read_filters.min_fragment_length = num(long, v)?; self.read_filters.dependent_given.push((long, "FragmentLengthReadFilter")); }
+            "keep-intervals" => { self.keep_intervals.push(v.to_string()); self.read_filters.dependent_given.push((long, "IntervalOverlapReadFilter")); }
+            "read-filter-expression" => { self.read_filters.read_filter_expressions.push(v.to_string()); self.read_filters.dependent_given.push((long, "JexlExpressionReadTagValueFilter")); }
+            "library" => { self.read_filters.library.push(v.to_string()); self.read_filters.dependent_given.push((long, "LibraryReadFilter")); }
+            "mate-too-distant-length" => { self.read_filters.mate_too_distant_length = num(long, v)?; self.read_filters.dependent_given.push((long, "MateDistantReadFilter")); }
+            "dont-require-soft-clips-both-ends" => { self.read_filters.dont_require_soft_clips_both_ends = flag()?; self.read_filters.dependent_given.push((long, "OverclippedReadFilter")); }
+            "filter-too-short" => { self.read_filters.filter_too_short = num(long, v)?; self.read_filters.dependent_given.push((long, "OverclippedReadFilter")); }
+            "platform-filter-name" => { self.read_filters.platform_filter_name.push(v.to_string()); self.read_filters.dependent_given.push((long, "PlatformReadFilter")); }
+            "black-listed-lanes" => { self.read_filters.black_listed_lanes.push(v.to_string()); self.read_filters.dependent_given.push((long, "PlatformUnitReadFilter")); }
+            "read-group-black-list" => { self.read_filters.read_group_black_list.push(v.to_string()); self.read_filters.dependent_given.push((long, "ReadGroupBlackListReadFilter")); }
+            "keep-read-group" => { self.read_filters.keep_read_group = Some(v.to_string()); self.read_filters.dependent_given.push((long, "ReadGroupReadFilter")); }
+            "read-name" => { self.read_filters.read_name.push(v.to_string()); self.read_filters.dependent_given.push((long, "ReadNameReadFilter")); }
+            "keep-reverse-strand-only" => { self.read_filters.keep_reverse_strand_only = Some(flag()?); self.read_filters.dependent_given.push((long, "ReadStrandFilter")); }
+            "read-filter-tag" => { self.read_filters.read_filter_tag = Some(v.to_string()); self.read_filters.dependent_given.push((long, "ReadTagValueFilter")); }
+            "read-filter-tag-comp" => { self.read_filters.read_filter_tag_comp = num(long, v)?; self.read_filters.dependent_given.push((long, "ReadTagValueFilter")); }
+            "read-filter-tag-op" => {
+                self.read_filters.read_filter_tag_op = m2_active::read_filters::TagOp::parse(v).ok_or_else(|| format!("bad value '{v}' for --{long} (LESS, LESS_OR_EQUAL, GREATER, GREATER_OR_EQUAL, EQUAL, NOT_EQUAL)"))?;
+                self.read_filters.dependent_given.push((long, "ReadTagValueFilter"));
+            }
+            "sample" => { self.read_filters.sample.push(v.to_string()); self.read_filters.dependent_given.push((long, "SampleReadFilter")); }
+            "max-soft-clipped-leading-trailing-ratio" => { self.read_filters.max_soft_clipped_leading_trailing_ratio = Some(num(long, v)?); self.read_filters.dependent_given.push((long, "SoftClippedReadFilter")); }
+            "max-soft-clipped-ratio" => { self.read_filters.max_soft_clipped_ratio = Some(num(long, v)?); self.read_filters.dependent_given.push((long, "SoftClippedReadFilter")); }
             "kmer-size" => { if first { self.assembly.kmer_sizes.clear(); } self.assembly.kmer_sizes.push(num(long, v)?); }
             "dont-increase-kmer-sizes-for-cycles" => self.assembly.dont_increase_kmer_sizes_for_cycles = flag()?,
             "allow-non-unique-kmers-in-ref" => self.assembly.allow_non_unique_kmers_in_ref = flag()?,
@@ -434,6 +499,39 @@ impl Args {
         Ok(())
     }
 
+    /// Resolves the annotation arguments like `GATKAnnotationPluginDescriptor`. The default set (and the default set
+    /// plus OriginalAlignment, which `--mitochondria-mode` runs) stays on the default annotation path.
+    fn finish_annotations(&mut self) -> Res<()> {
+        use m2_genotype::ann_config::{Ann, AnnotationConfig};
+        let cfg = AnnotationConfig::resolve(&self.annotation_args).map_err(|e| format!("A USER ERROR has occurred: {e}"))?;
+        self.warnings.extend(cfg.warnings.iter().cloned());
+        self.original_alignment_annotation = cfg.has(Ann::OriginalAlignment);
+        self.genotyping.annotations = if cfg.is_tool_default() || cfg.is_tool_default_plus_original_alignment() { None } else { Some(std::sync::Arc::new(cfg)) };
+        Ok(())
+    }
+
+    /// Validates the read-filter arguments like `GATKReadFilterPluginDescriptor` and decides between the default
+    /// filter path (possibly with some default filters masked out) and a filter chain.
+    fn finish_read_filters(&mut self) -> Res<()> {
+        use m2_active::read_filters::{ReadFilterChain, TOOL_DEFAULT_FILTERS};
+        let rf = &mut self.read_filters;
+        rf.min_mapping_quality = self.active.min_mapping_quality;
+        rf.max_mapping_quality = if self.set.contains("maximum-mapping-quality") { Some(self.active.max_mapping_quality) } else { None };
+        rf.min_read_length = self.active.min_read_length as i32;
+        rf.max_read_length = self.active.max_read_length.min(i32::MAX as usize) as i32;
+        // (the intervals of --keep-intervals need the sequence dictionary: main::prepare parses them and resolves again)
+        if !self.keep_intervals.is_empty() { rf.keep_intervals = vec![m2_core::Loc::new(0, 1, 1)]; }
+        let chain = ReadFilterChain::resolve(rf).map_err(|e| format!("A USER ERROR has occurred: {e}"))?;
+        rf.keep_intervals.clear();
+        self.warnings.extend(chain.warnings.iter().cloned());
+        self.read_filter_chain = !rf.is_default_set() && (rf.disable_tool_default || !rf.inverted.is_empty() || rf.enabled.iter().any(|e| !TOOL_DEFAULT_FILTERS.contains(&e.as_str())));
+        self.active.disabled_read_filters = 0;
+        if !self.read_filter_chain {
+            for d in &rf.disabled { if let Some(i) = TOOL_DEFAULT_FILTERS.iter().position(|n| n == d) { self.active.disabled_read_filters |= 1 << i; } }
+        }
+        Ok(())
+    }
+
     /// `Mutect2.customCommandLineValidation` -> `ModeArgumentUtils.setArgValues(parser, MTAC.getMitochondriaModeNameValuePairs(), ..)`:
     /// each value is applied only if its argument was not given on the command line.
     fn apply_mitochondria_mode(&mut self) -> Res<()> {
@@ -444,7 +542,7 @@ impl Args {
         if !self.set.contains("initial-tumor-lod") { self.active.initial_tumor_log10_odds = 0.0; }
         if !self.set.contains("recover-all-dangling-branches") { self.assembly.recover_all_dangling_branches = true; }
         if !self.set.contains("pruning-lod-threshold") { self.assembly.pruning_log_odds_threshold = m2_math::mathutils::log10_to_log(-4.0); }
-        if !self.set.contains("annotation") { self.original_alignment_annotation = true; }
+        if !self.set.contains("annotation") { self.annotation_args.enabled.push("OriginalAlignment".to_string()); }
         Ok(())
     }
 }
@@ -491,6 +589,8 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
     if args.interval_padding < 0 || args.interval_exclusion_padding < 0 { return Err("interval padding must be >= 0".into()); }
     if args.active.max_reads_per_alignment_start < 0 { return Err("--max-reads-per-alignment-start must be >= 0".into()); }
     args.likelihood.pair_hmm = args.pair_hmm;
+    args.finish_read_filters()?;
+    args.finish_annotations()?;
     Ok(args)
 }
 
@@ -545,8 +645,8 @@ mod tests {
 
     #[test]
     fn unsupported_and_unknown_arguments_are_errors() {
-        for bad in ["--emit-ref-confidence FOO", "--f1r2-tar-gz x.tgz", "-RF ProperlyPairedReadFilter", "--pileup-detection", "--minimum-allele-fraction 1", "--linked-de-bruijn-graph", "--no-such-flag",
-                    "-A Coverage2", "-G StandardAnnotation", "-DF WellformedReadFilter", "--pcr-indel-model FOO", "--min-base-quality-score 0"] {
+        for bad in ["--emit-ref-confidence FOO", "--f1r2-tar-gz x.tgz", "-RF NoSuchReadFilter", "-RF ReadNameReadFilter", "--read-name x", "-XRF MappedReadFilter", "--pileup-detection", "--minimum-allele-fraction 1", "--linked-de-bruijn-graph", "--no-such-flag",
+                    "-A Coverage2", "-G NoSuchGroup", "-A CountNs -A CountNs", "-AX NoSuch", "-A CountNs -AX CountNs", "--founder-id x", "--assembly-complexity-reference-mode", "-DF PairedReadFilter -RF PairedReadFilter", "--pcr-indel-model FOO", "--min-base-quality-score 0"] {
             let e = p(&format!("{BASE} {bad}"));
             assert!(e.is_err(), "{bad} must be rejected");
         }
@@ -566,12 +666,18 @@ mod tests {
             assert!(!GATK_UNSUPPORTED.contains(&d.long), "{} is both supported and unsupported", d.long);
             if d.long == "help" { continue; }
             let v = match d.kind { Flag => "true", Val => match d.long {
-                "pair-hmm-implementation" => "LOGLESS_CACHING", "pcr-indel-model" => "NONE", "annotation" => "OriginalAlignment",
+                "pair-hmm-implementation" => "LOGLESS_CACHING", "pcr-indel-model" => "NONE", "annotation" => "OriginalAlignment", "annotations-to-exclude" => "Coverage", "pedigree" => "/dev/null",
                 "annotation-group" => "StandardMutectAnnotation", "disable-read-filter" => "NotDuplicateReadFilter",
-                "emit-ref-confidence" => "GVCF", "bam-writer-type" => "NO_HAPLOTYPES", "create-output-bam-index" => "true", "minimum-allele-fraction" => "0.1", _ => "1" } };
+                "emit-ref-confidence" => "GVCF", "read-filter" | "inverted-read-filter" => "PairedReadFilter", "read-filter-tag-op" => "LESS", "keep-reverse-strand-only" => "true", "bam-writer-type" => "NO_HAPLOTYPES", "create-output-bam-index" => "true", "minimum-allele-fraction" => "0.1", _ => "1" } };
             let mut a = Args::defaults();
             a.apply(d.long, v).unwrap_or_else(|e| panic!("--{}: {e}", d.long));
         }
         assert!(usage().contains("--tumor-lod-to-emit"));
+        let a = p(&format!("{BASE} -A CountNs -G StandardAnnotation -AX Coverage")).unwrap();
+        let cfg = a.genotyping.annotations.as_ref().unwrap();
+        assert!(cfg.has(m2_genotype::ann_config::Ann::CountNs) && cfg.has(m2_genotype::ann_config::Ann::FisherStrand) && !cfg.has(m2_genotype::ann_config::Ann::Coverage));
+        assert!(p(&format!("{BASE} -A Coverage -G StandardMutectAnnotation")).unwrap().genotyping.annotations.is_none());
+        let a = p(&format!("{BASE} -RF PairedReadFilter -DF NotDuplicateReadFilter")).unwrap();
+        assert!(a.read_filter_chain && a.active.disabled_read_filters == 0);
     }
 }

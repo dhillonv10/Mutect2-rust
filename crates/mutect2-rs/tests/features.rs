@@ -90,8 +90,38 @@ fn tumor_normal_arguments() {
 }
 
 #[test]
+fn all_annotations() {
+    // every annotation GATK has, tumor-normal and tumor-only
+    check("ann_all_tn", &with(TN, &["--enable-all-annotations"]));
+    check("ann_all_oa", &with(OA, &["--enable-all-annotations"]));
+}
+
+#[test]
+fn annotation_groups_without_the_defaults() {
+    // without StrandBiasBySample: AS_FS / AS_SOR are emitted, AD is the rounded effective count
+    check("ann_groups_tn", &with(TN, &["--disable-tool-default-annotations", "-G", "StandardAnnotation", "-G", "AS_StandardAnnotation", "-A", "AllelePseudoDepth",
+        "-A", "AssemblyComplexity", "-A", "BaseQualityHistogram"]));
+}
+
+#[test]
+fn read_filter_chain() {
+    check("rf_chain_tn", &with(TN, &["-RF", "ProperlyPairedReadFilter", "-RF", "FragmentLengthReadFilter", "--max-fragment-length", "450", "-XRF", "ReadStrandFilter",
+        "--keep-reverse-strand-only", "true", "-DF", "NotDuplicateReadFilter", "-RF", "OverclippedReadFilter", "--filter-too-short", "60",
+        "-RF", "MateOnSameContigOrNoMappedMateReadFilter"]));
+    check("rf_only_tn", &with(TN, &["--disable-tool-default-read-filters", "-RF", "MappedReadFilter", "-RF", "MappingQualityReadFilter", "--minimum-mapping-quality", "30",
+        "-RF", "NotDuplicateReadFilter", "-RF", "GoodCigarReadFilter"]));
+}
+
+#[test]
+fn read_filters_on_tags() {
+    check("rf_tags_oa", &with(OA, &["-RF", "ReadTagValueFilter", "--read-filter-tag", "XM", "--read-filter-tag-comp", "20.5", "--read-filter-tag-op", "GREATER",
+        "-RF", "JexlExpressionReadTagValueFilter", "--read-filter-expression", "RG != '20GAV.1' && XM >= 21", "-RF", "SoftClippedReadFilter",
+        "--max-soft-clipped-ratio", "0.2", "-RF", "ReadGroupBlackListReadFilter", "--read-group-black-list", "ID:20GAV.2", "-DF", "MappingQualityReadFilter"]));
+}
+
+#[test]
 fn unsupported_arguments_are_rejected() {
-    for bad in [&["--pileup-detection"][..], &["--no-such-argument"], &["--read-filter", "ProperlyPairedReadFilter"]] {
+    for bad in [&["--pileup-detection"][..], &["--no-such-argument"], &["--flow-mode", "STANDARD"]] {
         let out = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).current_dir(data())
             .args(["-R", "mini.fasta", "-I", "tumor.bam", "-O", "/dev/null"]).args(bad).output().unwrap();
         assert!(!out.status.success(), "{bad:?} must fail");

@@ -72,6 +72,18 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
         active_params.initial_tumor_log10_odds = f64::NEG_INFINITY;
         active_params.inactive_region_reads = true;
     }
+    if args.read_filter_chain {
+        let mut rf = args.read_filters.clone();
+        if !args.keep_intervals.is_empty() {
+            let probe = Traversal::new(&args.bams, &args.reference, &[], &args.normals, ActiveParams::default())?;
+            rf.keep_intervals = intervals::resolve(&args.keep_intervals, &[], 0, 0, probe.header())?;
+        }
+        let chain = m2_active::read_filters::ReadFilterChain::resolve(&rf).map_err(|e| format!("A USER ERROR has occurred: {e}"))?;
+        m2_active::read_filters::aux::set_wanted(&chain.wanted_tags());
+        active_params.read_filter_chain = Some(Arc::new(chain));
+    }
+    for w in &args.warnings { log(&format!("WARN  {w}")); }
+    let _ = FILTER_SUMMARY_PARAMS.set(active_params.clone());
     active_params.validate()?;
     let mut traversal = Traversal::new(&args.bams, &args.reference, &locs, &args.normals, active_params)?;
     let header = Arc::new(traversal.header().clone());
@@ -108,6 +120,14 @@ pub(crate) fn prepare(args: &cli::Args, erc: bool, log: &dyn Fn(&str)) -> Res<Pi
         extra_header_lines.push("##INFO=<ID=OCM,Number=1,Type=Integer,Description=\"Number of alt reads whose original alignment doesn't match the current contig.\">".to_string());
     }
     Ok(Pipeline { traversal, header, ctx: Arc::new(ctx), given, assembly_params: Arc::new(args.assembly.clone()), lik_params: Arc::new(args.likelihood.clone()), extra_header_lines })
+}
+
+/// The traversal parameters of the run, for the read-filter summary.
+static FILTER_SUMMARY_PARAMS: std::sync::OnceLock<ActiveParams> = std::sync::OnceLock::new();
+
+/// The read-filter summary GATK logs at the end of the traversal.
+pub(crate) fn filter_summary(counts: &m2_active::FilterCounts) -> String {
+    match FILTER_SUMMARY_PARAMS.get() { Some(p) => counts.summary_for(p), None => counts.summary() }
 }
 
 impl Given {
@@ -215,7 +235,7 @@ fn run() -> Res<()> {
             args.threads, stats.regions, stats.active_regions, n, stats.callable_sites, stats.filter_counts.processed, t_trav, t0.elapsed().as_secs_f64(), s(0), s(1), s(2)))?;
     }
     if !args.quiet {
-        eprint!("{}", stats.filter_counts.summary());
+        eprintln!("{}", filter_summary(&stats.filter_counts));
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
         log(&format!("done: {} regions ({} active), {} records, callable sites {}; traversal wall {:.2}s; worker cpu: assembly {:.2}s, likelihoods {:.2}s, genotyping {:.2}s; threads {}",
             stats.regions, stats.active_regions, n, stats.callable_sites, t_trav, s(0), s(1), s(2), args.threads));

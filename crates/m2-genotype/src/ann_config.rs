@@ -235,7 +235,7 @@ mod tests {
     fn resolution() {
         let d = AnnotationConfig::resolve(&AnnotationArgs::default()).unwrap();
         assert!(d.is_tool_default());
-        assert_eq!(d.enabled.len(), 13);
+        assert_eq!(d.enabled.len(), 12);
         let c = AnnotationConfig::resolve(&AnnotationArgs { enabled: vec!["OriginalAlignment".into()], ..Default::default() }).unwrap();
         assert!(!c.is_tool_default() && c.is_tool_default_plus_original_alignment());
         let c = AnnotationConfig::resolve(&AnnotationArgs { enable_all: true, excluded: vec!["Coverage".into()], ..Default::default() }).unwrap();

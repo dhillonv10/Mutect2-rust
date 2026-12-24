@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Literal port of the parts of commons-math3 3.5 `org.apache.commons.math3.util.FastMath` that the
 //! filtering code reaches through `Gamma`, `Beta`, `SaddlePointExpansion`, `BinomialDistribution` and
 //! `CombinatoricsUtils`: `log`, `log1p`, `exp`. These are *not* the JDK's `Math.log`/`Math.exp`; they are

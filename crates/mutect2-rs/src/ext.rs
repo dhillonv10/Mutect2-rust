@@ -337,7 +337,7 @@ pub fn run(args: &Args, t0: Instant) -> Res<()> {
             args.threads, stats.regions, stats.active_regions, n, bam_records, stats.callable_sites, stats.filter_counts.processed, t_trav, t0.elapsed().as_secs_f64(), s(0), s(1), s(2)))?;
     }
     if !args.quiet {
-        eprint!("{}", stats.filter_counts.summary());
+        eprintln!("{}", crate::filter_summary(&stats.filter_counts));
         let s = |i: usize| stage_ns[i].load(Ordering::Relaxed) as f64 / 1e9;
         log(&format!("done: {} regions ({} active), {} records, {} bamout records, callable sites {}; traversal wall {:.2}s; worker cpu: assembly {:.2}s, likelihoods {:.2}s, genotyping {:.2}s; threads {}",
             stats.regions, stats.active_regions, n, bam_records, stats.callable_sites, t_trav, s(0), s(1), s(2), args.threads));

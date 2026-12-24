@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Literal ports of the commons-math3 3.5 special functions and distributions used by FilterMutectCalls and
 //! LearnReadOrientationModel: `Gamma`, `Beta`, `ContinuedFraction`, `SaddlePointExpansion`,
 //! `BinomialDistribution`, `CombinatoricsUtils.binomialCoefficientLog`, `BrentOptimizer`, `Precision.equals`,
@@ -273,3 +274,4 @@ pub fn log_binomial_probability(x: i32, n: i32, p: f64, q: f64) -> f64 {
         let f = (fm::TWO_PI * xf * (n - x) as f64) / nf;
         -0.5 * fm::log(f) + ret
     }
+}

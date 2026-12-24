@@ -256,7 +256,14 @@ pub fn call_mutations_full(mut log_read_likelihoods: AlleleLikelihoods<Read, Hap
 
     let light_reads = lighten(&log_read_likelihoods, read_loc);
     let light_fragments = lighten(&log_fragment_likelihoods, |f: &Fragment| f.interval);
-    let (_, reads_by_sample, _, _, _) = log_read_likelihoods.into_parts();
+    // [annotations] per-haplotype fragment support for AssemblyComplexity (only with a non-default annotation set)
+    let ext_annotations = params.annotations.as_deref();
+    let hap_support_counts: Vec<i32> = if ext_annotations.is_some_and(|c| c.has(crate::ann_config::Ann::AssemblyComplexity)) {
+        let mut c = vec![0i32; light_fragments.number_of_alleles()];
+        for b in light_fragments.best_alleles_breaking_ties() { if let Some(a) = b.allele_index { c[a] += 1; } }
+        c
+    } else { Vec::new() };
+    let (haplotypes, reads_by_sample, _, _, _) = log_read_likelihoods.into_parts();
     let (_, fragments_by_sample, _, _, _) = log_fragment_likelihoods.into_parts();
 
     let tumor_samples: Vec<usize> = (0..n_samples).filter(|&s| !ctx.is_normal[s]).collect();
@@ -390,19 +397,34 @@ pub fn call_mutations_full(mut log_read_likelihoods: AlleleLikelihoods<Read, Hap
             info,
             genotypes,
         };
-        annotate_context(
-            &mut call,
-            &AnnotationData {
-                read_likelihoods: &trimmed_likelihoods_for_annotation,
-                fragment_likelihoods: &trimmed_likelihoods,
-                reads: &reads_by_sample,
-                fragments: &fragments_by_sample,
-                contig_reference: region.contig_reference,
-                reference_context_window: region.reference_context_window,
-            },
-        );
+        let annotation_data = AnnotationData {
+            read_likelihoods: &trimmed_likelihoods_for_annotation,
+            fragment_likelihoods: &trimmed_likelihoods,
+            reads: &reads_by_sample,
+            fragments: &fragments_by_sample,
+            contig_reference: region.contig_reference,
+            reference_context_window: region.reference_context_window,
+        };
+        if let Some(cfg) = ext_annotations {
+            // [annotations] a non-default annotation set
+            // AD of addGenotypes: round(getEffectiveCounts(logMatrix)), kept when DepthPerAlleleBySample is off
+            let effective_ad: Vec<Vec<i32>> = (0..n_samples).map(|s| {
+                let m = combined_matrix(&log_likelihoods, &[s], &all_alleles_to_emit_idx);
+                if m.n_reads == 0 { return vec![0; m.n_alleles]; }
+                let counts = mathutils::sum_array_function(0, m.n_reads, |read| mathutils::normalize_from_log_to_linear_space(&(0..m.n_alleles).map(|a| m.data[a * m.n_reads + read]).collect::<Vec<_>>()));
+                counts.iter().map(|&x| mathutils::java_math_round(x) as i32).collect()
+            }).collect();
+            let lods: Vec<f64> = tumor_alt_alleles.iter().map(|&a| log_to_log10(tumor_log_odds[a].unwrap())).collect();
+            let hap_bases: Vec<Vec<u8>> = if hap_support_counts.is_empty() { Vec::new() } else { haplotypes.iter().map(|h| h.bases.clone()).collect() };
+            crate::ann_ext::annotate_context_ext(&mut call, &annotation_data, &crate::ann_ext::ExtInput {
+                cfg, tumor_lods: &lods, effective_ad: &effective_ad, hap_support_counts: &hap_support_counts, hap_bases: &hap_bases, event_maps: &event_maps,
+                ref_hap_index: haplotypes.iter().position(|h| h.is_ref), sample_names: &ctx.samples,
+            });
+        } else {
+            annotate_context(&mut call, &annotation_data);
+        }
 
-        if params.original_alignment_annotation {
+        if params.original_alignment_annotation && ext_annotations.is_none() {
             // OriginalAlignment (--annotation OriginalAlignment, on by default in --mitochondria-mode)
             let lods: Vec<f64> = tumor_alt_alleles.iter().map(|&a| log_to_log10(tumor_log_odds[a].unwrap())).collect();
             let ocm = crate::annotations::original_alignment(&lods, &trimmed_likelihoods_for_annotation, &reads_by_sample);

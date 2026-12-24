@@ -95,7 +95,7 @@ impl SerialSource {
     fn next_filtered(&mut self) -> Result<Option<Read>> {
         while let Some((mut read, extra)) = self.reader.next_read(&self.header)? {
             self.counts.processed += 1;
-            if let Some(f) = first_failing_filter(&read, &extra, &self.header, &self.params) { self.counts.filtered[f] += 1; continue; }
+            if let Some(f) = first_failing_filter(&read, &extra, &self.header, &self.params) { self.counts.bump(f); continue; }
             if !self.params.dont_clip_itr_artifacts { palindrome_artifact_clip(&mut read, &self.contig, self.params.min_palindrome_size); }
             return Ok(Some(read));
         }

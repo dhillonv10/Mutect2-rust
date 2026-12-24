@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Generated from commons-math3 3.5 `FastMath` tables (bit patterns of the doubles). Do not edit.
 #![allow(clippy::all)]
 pub static EXP_INT_TABLE_A: [u64; 1500] = [

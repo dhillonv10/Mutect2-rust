@@ -51,6 +51,9 @@ pub struct Params {
     pub max_read_length: usize,
     /// `--disable-read-filter`: bit `i` set = filter `filters::FILTER_NAMES[i]` is not applied (0 = all on)
     pub disabled_read_filters: u16,
+    /// A non-default read filter set (`--read-filter`, `--inverted-read-filter`, ...); `None` = the Mutect2 defaults
+    /// (minus `disabled_read_filters`) on the fast path. Verdict indices of a chain are `filters::CHAIN_BASE + position`.
+    pub read_filter_chain: Option<std::sync::Arc<crate::read_filters::ReadFilterChain>>,
     /// `Mutect2Engine.MIN_PALINDROME_SIZE` (5)
     pub min_palindrome_size: usize,
     /// Seed of the global java.util.Random (`Utils.GATK_RANDOM_SEED` = 47382911)
@@ -93,6 +96,7 @@ impl Default for Params {
             max_mapping_quality: i32::MAX,
             max_read_length: i32::MAX as usize,
             disabled_read_filters: 0,
+            read_filter_chain: None,
             min_palindrome_size: 5,
             random_seed: crate::local_util::JavaRandom::GATK_RANDOM_SEED,
             threads: 0,

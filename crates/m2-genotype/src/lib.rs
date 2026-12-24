@@ -3,7 +3,14 @@
 //! See NOTES.md.
 
 pub mod allele;
+pub mod ann_config;
+pub mod ann_ext;
+pub mod ann_header;
+pub mod ann_stats;
 pub mod annotations;
+mod cmath;
+mod fastmath;
+mod fastmath_tables;
 pub mod engine;
 pub mod given_alleles;
 pub mod javafmt;

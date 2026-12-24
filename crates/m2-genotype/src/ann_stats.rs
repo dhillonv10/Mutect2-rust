@@ -89,7 +89,7 @@ pub fn mann_whitney_z(series1: &[f64], series2: &[f64]) -> f64 {
     // calculateU1andU2 (float sums)
     let mut r1 = 0f32;
     for k in 0..n { if series[k] == 1 { r1 += rank[k]; } }
-    let (n1f, n2f) = (n1 as f64, n2 as f64);
+    let n1f = n1 as f64;
     let u = r1 as f64 - (n1f * (n1f + 1.0)) / 2.0;
     if n1 >= MINIMUM_NORMAL_N || n2 >= MINIMUM_NORMAL_N {
         // calculateZ (int arithmetic for n1 * n2 as in Java)

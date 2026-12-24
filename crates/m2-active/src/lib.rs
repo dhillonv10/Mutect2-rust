@@ -21,6 +21,7 @@ pub mod libs;
 pub mod local_util;
 pub mod mutect_active;
 pub mod params;
+pub mod read_filters;
 mod parallel;
 pub mod reference;
 mod store;
