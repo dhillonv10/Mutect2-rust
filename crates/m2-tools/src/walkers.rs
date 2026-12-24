@@ -33,6 +33,8 @@ pub struct WalkerInputs {
     pub exclude_intervals: Vec<String>,
     pub interval_padding: i64,
     pub interval_exclusion_padding: i64,
+    /// `--interval-set-rule`, `--interval-merging-rule`
+    pub interval_rules: crate::intervals::IntervalRules,
     /// `--max-depth-per-sample`
     pub max_depth_per_sample: i32,
 }
@@ -49,7 +51,7 @@ fn walk_with_mutect_filters(w: &WalkerInputs, on_locus: &mut dyn FnMut(&MergedHe
         return Err(format!("Argument max-depth-per-sample has a bad value: {} should be a positive number", w.max_depth_per_sample).into());
     }
     let (reader, header) = MergedBamReader::open_with_reference(&w.inputs, Some(w.reference.as_path())).map_err(err)?;
-    let locs = intervals::resolve(&w.intervals, &w.exclude_intervals, w.interval_padding, w.interval_exclusion_padding, &header)?;
+    let locs = intervals::resolve_with(&w.intervals, &w.exclude_intervals, w.interval_padding, w.interval_exclusion_padding, &header, w.interval_rules)?;
     let params = m2_active::Params::default();
     let mut counts = FilterCounts::default();
     {

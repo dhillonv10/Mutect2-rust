@@ -191,6 +191,7 @@ pub fn get_pileup_summaries(argv: &[String]) -> Res<()> {
             "-XL" | "--exclude-intervals" => a.exclude_intervals.push(val()?),
             "-ip" | "--interval-padding" => a.interval_padding = num(&k, val()?)?,
             "-ixp" | "--interval-exclusion-padding" => a.interval_exclusion_padding = num(&k, val()?)?,
+            "-isr" | "--interval-set-rule" | "-imr" | "--interval-merging-rule" => { a.interval_rules.parse_arg(&k, &mut val).map_err(boxed)?; }
             "-O" | "--output" => output = Some(val()?),
             "-min-af" | "--minimum-population-allele-frequency" => a.min_af = num(&k, val()?)?,
             "-max-af" | "--maximum-population-allele-frequency" => a.max_af = num(&k, val()?)?,
@@ -238,6 +239,7 @@ fn walker_arg(w: &mut m2_tools::walkers::WalkerInputs, reference: &mut Option<St
         "-ip" | "--interval-padding" => w.interval_padding = num(k, val()?)?,
         "-ixp" | "--interval-exclusion-padding" => w.interval_exclusion_padding = num(k, val()?)?,
         "--max-depth-per-sample" | "-max-depth-per-sample" => w.max_depth_per_sample = num(k, val()?)?,
+        "-isr" | "--interval-set-rule" | "-imr" | "--interval-merging-rule" => { w.interval_rules.parse_arg(k, val).map_err(boxed)?; }
         _ => return Ok(false),
     }
     Ok(true)
@@ -246,6 +248,7 @@ fn walker_arg(w: &mut m2_tools::walkers::WalkerInputs, reference: &mut Option<St
 const WALKER_ARGS: &str = "  -I, --input FILE              BAM or CRAM (repeatable)\n\
   -R, --reference FILE          indexed FASTA\n\
   -L, --intervals X  -XL, --exclude-intervals X  -ip, --interval-padding N  -ixp, --interval-exclusion-padding N\n\
+  -isr, --interval-set-rule UNION|INTERSECTION  -imr, --interval-merging-rule ALL|OVERLAPPING_ONLY\n\
   --max-depth-per-sample N      downsample each sample to N reads per locus (0 = off)\n";
 
 /// `mutect2-rs CollectF1R2Counts <args>`

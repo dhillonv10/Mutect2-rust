@@ -49,6 +49,8 @@ pub struct GpsArgs {
     pub interval_padding: i64,
     /// `--interval-exclusion-padding`
     pub interval_exclusion_padding: i64,
+    /// `--interval-set-rule`, `--interval-merging-rule`
+    pub interval_rules: crate::intervals::IntervalRules,
     /// `-O`
     pub output: PathBuf,
     /// `--minimum-population-allele-frequency` (0.01)
@@ -75,6 +77,7 @@ impl Default for GpsArgs {
             exclude_intervals: Vec::new(),
             interval_padding: 0,
             interval_exclusion_padding: 0,
+            interval_rules: Default::default(),
             output: PathBuf::new(),
             min_af: 0.01,
             max_af: 0.2,
@@ -247,7 +250,7 @@ pub fn run_get_pileup_summaries(a: &GpsArgs) -> Res<GpsSummary> {
     if a.intervals.is_empty() {
         return Err("Intervals are required if a tool requires them (GetPileupSummaries needs -L)".into());
     }
-    let locs = intervals::resolve(&a.intervals, &a.exclude_intervals, a.interval_padding, a.interval_exclusion_padding, &header)?;
+    let locs = intervals::resolve_with(&a.intervals, &a.exclude_intervals, a.interval_padding, a.interval_exclusion_padding, &header, a.interval_rules)?;
     let mut sites = load_sites(a, &header, &locs)?;
     let mut summary = GpsSummary { sample: sample.clone(), disabled_filters: a.disabled_filters, ..Default::default() };
 
