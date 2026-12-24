@@ -171,7 +171,7 @@ Each stage was ported from the GATK/htsjdk Java source and checked against the r
 | `m2-bwa`, `m2-realign`, `m2-mito` | `gatk-bwamem-jni` (`BwaMemIndex`, `BwaMemAligner`), `BwaMemIndexImageCreator`, `FilterAlignmentArtifacts`, `RealignmentEngine`, `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` | see the feature table |
 | `mutect2-rs` | the threaded command-line pipeline and argument parser | end-to-end runs above |
 
-`cargo test --release --workspace` runs 129 test functions (most are fixture-driven differential tests whose expected values were produced by the GATK jar). Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
+`cargo test --release --workspace` runs 181 test functions (most are fixture-driven differential tests whose expected values were produced by the GATK jar). Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
 
 Reproducing the benchmarks (needs the GATK 4.6.1.0 jar and the test data; paths via `GATK_JAR` and `M2_DATA`):
 
