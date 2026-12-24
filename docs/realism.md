@@ -236,7 +236,7 @@ None of these changes a call on input that both programs accept. They are differ
    "cannot be specified more than once". Reproducer: `mutect2-rs CalculateContamination -I a.table
    -I b.table -O x`. (Fixed for Mutect2 only, bug 8.) `-name=value` with a single dash is accepted by
    `mutect2-rs` and rejected by GATK.
-7. **`--kmer-size 0`** is rejected by `mutect2-rs` ("must be positive"); GATK runs and writes calls.
+7. *(closed in stage 8)* **`--kmer-size 0`** was rejected by `mutect2-rs`; GATK skips the size (a reference always "repeats" the empty kmer) and assembles with the other sizes or the +10 expansions. The port now does the same: 11 runs identical (DREAM 1 and 4, HCC1143, the `rob.sh` case with 115 records, with other sizes, `--dont-increase-kmer-sizes-for-cycles`, `--linked-de-bruijn-graph`), and with `--allow-non-unique-kmers-in-ref` both stop with "kmerSize must be > 0 but got 0".
 8. *(closed in stage 6)* **Mutect3 dataset output** (`--mutect3-dataset`, `--mutect3-training-mode`) is ported. What remains: where GATK downsamples the reads of a datum it uses an unseeded random generator, so that part of the dataset cannot be reproduced (two GATK runs differ too).
 9. **CRAM and merged dictionaries.** When several inputs have different contig lists and one is a CRAM, GATK requires the reference to contain every contig of the merged dictionary; `mutect2-rs` only needs the contigs it reads.
 

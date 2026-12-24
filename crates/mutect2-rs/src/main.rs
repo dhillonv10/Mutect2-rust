@@ -40,6 +40,9 @@ pub(crate) struct Given { sites: Arc<VcfSites>, force_call_filtered: bool }
 struct Job { seq: u64, region: m2_active::AssemblyRegion, contig: Arc<Vec<u8>>, contig_len: i64 }
 
 fn main() {
+    // Log10PairHMM (--pair-hmm-implementation EXACT / ORIGINAL) calls Math.log10 and Math.pow per cell: give it the
+    // JVM-identical implementations
+    m2_math::log10_pairhmm::set_jvm_math(m2_math::log10_pairhmm::JvmMath { log10: m2_filter::jmath::log10, pow: m2_filter::jmath::pow, log1p: m2_filter::jmath::log1p });
     if let Err(e) = run() { eprintln!("mutect2-rs: error: {e}"); std::process::exit(1); }
 }
 

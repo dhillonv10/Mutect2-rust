@@ -65,6 +65,28 @@ hardware use `PairHmmImplementation::fastest_available_on_host()`; `Logless` rep
 `--pair-hmm-implementation LOGLESS_CACHING`. The three flavours differ by up to 1.6e-5 in log10 likelihood
 (see below), which can move borderline TLODs in the last printed digits.
 
+## `Log10PairHMM` (`--pair-hmm-implementation EXACT` and `ORIGINAL`), `log10_pairhmm.rs`
+
+GATK's two log10-space reference implementations: `EXACT` = `Log10PairHMM(true)` (`MathUtils.log10SumLog10`),
+`ORIGINAL` = `Log10PairHMM(false)` (`approximateLog10SumLog10`, the Jacobian log table). Neither is the logless
+kernel, so mapping `EXACT` to `Logless` (as the port did before stage 8) was wrong in the last digits.
+
+* `PairHMM.computeLog10Likelihoods` always calls with `recacheReadValues = true`, so `hapStartIndex` is 0 and
+  the cached state of the Java object (matrices, `previousHaplotypeBases`) never reaches a result: every cell
+  that is read was written for the current pair, or still holds the minus infinity of `initialize` (row 0 of
+  match / insertion, column 0 of all three). `log10_pair_hmm` is therefore a pure function with two rolling rows.
+* The sums are the array versions (`myLog10SumLog10(double[])`): the first maximum is taken out, the others are
+  added in index order. The final sum over the last row is `sum2(M[1], X[1])`, then `sum3(acc, M[j], X[j])`.
+* `Math.log10` / `Math.pow` are called per cell (EXACT) or build the 80,001-entry table (ORIGINAL). The platform
+  `libm` differs from the JVM's intrinsics in the last bit often enough (22,906 table entries; 22% of `log10`
+  calls on [1,3]) that the binary injects the JVM-identical functions of `m2-filter` (`set_jvm_math`); this
+  crate cannot depend on `m2-filter`. The module keeps its own Jacobian and match-to-match tables built with
+  the injected functions; the tables of `mathutils` / `pairhmm` (Java constants) are not touched.
+* Checked: 400 pseudo-random pairs through GATK's class (`crates/mutect2-rs/tests/data/hmm/Log10Dump.java`),
+  both flavours bit-identical (`crates/mutect2-rs/tests/log10_pairhmm.rs`); Mutect2 with `ORIGINAL` and with
+  `EXACT` on DREAM 1 (7 records), DREAM 4 20:1-2 Mb (47) and HCC1143 20:30.0-30.4 Mb (18): identical to GATK.
+* Speed: scalar, about as slow as in GATK. Nobody should use it for production.
+
 ## What was learned about the GKL native PairHMM (not documented anywhere; established empirically)
 
 Probing `com.intel.gkl.pairhmm.IntelPairHmm` through the jar and disassembling `libgkl_pairhmm.so`:

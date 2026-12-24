@@ -146,7 +146,7 @@ cargo build --release
 target/release/mutect2-rs -R ref.fasta -I tumor.bam -I normal.bam -normal NORMAL_SAMPLE -L 20 -O out.vcf
 ```
 
-`mutect2-rs --help` lists every argument. Names, short names, meanings and defaults are GATK's, and all 255 arguments of GATK 4.6.1.0 Mutect2 are recognised. Extra options: `--threads`, `--pair-hmm-implementation {FASTEST_AVAILABLE,LOGLESS_CACHING}`, `--timing-json`.
+`mutect2-rs --help` lists every argument. Names, short names, meanings and defaults are GATK's, and all 255 arguments of GATK 4.6.1.0 Mutect2 are recognised. `--pair-hmm-implementation` takes GATK's values (`FASTEST_AVAILABLE`, `AVX_LOGLESS_CACHING`, `AVX_LOGLESS_CACHING_OMP`, `LOGLESS_CACHING`, and the slow log10-space `EXACT` and `ORIGINAL`). Extra options: `--threads`, `--timing-json`.
 
 The whole somatic workflow runs without GATK. Each GATK tool is a subcommand with GATK's argument names (`mutect2-rs <Tool> --help`):
 
@@ -288,7 +288,7 @@ After the last feature was merged, the comparison scripts of every porting stage
 | hg38 and other public data (`c3.sh`) | 14 | 14 | 0 | - |
 | Companion tools (`c5.sh`, `c5b.sh`, `c6.sh`) | 77 | 70 | 4 | 3: two repeated arguments GATK refuses, one GATK crash |
 | Inputs with different dictionaries | 16 | 13 | 2 | 1: CRAM leniency |
-| Malformed inputs and bad arguments (`rob.sh`) | 91 | 20 | 54 | 17: 16 where GATK is stricter (missing index, `.dict`, temporary directory), 1 where the port is (`--kmer-size 0`) |
+| Malformed inputs and bad arguments (`rob.sh`) | 91 | 21 | 54 | 16 where GATK is stricter (missing index, `.dict`, temporary directory). `--kmer-size 0`, the one case where the port was stricter, is identical since stage 8 |
 | Random Mutect2 argument combinations (`fuzz.py`, seed 777) | 99 | 96 | 1 | 2: GATK crashes |
 | Random `FilterMutectCalls` argument combinations (`ffuzz.py`, seed 77) | 40 | 34 | 4 | 2: GATK demands an index |
 | Whole workflow, all-GATK against all-Rust, 1 and 8 shards, two pairs | 4 | 4 | 0 | - |

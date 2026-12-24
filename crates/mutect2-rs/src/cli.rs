@@ -289,7 +289,7 @@ const SECTIONS: &[(&str, &[ArgDef])] = &[
     ]),
     // ---- [graph] end ----
     ("Read likelihoods", &[
-        a("pair-hmm-implementation", &["-pairHMM"], Val, "X", "FASTEST_AVAILABLE (default; bit-identical to GATK's native kernel) | LOGLESS_CACHING"),
+        a("pair-hmm-implementation", &["-pairHMM"], Val, "X", "FASTEST_AVAILABLE (default; bit-identical to GATK's native kernel) | AVX_LOGLESS_CACHING[_OMP] | LOGLESS_CACHING | EXACT | ORIGINAL (the last two: slow log10-space reference implementations)"),
         a("pair-hmm-gap-continuation-penalty", &[], Val, "INT", "[10]"),
         a("dragstr-params-path", &[], Val, "FILE", "DRAGstr model parameters: STR-aware gap penalties of the PairHMM (overrides the PCR indel model)"),
         a("dont-use-dragstr-pair-hmm-scores", &[], Flag, "", "ignore --dragstr-params-path in the PairHMM"),
@@ -605,7 +605,9 @@ impl Args {
             "smith-waterman-haplotype-to-reference-gap-extend-penalty" => self.assembly.haplotype_to_reference_sw_parameters.gap_extend_penalty = num(long, v)?,
             "pair-hmm-implementation" => {
                 self.pair_hmm = match v {
-                    "LOGLESS_CACHING" | "EXACT" => PairHmmImpl::JavaExact,
+                    "LOGLESS_CACHING" => PairHmmImpl::JavaExact,
+                    "EXACT" => PairHmmImpl::Log10Exact,
+                    "ORIGINAL" => PairHmmImpl::Log10Original,
                     "FASTEST_AVAILABLE" | "AVX_LOGLESS_CACHING" | "AVX_LOGLESS_CACHING_OMP" => LikelihoodParams::default().pair_hmm,
                     o => return Err(format!("unsupported pair HMM implementation {o}").into()),
                 }
@@ -859,7 +861,8 @@ pub fn parse_from<I: IntoIterator<Item = String>>(argv: I) -> Res<Args> {
     // [graph] ReadThreadingAssembler sorts the kmer sizes
     args.assembly.kmer_sizes.sort();
     if args.assembly.kmer_sizes.is_empty() { return Err("--kmer-size needs at least one value".into()); }
-    if args.assembly.kmer_sizes.iter().any(|&k| k == 0) { return Err("--kmer-size must be positive".into()); }
+    // --kmer-size 0 is accepted as in GATK: the reference always has a repeated empty kmer, so that size is skipped
+    // (and fails with GATK's "kmerSize must be > 0" once a graph is built with --allow-non-unique-kmers-in-ref)
     if args.interval_padding < 0 || args.interval_exclusion_padding < 0 { return Err("interval padding must be >= 0".into()); }
     if args.active.max_reads_per_alignment_start < 0 { return Err("--max-reads-per-alignment-start must be >= 0".into()); }
     args.likelihood.pair_hmm = args.pair_hmm;

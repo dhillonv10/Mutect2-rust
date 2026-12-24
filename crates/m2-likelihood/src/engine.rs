@@ -37,6 +37,10 @@ pub enum PairHmmImpl {
     /// The GKL native PairHMM as it behaves on AVX/AVX2-only hardware (same, but without fused multiply-adds).
     /// Results differ from [`PairHmmImpl::GklLike`] only in the last float digits.
     GklAvxLike,
+    /// Java `EXACT` (`Log10PairHMM(true)`): log10 space with exact sums; GATK's slow reference implementation.
+    Log10Exact,
+    /// Java `ORIGINAL` (`Log10PairHMM(false)`): log10 space with sums through the Jacobian log table.
+    Log10Original,
 }
 
 /// `ReadLikelihoodCalculationEngine.Implementation` (`--likelihood-calculation-engine`)

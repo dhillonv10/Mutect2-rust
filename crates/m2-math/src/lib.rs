@@ -4,6 +4,7 @@
 
 mod java_tables;
 pub mod javafmt;
+pub mod log10_pairhmm;
 pub mod mathutils;
 pub mod pairhmm;
 pub mod random;

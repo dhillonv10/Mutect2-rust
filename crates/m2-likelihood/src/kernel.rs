@@ -22,6 +22,8 @@ impl PairHmmImpl {
             PairHmmImpl::JavaExact => PairHmmImplementation::Logless,
             PairHmmImpl::GklLike => PairHmmImplementation::GklAvx512,
             PairHmmImpl::GklAvxLike => PairHmmImplementation::GklAvx,
+            // not kernels of `m2_math::pairhmm`: see `compute_log10_likelihoods`
+            PairHmmImpl::Log10Exact | PairHmmImpl::Log10Original => PairHmmImplementation::Logless,
         }
     }
 }
@@ -30,6 +32,7 @@ impl PairHmmImpl {
 #[derive(Default)]
 pub struct HmmScratch {
     hmm: Option<PairHMM>,
+    log10: m2_math::log10_pairhmm::Log10Scratch,
     by_read: Vec<f64>,
     /// `--native-pair-hmm-use-double-precision`
     pub double_precision: bool,
@@ -45,6 +48,20 @@ pub fn compute_log10_likelihoods(imp: PairHmmImpl, haplotypes: &[&[u8]], reads: 
     let n_haps = haplotypes.len();
     assert_eq!(out.len(), n_haps * n);
     if out.is_empty() {
+        return;
+    }
+    if matches!(imp, PairHmmImpl::Log10Exact | PairHmmImpl::Log10Original) {
+        // Log10PairHMM: one pair at a time, as PairHMM.computeLog10Likelihoods
+        let exact = imp == PairHmmImpl::Log10Exact;
+        for (r, read) in reads.iter().enumerate() {
+            for (h, hap) in haplotypes.iter().enumerate() {
+                let result = m2_math::log10_pairhmm::log10_pair_hmm(exact, hap, &read.bases, &read.quals, &read.ins, &read.del, &read.gcp, &mut scratch.log10);
+                // Utils.validate in PairHMM.computeReadLikelihoodGivenHaplotypeLog10
+                assert!(result <= 0.0, "PairHMM Log Probability cannot be greater than 0: haplotype: {}, read: {}, result: {result:.6}, PairHMM: Log10PairHMM", String::from_utf8_lossy(hap), String::from_utf8_lossy(&read.bases));
+                assert!(!result.is_nan(), "Invalid Log Probability: {result}");
+                out[h * n + r] = result;
+            }
+        }
         return;
     }
     let kernel_imp = imp.kernel_implementation();

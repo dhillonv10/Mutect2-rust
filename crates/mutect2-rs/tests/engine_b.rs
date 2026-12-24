@@ -119,6 +119,35 @@ fn pileup_detection_bad_reads_and_activity_threshold() {
     assert_eq!(check(Fixture::Illumina, "pdthr", &[&PD[..], &["--pileup-detection-active-region-phred-threshold", "2"]].concat()), base());
 }
 
+/// `--kmer-size 0`: GATK skips the size (the reference "has a repeated kmer" of length 0) and goes on with the
+/// other sizes or the +10 expansions; with `--allow-non-unique-kmers-in-ref` it throws.
+#[test]
+fn kmer_size_zero() {
+    let k0 = check(Fixture::Illumina, "k0", &["--kmer-size", "0"]);
+    assert_ne!(k0, base());
+    let k0_25 = check(Fixture::Illumina, "k0_25", &["--kmer-size", "0", "--kmer-size", "25"]);
+    assert_ne!(k0_25, base());
+    assert_ne!(k0_25, k0);
+    let vcf = out_dir("k0_allow").join("a.vcf");
+    let (ok, err) = run(Fixture::Illumina, &["--kmer-size", "0", "--allow-non-unique-kmers-in-ref"], &vcf, 1);
+    assert!(!ok && err.contains("kmerSize must be > 0 but got 0"), "{err}");
+}
+
+/// `--pair-hmm-implementation`: the log10-space implementations run and, on this fixture, call as the default
+/// does (GATK: the same 52 records for ORIGINAL and EXACT); `tests/log10_pairhmm.rs` checks their values.
+#[test]
+fn pair_hmm_implementations() {
+    for imp in ["ORIGINAL", "EXACT", "LOGLESS_CACHING", "AVX_LOGLESS_CACHING", "FASTEST_AVAILABLE"] {
+        let vcf = out_dir(&format!("hmm_{imp}")).join("a.vcf");
+        let (ok, err) = run(Fixture::Illumina, &["--pair-hmm-implementation", imp], &vcf, 2);
+        assert!(ok, "{imp}: {err}");
+        assert_eq!(records(&vcf), base(), "{imp}");
+    }
+    let vcf = out_dir("hmm_bad").join("a.vcf");
+    let (ok, _) = run(Fixture::Illumina, &["--pair-hmm-implementation", "NOPE"], &vcf, 1);
+    assert!(!ok);
+}
+
 #[test]
 fn allele_filtering_and_haplotype_collapsing_on_illumina_reads() {
     let r = check(Fixture::Illumina, "fa", &["--flow-filter-alleles", "--flow-assembly-collapse-hmer-size", "5", "--flow-assembly-collapse-partial-mode"]);
