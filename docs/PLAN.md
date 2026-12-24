@@ -15,9 +15,9 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 4 | FilterAlignmentArtifacts and mitochondria tools; first run on real chrM data | `p3/faa` | done, merged |
 | 5 | Realism campaign (no new features; find and fix bugs) | `p3/realism` | done, merged (see docs/realism.md) |
 | 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/engine-b` | done, merged |
-| 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `p3/final` | in progress |
+| 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `p3/final` | done |
 
-Update this table at the end of every stage.
+All seven stages are done. Update this table if a stage is added.
 
 ## Stages
 
@@ -48,6 +48,12 @@ Update this table at the end of every stage.
    the `--dirichlet-*` / `--pseudo-count-weight-decay-rate` / `--flow-order-for-annotations` annotation arguments.
    Lowest user value and least test data; last so it can be dropped without affecting the rest.
 7. **Final pass.** Re-run every comparison script on the merged build, update README and figures.
+   Done: the scripts of all stages and the realism drivers were run again on the final build (counts in the
+   README, "Re-verification of the final build", and in docs/realism.md); no regression was found. Four things
+   were added on the way: FilterMutectCalls checks the reference against the VCF dictionary as GATK does, an output failure with `--bam-output` / `-ERC` no longer hangs the run, inputs
+   with different sequence dictionaries are merged as htsjdk does (they were refused before), and the
+   locus-walker tools take the read-filter arguments (`CreateSomaticPanelOfNormals` takes `-L`). Benchmarks of
+   the modes and companion tools: `benchmarks/run_tool_benchmarks.py`, `benchmarks/results/tools_*.tsv`.
 
 ## Open items carried forward
 
@@ -57,6 +63,8 @@ Update this table at the end of every stage.
 - `--graph-output` is structurally equal to GATK, not byte-identical (GATK names vertices by JVM identity hash).
 
 - FilterAlignmentArtifacts: `--bam-output`, read-filter arguments and multiple `-V` not ported; 2 of 14,594 records differ where GATK itself is order-dependent.
+- DONE in stage 7: inputs whose BAMs have different sequence dictionaries (merged like `SamFileHeaderMerger`); `-RF` / `-XRF` / `-DF` in GetPileupSummaries, CollectF1R2Counts, GetNormalArtifactData; `-L` in CreateSomaticPanelOfNormals.
+- Still not ported: GenomicsDB input, Tribble `.idx` for uncompressed VCF output, `GetNormalArtifactData --max-depth-per-sample`, the `kr` / `ti` flow tag formats. Remaining differences in what is accepted: docs/realism.md, "Open differences".
 - BWA is vendored from lh3/bwa branch `Apache2` (commit cb950614, Apache-2.0, the code GATK's JNI builds), behind cargo feature `bwa`.
 
 ## Rules for every stage

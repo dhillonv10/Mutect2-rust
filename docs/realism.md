@@ -37,7 +37,7 @@ supplementary-only regions, mitochondria mode (whole chrM, GVCF with two `--tlod
 detection, the high-depth snippet), `--bam-output`, Smith-Waterman parameters, the four DREAM pairs as full
 chains (call with F1R2, learn priors, filter with and without priors), read error correction, two tumours,
 two normals, panel of normals, contamination filtering with segments, cfDNA-style and microbial / mitochondrial
-filtering. One scenario is rejected by `mutect2-rs`: `--mutect3-dataset` / `--mutect3-training-mode` (not ported).
+filtering. One scenario was rejected by `mutect2-rs` at the time: `--mutect3-dataset` / `--mutect3-training-mode`. It was ported in stage 6 and is identical in the re-run on the final build (below).
 
 ### 2. Sweep of the GATK test resources
 
@@ -183,6 +183,24 @@ Each has its own commit and a regression test (`crates/mutect2-rs/tests/data/rea
     through it; htslib reads only `.crai`, so CRAMs written by GATK could not be opened. A CRAI is now built
     once by scanning the file (kept in the temporary directory) with a warning.
 
+### Found in the final pass (stage 7)
+
+13. **Hang when an output cannot be written** (`62fc4e4`). With `--bam-output` or `-ERC`, a failure of the
+    writer thread (disk full, an index that cannot be built) or of every worker left the main thread blocked
+    on a full queue: the run never ended. Now the error is reported and the exit status is 2. Found with
+    `-O /dev/full`.
+
+14. **FilterMutectCalls with the wrong reference** (found by the filter fuzz on the final build). GATK
+    refuses a reference whose contigs have no name in common with the VCF header, or the same name with
+    another length ("Input files reference and features have incompatible contigs"); `mutect2-rs` ran. It now
+    stops with the same message unless `--disable-sequence-dictionary-validation` is given.
+
+Not bugs, but closed in the same pass: inputs whose sequence dictionaries differ were refused ("merging
+dictionaries is not supported") and are now merged the way htsjdk's `SamFileHeaderMerger` does it (`589f1f5`;
+16 comparisons with GATK: 13 identical (VCF, GVCF, bamout, F1R2 archive, pileup and normal-artifact tables,
+1 and 4 threads), 2 where both stop, 1 leniency, open difference 9);
+open difference 2 below (`23f1a13`).
+
 ## Open differences
 
 None of these changes a call on input that both programs accept. They are differences in what is accepted.
@@ -194,8 +212,8 @@ None of these changes a call on input that both programs accept. They are differ
 2. *(closed in the final pass)* **Read-filter arguments in the locus-walker tools.** `--read-filter` / `-RF`,
    `-XRF`, `-DF`, `--disable-tool-default-read-filters` and the arguments of the filters are now accepted by
    GetPileupSummaries, CollectF1R2Counts and GetNormalArtifactData, and `CreateSomaticPanelOfNormals` takes
-   `-L` / `-XL`. 26 runs compared with GATK: 20 identical (tables, archives, filter summaries), 5 with the
-   same error, 1 where GATK crashes (`--disable-tool-default-read-filters` with unmapped reads, see 4).
+   `-L` / `-XL`. 25 runs compared with GATK (`benchmarks/realism/c6.sh`): 20 identical (tables, archives, filter
+   summaries), 4 with the same error, 1 where GATK crashes (`--disable-tool-default-read-filters` with unmapped reads, see 4).
 3. **Old htsjdk CRAM.** `CEUTrio.HiSeq.WGS.b37.NA12878.20.21.cram` from the GATK test resources (CRAM 2.x
    written by an old htsjdk, with a `.bai`) is read by GATK; htslib refuses its slice headers, so
    `mutect2-rs` stops with "cannot build a CRAI index ... rewrite the file with a current samtools".
@@ -206,7 +224,9 @@ None of these changes a call on input that both programs accept. They are differ
    very-small-gnomad.vcf --genotype-germline-sites --emit-ref-confidence BP_RESOLUTION -L 20:10182674-10190674`
    on NA12878 WGS (GATK: IndexOutOfBoundsException in `getGermlineAltAlleleFrequencies`). There is nothing
    to compare the output with.
-5. **Things GATK requires and `mutect2-rs` does not.** An index for the resource VCFs and for `-V` when
+5. **Things GATK requires and `mutect2-rs` does not.** (The reference / VCF dictionary check of
+   FilterMutectCalls was added in the final pass, bug 14; FilterAlignmentArtifacts, the mitochondria filters and
+   CreateSomaticPanelOfNormals still do not make it.) An index for the resource VCFs and for `-V` when
    `-L` is given; a `.dict` next to the reference; an existing `--tmp-dir`; a VCF header in the input of
    FilterMutectCalls. `mutect2-rs` runs and, where GATK can be made to run by adding the index or the
    `.dict`, the outputs are the same. A consequence: `mutect2-rs` does not notice a resource VCF that is
@@ -217,7 +237,29 @@ None of these changes a call on input that both programs accept. They are differ
    -I b.table -O x`. (Fixed for Mutect2 only, bug 8.) `-name=value` with a single dash is accepted by
    `mutect2-rs` and rejected by GATK.
 7. **`--kmer-size 0`** is rejected by `mutect2-rs` ("must be positive"); GATK runs and writes calls.
-8. **Mutect3 dataset output** (`--mutect3-dataset`, `--mutect3-training-mode`) is rejected, as documented.
+8. *(closed in stage 6)* **Mutect3 dataset output** (`--mutect3-dataset`, `--mutect3-training-mode`) is ported. What remains: where GATK downsamples the reads of a datum it uses an unseeded random generator, so that part of the dataset cannot be reproduced (two GATK runs differ too).
+9. **CRAM and merged dictionaries.** When several inputs have different contig lists and one is a CRAM, GATK requires the reference to contain every contig of the merged dictionary; `mutect2-rs` only needs the contigs it reads.
+
+## Re-run on the final build (stage 7)
+
+After stage 6 was merged, the drivers of this campaign were run again with the final binary (GATK outputs
+cached from the campaign where the arguments are the same; `fuzz.py` and `ffuzz.py` with new seeds):
+
+| Driver | Comparisons | Identical | Both fail | Other |
+|---|---|---|---|---|
+| `c1.sh` integration-test scenarios | 83 | 83 | 0 | 0 (the Mutect3 scenario is now identical) |
+| `c2b.sh` sweep of the test resources | 210 | 64 | 140 | 6 (`.dict` required by GATK) |
+| `c3.sh` hg38 and other data | 14 | 14 | 0 | 0 |
+| `c5.sh`, `c5b.sh`, `c6.sh` companion tools | 77 | 70 | 4 | 3 (open differences 4 and 6) |
+| `rob.sh` malformed inputs | 91 | 20 | 54 | 17 (open differences 5 and 7) |
+| `fuzz.py 777 50` | 99 | 96 | 1 | 2 (GATK crashes, open difference 4) |
+| `ffuzz.py 77 40` | 40 | 34 | 4 | 2 (index required by GATK) |
+| `pipe.py` whole workflow, 1 and 8 shards, two pairs | 4 | 4 | 0 | 0 |
+| inputs with different dictionaries | 16 | 13 | 2 | 1 (open difference 9) |
+
+The row counts differ from the table at the top because the campaign table also counts runs made by hand
+and repeated seeds. Nothing that was identical at the end of the campaign differs now. The scripts of the
+porting stages were re-run as well; their counts are in the README ("Re-verification of the final build").
 
 ## Not tested, and why
 
@@ -229,8 +271,8 @@ None of these changes a call on input that both programs accept. They are differ
   chromosomes of a 60x genome. Runs of hours, and memory at that scale, were not measured.
 * **GATK without `-L` on hg38.** GATK ran out of heap at 11 GB; the comparison used `-L` for every contig
   with reads instead.
-* **Long reads, UMI / duplex consensus reads, flow-based (Ultima) data.** No such public data was fetched;
-  the flow-based arguments are not ported.
+* **Long reads, UMI / duplex consensus reads, real flow-based (Ultima) samples.** No such public data was fetched.
+  Flow-based mode was ported in stage 6 and compared on the small Ultima BAM of the GATK test resources only.
 * **Cloud paths** (`gs://`, `s3://`) and GenomicsDB workspaces (`gendb://`) as inputs.
 * **Picard steps of the Broad workflow** (MergeVcfs, MergeBamOuts, SortSam): not ported; shard VCFs were
   concatenated with a script for both programs.

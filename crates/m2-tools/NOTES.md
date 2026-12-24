@@ -48,7 +48,7 @@ default) sends the reads through the configurable chain of `m2_active::read_filt
 (`ReadFilterChain::resolve_for` with the eleven filters above as the tool defaults), with GATK's validation
 messages and per-filter counts. Compared with GATK: 14 runs on HCC1143 and NA12878 (enabled, inverted,
 disabled, `--disable-tool-default-read-filters`, interval, JEXL, strand, read-length and mapping-quality
-filters), tables and filter summaries identical, same errors.
+filters): 11 with identical tables and filter summaries, 3 with the same error.
 A site is used when its record is the first one overlapping the locus (`FeatureContext.getValues().get(0)`),
 is a biallelic SNP, and `min-af <= AF <= max-af`. No base-quality filter (GATK has none here).
 `-V` must have an `AF` INFO header line (GATK refuses the file otherwise). `-L` accepts interval strings,
@@ -72,8 +72,8 @@ Literal port, including the numerics that decide the output bit for bit:
 ### CollectF1R2Counts
 Read-filter arguments (here and in GetNormalArtifactData) are those of Mutect2: `ToolReadFilters::extract`
 takes them out of the command line; a changed mapping-quality bound stays on the fast filter path, anything
-else builds the chain with Mutect2's twelve default filters. 6 runs compared with GATK, archives and tables
-identical.
+else builds the chain with Mutect2's twelve default filters. 7 runs compared with GATK: 5 identical
+(archives, tables), 1 with the same error, 1 where GATK crashes (`--disable-tool-default-read-filters`).
 
 The locus walker above with Mutect2's standard read filters, feeding the existing `F1R2CountsCollector`
 port of `m2-active` through `m2_active::f1r2_standalone::StandaloneF1r2` (all samples are collected, as
