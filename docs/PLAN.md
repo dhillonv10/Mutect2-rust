@@ -11,8 +11,8 @@ updated, pushed. Nothing is started in parallel with a running stage.
 |---|---|---|---|
 | 1 | Companion tools | `p3/tools` | done, merged |
 | 2 | Engine surface: all read filters, annotations, remaining arguments | `p3/cli` | done, merged |
-| 3 | Caller engine A: linked de Bruijn graph, pileup detection, small and hidden assembly/likelihood arguments | `p3/graph` | in progress |
-| 4 | FilterAlignmentArtifacts and mitochondria tools; first run on real chrM data | `p3/faa` | paused, partial WIP commit |
+| 3 | Caller engine A: linked de Bruijn graph, pileup detection, small and hidden assembly/likelihood arguments | `p3/graph` | done, merged |
+| 4 | FilterAlignmentArtifacts and mitochondria tools; first run on real chrM data | `p3/faa` | in progress |
 | 5 | Realism campaign (no new features; find and fix bugs) | `p3/realism` | paused, barely started |
 | 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/graph` (continue) | not started |
 | 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `main` | not started |
@@ -48,6 +48,12 @@ Update this table at the end of every stage.
    the `--dirichlet-*` / `--pseudo-count-weight-decay-rate` / `--flow-order-for-annotations` annotation arguments.
    Lowest user value and least test data; last so it can be dropped without affecting the rest.
 7. **Final pass.** Re-run every comparison script on the merged build, update README and figures.
+
+## Open items carried forward
+
+- `--alleles` on NA12878 WGS 20:10036000-10039000 with `very-small-gnomad.vcf`: last digit of AF differs from GATK in an STR (16 lines). Present on `main` before stage 3. Fix in stage 5.
+- `--pileup-detection-bad-read-tolerance` > 0 and `--pileup-detection-active-region-phred-threshold` != 0 are rejected (stage 6).
+- `--graph-output` is structurally equal to GATK, not byte-identical (GATK names vertices by JVM identity hash).
 
 ## Rules for every stage
 
