@@ -16,7 +16,7 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 5 | Realism campaign (no new features; find and fix bugs) | `p3/realism` | done, merged (see docs/realism.md) |
 | 6 | Caller engine B: flow-based mode, DRAGstr arguments, Mutect3 dataset output | `p3/engine-b` | done, merged |
 | 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `p3/final` | done |
-| 8 | Leftovers: FilterAlignmentArtifacts `--bam-output`/read filters/multiple `-V`, `GetNormalArtifactData --max-depth-per-sample`, Tribble `.idx`, `kr`/`ti` flow tags, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL`, streaming resources without `-L`, cloud paths | `p4/leftovers` | in progress |
+| 8 | Leftovers: FilterAlignmentArtifacts `--bam-output`/read filters/multiple `-V`, `GetNormalArtifactData --max-depth-per-sample`, Tribble `.idx`, `kr`/`ti` flow tags, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL`, streaming resources without `-L`, cloud paths | `p4/leftovers` | done (see docs/realism.md, "Stage 8") |
 | 9 | DRAGstr tools: `ComposeSTRTableFile`, `CalibrateDragstrModel` | `p4/dragstr` | not started |
 | 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `MergeVcfs`, `MergeSamFiles`/`SortSam` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | not started |
 | 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | not started |
@@ -87,9 +87,10 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
 - Mutect3 dataset downsampling cannot match GATK (unseeded RNG in GATK). CalibrateDragstrModel / ComposeSTRTableFile not ported.
 - `--graph-output` is structurally equal to GATK, not byte-identical (GATK names vertices by JVM identity hash).
 
-- FilterAlignmentArtifacts: `--bam-output`, read-filter arguments and multiple `-V` not ported; 2 of 14,594 records differ where GATK itself is order-dependent.
+- DONE in stage 8: FilterAlignmentArtifacts `--bam-output`, read-filter arguments and multiple `-V`. 2 of 14,594 records differ where GATK itself is order-dependent.
 - DONE in stage 7: inputs whose BAMs have different sequence dictionaries (merged like `SamFileHeaderMerger`); `-RF` / `-XRF` / `-DF` in GetPileupSummaries, CollectF1R2Counts, GetNormalArtifactData; `-L` in CreateSomaticPanelOfNormals.
-- Still not ported: GenomicsDB input, Tribble `.idx` for uncompressed VCF output, `GetNormalArtifactData --max-depth-per-sample`, the `kr` / `ti` flow tag formats. Remaining differences in what is accepted: docs/realism.md, "Open differences".
+- DONE in stage 8: Tribble `.idx` for uncompressed VCF output, `GetNormalArtifactData --max-depth-per-sample`, the `kr` / `ti` flow tag formats, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL` / `EXACT`, resources read on demand (tabix and Tribble index), remote inputs (`gs://`, `http(s)://`, `s3://`).
+- Left by stage 8: remote outputs, requester-pays buckets, `hdfs://`; a large resource without any index and the resource of `CreateSomaticPanelOfNormals` are still read into memory. Still not ported: GenomicsDB input. Remaining differences in what is accepted: docs/realism.md, "Open differences".
 - BWA is vendored from lh3/bwa branch `Apache2` (commit cb950614, Apache-2.0, the code GATK's JNI builds), behind cargo feature `bwa`.
 
 ## Rules for every stage

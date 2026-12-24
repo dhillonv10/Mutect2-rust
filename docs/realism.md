@@ -211,7 +211,7 @@ None of these changes a call on input that both programs accept. They are differ
    af-only-gnomad.hg38.vcf.gz -O x.vcf` was killed at 12 GB. A block-gzipped file of 32 MB or more with a tabix
    index is now read on demand in chunks of 262,144 bases, of which the least recently used are dropped; the
    reproducer runs in 159 s with a peak of 1.6 GB (59,031 records). What remains: a large resource without a
-   `.tbi` (GATK refuses it for lack of an index) is still loaded whole.
+   `.tbi` or Tribble `.idx` (GATK refuses it for lack of an index) is still loaded whole.
 2. *(closed in the final pass)* **Read-filter arguments in the locus-walker tools.** `--read-filter` / `-RF`,
    `-XRF`, `-DF`, `--disable-tool-default-read-filters` and the arguments of the filters are now accepted by
    GetPileupSummaries, CollectF1R2Counts and GetNormalArtifactData, and `CreateSomaticPanelOfNormals` takes
@@ -276,11 +276,37 @@ porting stages were re-run as well; their counts are in the README ("Re-verifica
   with reads instead.
 * **Long reads, UMI / duplex consensus reads, real flow-based (Ultima) samples.** No such public data was fetched.
   Flow-based mode was ported in stage 6 and compared on the small Ultima BAM of the GATK test resources only.
-* **Cloud paths** (`gs://`, `s3://`) and GenomicsDB workspaces (`gendb://`) as inputs.
+* *(stage 8: remote inputs are ported and compared, see "Stage 8" below)* GenomicsDB workspaces (`gendb://`) as inputs.
 * **Picard steps of the Broad workflow** (MergeVcfs, MergeBamOuts, SortSam): not ported; shard VCFs were
   concatenated with a script for both programs.
 * **Funcotator and the Mutect3 tools.**
 * **Other operating systems and CPU architectures** (only x86-64 Linux).
+
+## Stage 8 (leftovers)
+
+What was added after the campaign above, each item compared with GATK 4.6.1.0 on several data sets
+(details in the `NOTES.md` of the crates named):
+
+| Item | Comparisons | Result |
+|---|---|---|
+| `FilterAlignmentArtifacts --bam-output`, several `-V`, read-filter and interval arguments (`m2-realign`) | 20 runs (DREAM 1-4, HCC1143, NA12878 WGS and exome), VCF and every BAM record | 19 identical; 1 VCF record of 1 run differs where GATK differs from itself between two runs (equally good realignments). Stock GATK never closes this BAM (the file stays empty): the expectation comes from a 20-line Java harness that calls the tool and closes the writer |
+| `GetNormalArtifactData --max-depth-per-sample` (`m2-tools`) | 12 runs | identical |
+| Tribble `.idx` next to uncompressed VCF outputs, `IndexFeatureFile` on uncompressed VCF (`m2-tools`) | 1,831 index files written by GATK recomputed in place; 14 end-to-end outputs | 1,829 byte-identical, 2 are indexes of files that were moved afterwards; end to end the same fields (the bytes contain the output path and its modification time) |
+| `ti` and `kr`/`kh`/`kf`/`kd` flow matrix tags (`m2-likelihood`) | 28 Mutect2 runs, 2 bamouts | identical. GATK's test data has no such reads: the inputs are two flow BAMs rewritten into these formats by a script |
+| `--kmer-size 0` (open difference 7) | 11 runs | identical; with `--allow-non-unique-kmers-in-ref` both stop |
+| `--pair-hmm-implementation ORIGINAL` and `EXACT` (`m2-math`) | 400 read/haplotype pairs against GATK's `Log10PairHMM` class, 8 Mutect2 runs | bit-identical; identical |
+| Resources read on demand (open difference 1, `m2-genotype`) | 61 runs: 9 b37 and 8 hg38 configurations in three modes, 5 through a Tribble index in two modes | identical. Genome-wide on hg38 (`-L` for the 25 primary contigs): identical, GATK 501 s, port 7.8 s. Without any `-L` GATK runs out of heap (6 and 11 GB) in the decoy contigs |
+| Remote inputs (`m2-core/src/remote.rs`) | 10 runs on `gs://gatk-best-practices` (b37 and hg38) with `gs://` and `https://` paths | identical. GATK fails on an `https://` reference ("non-IUPAC base '0'"), the port reads it. `s3://` cannot be compared (GATK has no S3 support): equal to the local copy |
+
+Remaining differences found in this stage:
+
+* When a run fails after the output was opened, GATK leaves a header-only VCF and its `.idx`; `mutect2-rs` leaves
+  nothing.
+* GATK clips a `kr`/`kh`/`kf`/`kd` array with the read when its length happens to equal the read length; not
+  reproduced (no data).
+* A large resource without any index, and the resource of `CreateSomaticPanelOfNormals`, are still read into
+  memory.
+* Remote outputs, requester-pays buckets, `hdfs://` and a remote reference for a remote CRAM are not supported.
 
 ## How to repeat
 

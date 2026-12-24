@@ -220,6 +220,10 @@ struct Lazy {
     path: PathBuf,
     /// for a remote file: the local copy of its index
     remote_index: Option<PathBuf>,
+    /// an uncompressed file with a Tribble index (`.idx`) instead of a block-gzipped one with a tabix index
+    tribble: Option<crate::tribble::TribbleIndex>,
+    /// idle handles of an uncompressed file
+    raw_files: Mutex<Vec<m2_core::remote::RawFile>>,
     seq_dict: SeqDict,
     /// idle readers; every load takes one (or opens another) and puts it back
     readers: Mutex<Vec<rust_htslib::tbx::Reader>>,
@@ -242,12 +246,59 @@ impl Lazy {
         }
     }
 
+    /// An uncompressed VCF (local or remote) with its Tribble index.
+    fn open_tribble(p: &Path, index: crate::tribble::TribbleIndex, seq_dict: &SeqDict, chunk_bp: Option<i64>, capacity: Option<usize>) -> Lazy {
+        let (chunk_bp, capacity) = Self::tuning(chunk_bp, capacity);
+        Lazy { chunk_bp, capacity, remote_index: None, tribble: Some(index), raw_files: Mutex::new(Vec::new()), path: p.to_path_buf(),
+               seq_dict: SeqDict { names: seq_dict.names.clone(), lengths: seq_dict.lengths.clone() }, readers: Mutex::new(Vec::new()), cache: Mutex::new(ChunkCache::default()) }
+    }
+
+    fn tuning(chunk_bp: Option<i64>, capacity: Option<usize>) -> (i64, usize) {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        (chunk_bp.or(env_number("M2_RESOURCE_CHUNK_BP").map(|n| n as i64)).unwrap_or(CHUNK_BP).max(1),
+         capacity.or(env_number("M2_RESOURCE_CACHE_CHUNKS").map(|n| n as usize)).unwrap_or((4 * threads).max(32)).max(1))
+    }
+
+    /// Passes the records of the byte ranges the Tribble index names for `[start, end]` to `visit`.
+    fn scan_tribble(&self, index: &crate::tribble::TribbleIndex, tid: i32, start: i64, end: i64, visit: &mut dyn FnMut(Site) -> bool) -> io::Result<()> {
+        let blocks = index.blocks(self.seq_dict.name(tid), start, end);
+        if blocks.is_empty() { return Ok(()); }
+        let idle = self.raw_files.lock().unwrap().pop();
+        let mut file = match idle { Some(f) => f, None => m2_core::remote::RawFile::open(&self.path.to_string_lossy())? };
+        let mut tid_cache: (String, Option<i32>) = (String::new(), None);
+        let mut buf = vec![0u8; 1 << 18];
+        'blocks: for (pos, size) in blocks {
+            file.seek_to(pos as u64)?;
+            // blocks begin and end at line boundaries; `pending` carries a line across two reads
+            let (mut left, mut pending) = (size as usize, Vec::new());
+            while left > 0 {
+                let want = left.min(buf.len());
+                let n = file.read(&mut buf[..want])?;
+                if n == 0 { break; }
+                left -= n;
+                pending.extend_from_slice(&buf[..n]);
+                let complete = if left == 0 { pending.len() } else { pending.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1) };
+                for line in pending[..complete].split(|&b| b == b'\n') {
+                    let text = std::str::from_utf8(line).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "VCF line is not UTF-8"))?;
+                    let text = text.strip_suffix('\r').unwrap_or(text);
+                    if text.is_empty() || text.starts_with('#') { continue; }
+                    let Some((t, site)) = parse_line(text, &self.seq_dict, &mut tid_cache)? else { continue };
+                    if t != tid || site.end < start || site.start > end { continue; }
+                    if !visit(site) { break 'blocks; }
+                }
+                pending.drain(..complete);
+            }
+        }
+        self.raw_files.lock().unwrap().push(file);
+        Ok(())
+    }
+
     fn open(p: &Path, remote_index: Option<PathBuf>, seq_dict: &SeqDict, chunk_bp: Option<i64>, capacity: Option<usize>) -> Option<Lazy> {
         let reader = Self::new_reader(p, remote_index.as_deref()).ok()?;
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
         let capacity = capacity.or(env_number("M2_RESOURCE_CACHE_CHUNKS").map(|n| n as usize)).unwrap_or((4 * threads).max(32)).max(1);
         let chunk_bp = chunk_bp.or(env_number("M2_RESOURCE_CHUNK_BP").map(|n| n as i64)).unwrap_or(CHUNK_BP).max(1);
-        Some(Lazy { chunk_bp, remote_index, path: p.to_path_buf(), seq_dict: SeqDict { names: seq_dict.names.clone(), lengths: seq_dict.lengths.clone() }, readers: Mutex::new(vec![reader]),
+        Some(Lazy { chunk_bp, remote_index, tribble: None, raw_files: Mutex::new(Vec::new()), path: p.to_path_buf(), seq_dict: SeqDict { names: seq_dict.names.clone(), lengths: seq_dict.lengths.clone() }, readers: Mutex::new(vec![reader]),
                     cache: Mutex::new(ChunkCache::default()), capacity })
     }
 
@@ -268,6 +319,11 @@ impl Lazy {
     fn scan(&self, tid: i32, start: i64, end: i64, mut visit: impl FnMut(Site) -> bool) {
         use rust_htslib::tbx::Read as TbxRead;
         if tid < 0 || tid as usize >= self.seq_dict.names.len() || end < start { return; }
+        if let Some(index) = &self.tribble {
+            // a read error in the middle of a run cannot be returned through the query interfaces: stop, as GATK does
+            self.scan_tribble(index, tid, start, end, &mut visit).unwrap_or_else(|e| panic!("cannot read {}: {e}", self.path.display()));
+            return;
+        }
         self.with_reader(|reader| {
             let Ok(tbx_tid) = reader.tid(self.seq_dict.name(tid)) else { return Ok(()) };
             reader.fetch(tbx_tid, (start - 1).max(0) as u64, end.max(1) as u64).map_err(|e| io::Error::other(e.to_string()))?;
@@ -362,6 +418,14 @@ impl VcfSites {
             if let Some(index) = m2_core::remote::localize_first(&[tbi]) {
                 if let Some(lazy) = Lazy::open(p, Some(index), seq_dict, None, None) { return Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(lazy)) }); }
             }
+            // an uncompressed file with a Tribble index (the b37 best-practices resources): the index says how
+            // large the file is; a large one is read on demand as well
+            let idx = m2_core::remote::index_candidates(url, &["idx"]).remove(0);
+            if let Some(index) = m2_core::remote::localize_first(&[idx]).and_then(|p| std::fs::read(p).ok()).and_then(|d| crate::tribble::TribbleIndex::parse(&d).ok()) {
+                if index.indexed_file_size as u64 >= env_number("M2_RESOURCE_LAZY_MIN_BYTES").unwrap_or(LAZY_MIN_BYTES) {
+                    return Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(Lazy::open_tribble(p, index, seq_dict, None, None))) });
+                }
+            }
             let local = m2_core::remote::localize(url)?;
             return Self::open_impl(&local, seq_dict, windows);
         }
@@ -383,16 +447,32 @@ impl VcfSites {
             let reader = rust_htslib::bgzf::Reader::from_path(p).map_err(|e| io::Error::other(e.to_string()))?;
             Table::from_reader_filtered(reader, seq_dict, windows)?
         } else {
+            // uncompressed with a Tribble index written for the file as it is now: a large one is read on demand
+            let size = file.metadata()?.len();
+            if size >= env_number("M2_RESOURCE_LAZY_MIN_BYTES").unwrap_or(LAZY_MIN_BYTES) {
+                let mut idx = p.as_os_str().to_os_string();
+                idx.push(".idx");
+                if let Some(index) = std::fs::read(&idx).ok().and_then(|d| crate::tribble::TribbleIndex::parse(&d).ok()).filter(|i| i.indexed_file_size as u64 == size) {
+                    return Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(Lazy::open_tribble(p, index, seq_dict, None, None))) });
+                }
+            }
             Table::from_reader_filtered(std::fs::File::open(p)?, seq_dict, windows)?
         };
         Ok(VcfSites { table, lazy: None })
     }
 
-    /// Opens a block-gzipped file with a tabix index for reading on demand whatever its size, with chunks of
+    /// Opens a block-gzipped file with a tabix index, or an uncompressed one with a Tribble index (`.idx`), for
+    /// reading on demand whatever its size, with chunks of
     /// `chunk_bp` bases of which `capacity` are kept (`None`: the defaults). For tests and experiments; `open`
     /// decides by itself.
     pub fn open_on_demand<P: AsRef<Path>>(path: P, seq_dict: &SeqDict, chunk_bp: Option<i64>, capacity: Option<usize>) -> io::Result<VcfSites> {
         let p = path.as_ref();
+        let mut idx = p.as_os_str().to_os_string();
+        idx.push(".idx");
+        if let Ok(data) = std::fs::read(&idx) {
+            let index = crate::tribble::TribbleIndex::parse(&data)?;
+            return Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(Lazy::open_tribble(p, index, seq_dict, chunk_bp, capacity))) });
+        }
         let lazy = Lazy::open(p, None, seq_dict, chunk_bp, capacity).ok_or_else(|| io::Error::other(format!("{}: not a block-gzipped file with a tabix index", p.display())))?;
         Ok(VcfSites { table: Table::default(), lazy: Some(Arc::new(lazy)) })
     }

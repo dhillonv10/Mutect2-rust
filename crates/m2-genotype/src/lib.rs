@@ -20,6 +20,7 @@ pub mod params;
 pub mod phasing;
 pub mod record;
 pub mod resources;
+pub mod tribble;
 pub mod vcf;
 pub mod vcutils;
 

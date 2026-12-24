@@ -115,3 +115,53 @@ fn on_demand_reading_equals_full_loading() {
     assert!(n_overlap > 1000);
     assert!(VcfSites::open_on_demand(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"), &dict, None, None).is_err());
 }
+
+/// An uncompressed VCF read on demand through its Tribble index (`.idx` written by GATK: a linear index and an
+/// interval-tree index) must answer like the loaded file.
+#[test]
+fn tribble_indexed_reading_equals_full_loading() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../m2-tools/tests/data/tribble");
+    let dict = SeqDict { names: vec!["20".to_string(), "chrM".to_string()], lengths: vec![63025520, 16569] };
+    let dir = std::env::temp_dir().join(format!("m2_resource_tribble_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut n_checked = 0;
+    for (vcf, idx) in [("blocks.g.vcf", "blocks.g.vcf.idx"), ("blocks.g.vcf", "blocks.g.vcf.IndexFeatureFile.idx"), ("sparse.vcf", "sparse.vcf.idx"), ("chrM.vcf", "chrM.vcf.idx")] {
+        let path = dir.join(vcf);
+        std::fs::copy(fixtures.join(vcf), &path).unwrap();
+        std::fs::copy(fixtures.join(idx), dir.join(format!("{vcf}.idx"))).unwrap();
+        let full = VcfSites::open(&path, &dict).unwrap();
+        assert!(!full.is_on_demand() && full.len() > 30);
+        let key = |s: &VcfSites, tid: i32, a: i64, b: i64| -> Vec<String> {
+            s.records_overlapping(tid, a, b).iter().map(|r| format!("{} {} {:?} {:?} {}", r.start, r.end, r.ref_allele, r.alt_alleles, r.filtered)).collect()
+        };
+        let tid = if vcf == "chrM.vcf" { 1 } else { 0 };
+        let all = full.records_overlapping(tid, 1, dict.lengths[tid as usize]);
+        let (lo, hi) = (all.iter().map(|r| r.start).min().unwrap(), all.iter().map(|r| r.end).max().unwrap());
+        for (chunk_bp, capacity) in [(53, 2), (1000, 1), (1 << 18, 32)] {
+            let lazy = VcfSites::open_on_demand(&path, &dict, Some(chunk_bp), Some(capacity)).unwrap();
+            assert!(lazy.is_on_demand());
+            assert_eq!(key(&lazy, tid, 1, dict.lengths[tid as usize]).len(), all.len(), "{vcf} {idx}: all records");
+            let mut x = 99u64;
+            let mut rnd = |n: i64| -> i64 { x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); ((x >> 33) as i64).rem_euclid(n) };
+            for _ in 0..400 {
+                let (a, w) = (lo - 50 + rnd(hi - lo + 100), rnd(300));
+                assert_eq!(key(&lazy, tid, a, a + w), key(&full, tid, a, a + w), "{vcf} {idx}: range {a}+{w} chunk {chunk_bp}");
+                assert_eq!(format!("{:?}", lazy.variants_starting_at(tid, a)), format!("{:?}", full.variants_starting_at(tid, a)));
+                assert_eq!(lazy.has_site(tid, a), full.has_site(tid, a));
+                let accept = |r: &m2_genotype::resources::SiteRecord| !r.filtered;
+                assert_eq!(lazy.next_covered_locus(tid, a, accept), full.next_covered_locus(tid, a, accept), "{vcf} {idx}: next {a} chunk {chunk_bp}");
+                n_checked += 1;
+            }
+            // every record start, and the loci around it
+            for r in all.iter() {
+                for pos in [r.start - 1, r.start, r.end, r.end + 1] {
+                    assert_eq!(key(&lazy, tid, pos, pos), key(&full, tid, pos, pos), "{vcf} {idx}: locus {pos} chunk {chunk_bp}");
+                }
+            }
+            // the other contig has no records
+            assert!(key(&lazy, 1 - tid, 1, 16000).is_empty());
+        }
+    }
+    assert!(n_checked == 4 * 3 * 400);
+    std::fs::remove_dir_all(&dir).ok();
+}

@@ -191,3 +191,37 @@ the collapsed-haplotype `XC` attribute, BI/BD decoding from a real BAM (the test
   `SA` presence (`--pileup-detection-bad-read-tolerance`), filled by the reader, read by position with a fallback
   to the read's first record (a clipped or realigned read has moved). The binary trims it 100 kb behind the
   regions that are done (`evict_before`), so it holds the reads in flight, not the file.
+
+## Remote files (`src/remote.rs`, cargo feature `remote`, stage 8)
+
+`gs://`, `s3://`, `http://`, `https://` (and `ftp://`) through htslib's libcurl back end. The feature turns on
+the `curl`, `gcs` and `s3` features of `rust-htslib` (static libcurl and OpenSSL); the binary crate enables it by
+default. Without it `is_remote` still recognises the paths and opening one fails with a message that says so.
+
+* Read in place with range requests: alignment files (`m2-active::bam_input::open_indexed`), the reference
+  (`m2-active::reference`: the `.fai` is fetched, a contig is one range request; a compressed FASTA goes through
+  htslib's faidx), resources with a tabix or Tribble index (`m2-genotype::resources`).
+* Copied to `$TMPDIR/mutect2-rs-remote-<pid>/` first (`localize`) and removed at exit: every other remote
+  argument of every tool (`mutect2-rs/src/argv.rs` rewrites the argument list before the tools parse it; the
+  `##...CommandLine` header keeps what was typed), and the index files of the above.
+* htslib saves a remote index into the working directory and silently uses a file of that name that is already
+  there. That is avoided by copying the index to the temporary directory and naming it with htslib's
+  `url##idx##path` syntax.
+* `RawFile`: the bytes of a file as stored, with seeking (`bgzf_open` + `bgzf_raw_read` + `hseek` on its hFILE;
+  `hread` itself is an inline function that the bindings do not export).
+* `init()` points `CURL_CA_BUNDLE` at the system certificate bundle when it is not set: the static libcurl has
+  no default store and htslib only passes that variable on.
+* Credentials are htslib's: `GCS_OAUTH_TOKEN`, the AWS variables and files. Public data needs none; a
+  placeholder AWS key in the environment makes S3 reject the signed request (seen in the development sandbox).
+
+Checked against GATK 4.6.1.0 on `gs://gatk-best-practices/somatic-b37` and `somatic-hg38` (GATK reaches them
+anonymously): Mutect2 tumor-normal with reference, both BAMs, gnomAD and panel remote (hg38 tabix resources; b37
+plain resources copied; b37 14 GB gnomAD and 728 MB WGS panel through their Tribble indexes), tumor-only with
+`https://` BAM and resources (b37, hg38), a 3 Mb tumor-only run (344 records), `GetPileupSummaries` (b37 with
+plain `-V`/`-L`, hg38 with `.vcf.gz`), `FilterMutectCalls -R gs://`: 10 runs, all identical. GATK fails when the
+reference itself is an `https://` URL; the port reads it. `s3://1000genomes/...` (no GATK support): 773 records
+equal to the run on the local copy of the same reads. `crates/mutect2-rs/tests/remote.rs` repeats the plumbing
+without the network (a range-request HTTP server on the loopback interface).
+
+Not done: remote outputs, requester-pays buckets (`GCS_REQUESTER_PAYS_PROJECT` is htslib's and untested),
+`hdfs://`, a remote reference for a remote CRAM.
