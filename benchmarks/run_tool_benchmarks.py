@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Benchmarks of everything beyond the default caller path: the companion tools and the Mutect2 modes.
+"""Benchmarks of everything beyond the default caller path: the companion tools, the Mutect2 modes, and the tools of
+the surrounding workflows (DRAGstr, workflow utilities, GenomicsDB, Funcotator; group "wtool").
 
 Every configuration is run with real GATK 4.6.1.0 (java -Xmx8g) and with mutect2-rs on the same arguments; one row
 per run goes to benchmarks/results/tools_runs.tsv (wall/user/sys time, peak RSS, output size, identity with GATK's
@@ -10,7 +11,7 @@ Figures and tables: benchmarks/make_tool_figures.py.
 usage: run_tool_benchmarks.py [--reps N] [--only LABEL[,LABEL]] [--tools gatk,rust] [--threads 1,4]
 Runs already present in tools_runs.tsv (same label, tool, threads, rep) are skipped, so the script can be resumed.
 """
-import argparse, csv, datetime, os, shutil, subprocess, sys
+import argparse, csv, datetime, os, re, shutil, subprocess, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 D = os.environ.get("M2_DATA", "/home/user/data")
 GATK_JAR = os.environ.get("GATK_JAR", "/home/user/ref/gatk-4.6.1.0/gatk-package-4.6.1.0-local.jar")
@@ -21,6 +22,7 @@ RES = os.path.join(HERE, "results"); TSV = os.path.join(RES, "tools_runs.tsv")
 REF = f"{D}/human_g1k_v37.20.21.fasta"; GNOMAD = f"{D}/very-small-gnomad.vcf"
 HG38 = f"{D}/extra/gatk-lfs/Homo_sapiens_assembly38.fasta.gz"
 MT_REF = f"{GATK_SRC}/src/test/resources/org/broadinstitute/hellbender/tools/mutect/mito/Homo_sapiens_assembly38.mt_only.fasta"
+FUNCO_DS = os.environ.get("FUNCO_DS", f"{D}/extra/funco_ds_full")   # GENCODE v19 + XSV + gnomAD sources, with GATK's index files
 HCC_T, HCC_N = f"{D}/hcc/HCC1143.20_21.bam", f"{D}/hcc/HCC1143_normal.20_21.bam"
 WGS = f"{D}/CEUTrio.HiSeq.WGS.b37.NA12878.20.21.bam"; WEX = f"{D}/NexPond-377866.NA12878.WEX.20.21.with.unmapped.bam"
 NORMALS = {1: "synthetic.challenge.set1.normal", 2: "synthetic.challenge.set2.normal", 3: "G15512.prenormal.sorted", 4: "synthetic.challenge.set4.normal"}
@@ -61,6 +63,12 @@ def prepare():
         shutil.rmtree(ws, ignore_errors=True)
         gatk("GenomicsDBImport", "-R", REF, "-L", "20", "--genomicsdb-workspace-path", ws, *vs, "--merge-input-intervals", log=PREP + "/pon_import.log")
     P["pon_merged"] = prep("pon_merged.vcf", "SelectVariants", "-R", REF, "-V", "gendb://" + ws, "-O", "{o}")
+    P["pon_ws"] = ws; P["pon_vcfs"] = vs
+    # inputs of the workflow tools: an STR table, the HCC1143 calls split by contig, a bamout BAM
+    P["str"] = prep("b37.str.zip", "ComposeSTRTableFile", "-R", REF, "-O", "{o}")
+    P["hcc_20"] = prep("hcc_tn.20.vcf", "SelectVariants", "-V", P["hcc_unf"], "-L", "20", "-O", "{o}")
+    P["hcc_21"] = prep("hcc_tn.21.vcf", "SelectVariants", "-V", P["hcc_unf"], "-L", "21", "-O", "{o}")
+    P["bamout"] = prep("hcc_to.bamout.bam", "Mutect2", "-R", REF, "-I", HCC_T, "-L", "20:30000000-45000000", "-O", PREP + "/hcc_to.bamout.vcf", "--bam-output", "{o}")
     return P
 
 def cfgs(P):
@@ -107,6 +115,28 @@ def cfgs(P):
         ["-R", REF, "-V", P["hcc_filtered"], "-I", HCC_T, "--bwa-mem-index-image", img, "-O", "{O}.vcf"], [("vcf", "{O}.vcf")])
     add("faa_wex", "tool", "FilterAlignmentArtifacts", "NA12878 exome filtered calls", "FilterAlignmentArtifacts",
         ["-R", REF, "-V", P["wex_filtered"], "-I", WEX, "--bwa-mem-index-image", img, "-O", "{O}.vcf"], [("vcf", "{O}.vcf")])
+    # ---- tools of the workflows around the caller (stages 8-12)
+    def wt(label, name, dataset, tool, args, outs, threaded=False): add(label, "wtool", name, dataset, tool, args, outs, threaded)
+    wt("str_b37", "ComposeSTRTableFile", "b37 chr20+21 (111 Mb)", "ComposeSTRTableFile", ["-R", REF, "-O", "{O}.zip"], [("zip", "{O}.zip")])
+    wt("dragstr_wgs", "CalibrateDragstrModel", "NA12878 WGS, chr20+21", "CalibrateDragstrModel", ["-R", REF, "-I", WGS, "-str", P["str"], "-O", "{O}.txt"], [("params", "{O}.txt")])
+    wt("split_b37", "SplitIntervals", "chr20+21 into 50 lists", "SplitIntervals", ["-R", REF, "-L", "20", "-L", "21", "-scatter", "50", "-O", "{O}.intervals"], [("dir", "{O}.intervals")])
+    wt("gsn_hcc", "GetSampleName", "HCC1143 tumor BAM", "GetSampleName", ["-I", HCC_T, "-O", "{O}.txt", "-encode"], [("bytes", "{O}.txt")])
+    wt("mergevcfs_hcc", "MergeVcfs", "HCC1143 calls, 2 shards", "MergeVcfs", ["-I", P["hcc_20"], "-I", P["hcc_21"], "-O", "{O}.vcf"], [("vcf", "{O}.vcf")])
+    wt("gatherbam_hcc", "GatherBamFiles", "bamout BAM, 2 parts", "GatherBamFiles", ["-I", P["bamout"], "-I", P["bamout"], "-O", "{O}.bam", "-R", REF], [("bam", "{O}.bam")])
+    wt("sortsam_hcc", "SortSam", "bamout BAM", "SortSam", ["-I", P["bamout"], "-O", "{O}.bam", "--SORT_ORDER", "coordinate", "-VALIDATION_STRINGENCY", "LENIENT"], [("bam", "{O}.bam")])
+    wt("bamindex_hcc", "BuildBamIndex", "bamout BAM", "BuildBamIndex", ["-I", P["bamout"], "-O", "{O}.bai", "-VALIDATION_STRINGENCY", "LENIENT"], [("bytes", "{O}.bai")])
+    wt("vf_wex", "VariantFiltration", "NA12878 exome calls, 9,086 records", "VariantFiltration",
+       ["-V", P["wex_unf"], "-O", "{O}.vcf", "--filter-expression", "DP < 20", "--filter-name", "lowDP", "--filter-expression", "TLOD < 6.3", "--filter-name", "lowTLOD"], [("vcf", "{O}.vcf")])
+    wt("latv_wex", "LeftAlignAndTrimVariants", "NA12878 exome calls, 9,086 records", "LeftAlignAndTrimVariants",
+       ["-R", REF, "-V", P["wex_unf"], "-O", "{O}.vcf", "--split-multi-allelics", "--dont-trim-alleles", "--keep-original-ac"], [("vcf", "{O}.vcf")])
+    wt("sv_gnomad", "SelectVariants", "gnomAD subset, common biallelic SNPs", "SelectVariants",
+       ["-V", GNOMAD, "-select-type", "SNP", "-restrict-alleles-to", "BIALLELIC", "-select", "AF > 0.05", "-O", "{O}.vcf"], [("vcf", "{O}.vcf")])
+    wt("gdbimport_dream", "GenomicsDBImport", "8 DREAM samples, chr20", "GenomicsDBImport",
+       ["-R", REF, "-L", "20", "--genomicsdb-workspace-path", "{O}.ws", *P["pon_vcfs"], "--merge-input-intervals", "--overwrite-existing-genomicsdb-workspace"], [("gendb", "{O}.ws")])
+    wt("pon_gendb", "CreateSomaticPanelOfNormals", "gendb:// workspace, 8 DREAM samples", "CreateSomaticPanelOfNormals", ["-R", REF, "-V", "gendb://" + P["pon_ws"], "-O", "{O}.vcf"], [("vcf", "{O}.vcf")])
+    FA = ["-R", REF, "-V", P["wex_unf"], "--data-sources-path", FUNCO_DS, "--ref-version", "hg19", "--force-b37-to-hg19-reference-contig-conversion", "--disable-sequence-dictionary-validation"]
+    wt("funco_vcf", "Funcotator (VCF)", "NA12878 exome calls, GENCODE v19", "Funcotator", [*FA, "--output-file-format", "VCF", "-O", "{O}.vcf"], [("vcf", "{O}.vcf")])
+    wt("funco_maf", "Funcotator (MAF)", "NA12878 exome calls, GENCODE v19", "Funcotator", [*FA, "--output-file-format", "MAF", "-O", "{O}.maf"], [("maf", "{O}.maf")])
     return c
 
 def timed(label, cmd, log):
@@ -123,6 +153,26 @@ def timed(label, cmd, log):
 def same(kind, a, b):
     if kind == "vcf": return [l for l in open(a) if not l.startswith("##")] == [l for l in open(b) if not l.startswith("##")]
     if kind == "bytes": return open(a, "rb").read() == open(b, "rb").read()
+    if kind == "dir":
+        fa, fb = sorted(os.listdir(a)), sorted(os.listdir(b))
+        return fa == fb and all(open(os.path.join(a, f), "rb").read() == open(os.path.join(b, f), "rb").read() for f in fa)
+    if kind == "params":   # DRAGstr parameter file: all but the comment line with the command line
+        return [l for l in open(a) if not l.startswith("# commandLine")] == [l for l in open(b) if not l.startswith("# commandLine")]
+    if kind == "maf":      # all but the command-line header line; the date of the Funcotator line masked
+        f = lambda p: [re.sub(r"\| Date [0-9T]* \|", "| Date |", l) for l in open(p) if not (l.startswith("## ") and "CommandLine=" in l.split("<")[0])]
+        return f(a) == f(b)
+    if kind == "zip":      # STR table: every member; summary.txt without its command line (the zip itself carries time stamps)
+        za, zb = zipfile.ZipFile(a), zipfile.ZipFile(b)
+        if za.namelist() != zb.namelist(): return False
+        f = lambda n, d: b"\n".join(l for l in d.split(b"\n") if not l.startswith(b"# commandLine = ")) if n == "summary.txt" else d
+        return all(f(n, za.read(n)) == f(n, zb.read(n)) for n in za.namelist())
+    if kind == "gendb":    # GATK reads both workspaces: the exported VCFs must be equal
+        v = []
+        for w in (a, b):
+            o = w + ".export.vcf"
+            if not os.path.exists(o): gatk("SelectVariants", "-R", REF, "-V", "gendb://" + w, "-O", o, log=o + ".log")
+            v.append([l for l in open(o) if not l.startswith("##")])
+        return v[0] == v[1]
     # tar: member names and contents, F1R2 alt histograms up to column order; bam: header without @PG and every decoded record
     return subprocess.run([sys.executable, os.path.join(HERE, "realism", "sidecmp.py"), kind, a, b], capture_output=True).returncode == 0
 
@@ -160,4 +210,5 @@ def main():
             print("\t".join(f"{k}={row.get(k)}" for k in ("label", "tool", "threads", "rep", "rc", "wall_s", "maxrss_mb", "records", "identical_to_gatk")), flush=True)
             for k, p in outs:   # keep GATK replicate 0 (inputs of later steps and the comparison); drop the other large side files
                 if k == "bam" and not (tool == "gatk" and rep == 0) and os.path.exists(p): os.remove(p)
+                if k == "gendb" and rep != 0: shutil.rmtree(p, ignore_errors=True)
 main()

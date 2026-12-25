@@ -6,7 +6,7 @@ A Rust port of **GATK Mutect2** (GATK 4.6.1.0), the somatic short-variant caller
 
 ![Wall-clock speed-up over GATK](docs/figures/speedup.png)
 
-> **Status:** research-grade port. Every one of the 255 arguments of GATK 4.6.1.0 Mutect2 is accepted and 27 GATK and Picard tools are subcommands; what is still missing is listed under [Scope and limitations](#scope-and-limitations). Compared with GATK on human b37 and hg38 data, mostly chr20/21 slices; whole genomes are untested. Because the output is identical to GATK's, accuracy is *equal* to GATK Mutect2, not higher; the gains are speed and memory.
+> **Status:** research-grade port. Every one of the 255 arguments of GATK 4.6.1.0 Mutect2 is accepted and 29 GATK and Picard tools are subcommands; what is still missing is listed under [Scope and limitations](#scope-and-limitations). Compared with GATK on human b37 and hg38 data, mostly chr20/21 slices; whole genomes are untested. Because the output is identical to GATK's, accuracy is *equal* to GATK Mutect2, not higher; the gains are speed and memory.
 
 ## Results
 
@@ -312,10 +312,11 @@ Each stage was ported from the GATK/htsjdk Java source and checked against the r
 | `m2-genotype` | `SomaticGenotypingEngine`, every Mutect2 annotation, phasing, flow allele filtering, Mutect3 dataset, VCF/stats writers | records byte-identical |
 | `m2-refconf`, `m2-bamout` | reference-confidence model, GVCF block writer, `HaplotypeBAMWriter` | see the feature table |
 | `m2-filter` | `FilterMutectCalls`, somatic clustering model, `LearnReadOrientationModel`, the Java maths they rely on | see the feature table |
-| `m2-tools` | `GetPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, the locus walker of `CollectF1R2Counts` and `GetNormalArtifactData`, the gather tools, tabix index and MD5 outputs; the workflow tools `SplitIntervals`, `VariantFiltration` (with a JEXL interpreter), `LeftAlignAndTrimVariants`, `SelectVariants`, Picard `MergeVcfs`, `LiftoverVcf`, `GatherBamFiles`, `SortSam`, `BuildBamIndex` | see the feature table |
+| `m2-tools` | `GetPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, `ComposeSTRTableFile`, `CalibrateDragstrModel`, the locus walker of `CollectF1R2Counts` and `GetNormalArtifactData`, the gather tools, tabix index and MD5 outputs; the workflow tools `SplitIntervals`, `VariantFiltration` (with a JEXL interpreter), `LeftAlignAndTrimVariants`, `SelectVariants`, Picard `MergeVcfs`, `LiftoverVcf`, `GatherBamFiles`, `SortSam`, `BuildBamIndex` | see the feature table |
 | `m2-bwa` | `gatk-bwamem-jni` (`BwaMemIndex`, `BwaMemAligner`) over the vendored bwa C sources, `BwaMemIndexImageCreator` | 6,000 query sequences aligned identically to GATK's JNI library |
 | `m2-realign` | `FilterAlignmentArtifacts`, `RealignmentEngine` | see the feature table |
 | `m2-mito` | `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` | see the feature table |
+| `m2-gdb` | GenomicsDB workspaces as GATK 4.6.1.0 writes them (GenomicsDB 1.5.4 over its TileDB fork): `GenomicsDBImport`, the `gendb://` reader and the combine step that turns a workspace into multi-sample records; no native library | see the feature table |
 | `m2-funco` | `Funcotator`: data source factories (GENCODE, XSV, VCF, COSMIC with an SQLite reader), transcript selection, protein change and classification, the VCF and MAF renderers | see the feature table |
 | `mutect2-rs` | the threaded command-line pipeline, the argument parser, the subcommands | end-to-end runs above |
 
@@ -389,8 +390,13 @@ python3 benchmarks/run_tool_benchmarks.py && python3 benchmarks/make_tool_figure
 
 ## License and attribution
 
-With the default `remote` feature the binary contains libcurl (curl license, MIT-style) and OpenSSL (Apache License 2.0), built from the `curl-sys` and `openssl-src` crates.
-
 This is a derivative work of the [Genome Analysis Toolkit](https://github.com/broadinstitute/gatk) (Copyright Broad Institute, Apache License 2.0) and is distributed under the same license (see `LICENSE`). It is not affiliated with or endorsed by the Broad Institute. Test fixtures were generated with GATK 4.6.1.0 from data in the GATK repository.
 
 `crates/m2-bwa/vendor/bwa` holds unmodified source files of [BWA](https://github.com/lh3/bwa) by Heng Li, taken from its `Apache2` branch at commit `cb950614` (Apache License 2.0, some files MIT; see `LICENSE.txt` and the file headers there). That is the commit GATK's `gatk-bwamem-jni` 1.0.4 builds. It is not the GPL-3 master branch of BWA. `crates/m2-bwa/vendor/shim/m2bwa_shim.c` is adapted from `gatk-bwamem-jni` (BSD 3-Clause, Broad Institute; licence text next to it). The C sources are compiled only with the cargo feature `bwa` of the `mutect2-rs` crate (on by default; it turns on `m2-realign/bwa` and `m2-bwa/vendored-bwa`). `cargo build --release -p mutect2-rs --no-default-features` leaves all of it out of the binary; `FilterAlignmentArtifacts` and `BwaMemIndexImageCreator` then report that BWA-MEM is not built in.
+
+Other third-party material:
+
+- **Remote files.** With the default `remote` feature the binary contains libcurl (curl license, MIT-style) and OpenSSL (Apache License 2.0), linked statically from the `curl-sys` and `openssl-src` crates. `cargo build --release --no-default-features --features bwa` leaves both out.
+- **GenomicsDB.** `crates/m2-gdb` links no native library and copies no code. The workspace formats and the combine logic were re-implemented from the sources of [GenomicsDB](https://github.com/GenomicsDB/GenomicsDB) and of its TileDB fork (both MIT License) and checked against workspaces written by GATK.
+- **SQLite.** The COSMIC data source of Funcotator is read with a read-only reader of the SQLite file format written for this port (`crates/m2-funco/src/sqlite.rs`), from the published file-format description; no SQLite code is included or linked.
+- **htslib** (MIT/Expat) is linked through the `rust-htslib` crate.

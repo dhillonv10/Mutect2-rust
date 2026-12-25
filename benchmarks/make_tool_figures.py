@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Figures and summary tables of the companion-tool and Mutect2-mode benchmarks (benchmarks/results/tools_runs.tsv,
-written by run_tool_benchmarks.py) -> docs/figures/{tools,modes}_{walltime,memory}.svg|png,
+written by run_tool_benchmarks.py) -> docs/figures/{tools,wtools,modes}_{walltime,memory}.svg|png,
 benchmarks/results/tools_summary.tsv, tools_summary.md. Same visual conventions as make_figures.py."""
 import csv, os, statistics as st, collections
 import matplotlib; matplotlib.use("Agg")
@@ -59,9 +59,13 @@ def tables(S):
         for s in S:
             if s["group"] == "mode":
                 f.write(f'| `{s["name"]}` | {s["dataset"]} | {int(s["records"]):,} | {fmt_s(s["gatk_wall"])} | {fmt_s(s["rust_wall"])} | **{speedup(s)}** | {fmt_s(s["rust1_wall"])} | {s["gatk_rss"]:.0f} MB | {s["rust_rss"]:.0f} MB | {ident(s)} |\n')
+        wrote_w = False
         f.write("\n| Tool | Data | GATK wall | mutect2-rs wall | Speed-up | GATK CPU | mutect2-rs CPU | GATK peak RSS | mutect2-rs peak RSS | Output vs GATK |\n|---|---|--:|--:|--:|--:|--:|--:|--:|---|\n")
         for s in S:
-            if s["group"] == "tool":
+            if s["group"] == "wtool" and not wrote_w:
+                wrote_w = True
+                f.write("\n| Workflow tool | Data | GATK wall | mutect2-rs wall | Speed-up | GATK CPU | mutect2-rs CPU | GATK peak RSS | mutect2-rs peak RSS | Output vs GATK |\n|---|---|--:|--:|--:|--:|--:|--:|--:|---|\n")
+            if s["group"] in ("tool", "wtool"):
                 f.write(f'| `{s["name"]}` | {s["dataset"]} | {fmt_s(s["gatk_wall"])} | {fmt_s(s["rust_wall"])} | **{speedup(s)}** | {fmt_s(s["gatk_cpu"])} | {fmt_s(s["rust_cpu"])} | {s["gatk_rss"]:.0f} MB | {s["rust_rss"]:.0f} MB | {ident(s)} |\n')
 
 def walltime(S, names, rust_label, title, out):
@@ -102,6 +106,11 @@ def main():
         n = [f'{s["name"]}\n{s["dataset"]}' for s in T]
         walltime(T, n, RUST, "Companion tools: wall-clock time, same arguments and inputs", "tools_walltime")
         memory(T, n, RUST, "Companion tools: peak memory", "tools_memory")
+    Wt = [s for s in S if s["group"] == "wtool"]
+    if Wt:
+        n = [f'{s["name"]}\n{s["dataset"]}' for s in Wt]
+        walltime(Wt, n, RUST, "DRAGstr, workflow, GenomicsDB and Funcotator tools: wall-clock time, same arguments and inputs", "wtools_walltime")
+        memory(Wt, n, RUST, "DRAGstr, workflow, GenomicsDB and Funcotator tools: peak memory", "wtools_memory")
     if M:
         n = [f'{s["name"]}\n{s["dataset"]}' for s in M]; th = M[0]["rust_threads"]
         walltime(M, n, f"{RUST} ({th} threads)", "Mutect2 modes: wall-clock time, same arguments and inputs", "modes_walltime")

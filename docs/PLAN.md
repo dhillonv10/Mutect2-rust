@@ -21,9 +21,9 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `GetSampleName`, `MergeVcfs`, `GatherBamFiles`/`SortSam`/`BuildBamIndex` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | done |
 | 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | done, merged |
 | 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | done, merged |
-| 13 | Final pass 2: re-verification, README, benchmarks | `p4/final` | in progress |
+| 13 | Final pass 2: re-verification, README, benchmarks | `p4/final` | done |
 
-Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not ported. Out of scope: the Mutect3
+All 13 stages are done. Stages 8-13 port what the stage 7 README listed as not ported. Out of scope: the Mutect3
 (Permutect) model itself, which is a separate PyTorch project, not part of GATK.
 
 ## Stages
