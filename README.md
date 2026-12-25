@@ -2,7 +2,7 @@
 
 A Rust port of **GATK Mutect2** (GATK 4.6.1.0), the somatic short-variant caller, and of the GATK tools that are run around it: filtering, contamination, read-orientation model, panel of normals, alignment-artifact filter and the mitochondria filters, and of the other steps of the Broad Mutect2 and mitochondria workflows (interval scattering, VCF and BAM merging, liftover, hard filtering, left-alignment, variant selection).
 
-`mutect2-rs` writes VCF records and a `.stats` file that are **byte-identical** to GATK's. On the default caller path (17 benchmark configurations) it runs **11.6x-47.6x faster** in wall-clock time on 4 cores (4.4x-33x faster on a single thread) and uses **2.3x-5.4x less memory**. The other modes of the caller run 3.8x-13.9x faster and the companion tools 1.1x to over 100x faster; those measurements, and the few outputs that cannot be byte-identical, are under [Modes and companion tools](#modes-and-companion-tools).
+`mutect2-rs` writes VCF records and a `.stats` file that are **byte-identical** to GATK's. On the default caller path (17 benchmark configurations) it runs **11.6x-47.6x faster** in wall-clock time on 4 cores (4.4x-33x faster on a single thread) and uses **2.3x-5.4x less memory**. The other modes of the caller run 3.8x-13.9x faster and the 20 tools that were benchmarked 1.1x to over 100x faster; those measurements, and the few outputs that cannot be byte-identical, are under [Modes and companion tools](#modes-and-companion-tools).
 
 ![Wall-clock speed-up over GATK](docs/figures/speedup.png)
 
@@ -56,7 +56,7 @@ The largest speed-ups are on the small DREAM sets, where GATK's run time is domi
 
 ### Modes and companion tools
 
-The table and figures above are for the default caller path. The other modes of Mutect2 and the tools around it were measured separately (`benchmarks/run_tool_benchmarks.py`, `benchmarks/results/tools_runs.tsv`: 173 runs, 3 replicates of GATK and of `mutect2-rs` per configuration, medians shown, same machine). Every tool gets the same arguments and the same input files as GATK; inputs that come from an earlier step (unfiltered calls, F1R2 counts, pileup tables, the BWA index image, the multi-sample VCF of normals) were made once with GATK. Each mode is shown next to the default run on the same data.
+The table and figures above are for the default caller path. The other modes of Mutect2 and the tools around it were measured separately (`benchmarks/run_tool_benchmarks.py`, `benchmarks/results/tools_runs.tsv`: 263 runs, 3 replicates of GATK and of `mutect2-rs` per configuration, medians shown, same machine). Every tool gets the same arguments and the same input files as GATK; inputs that come from an earlier step (unfiltered calls, F1R2 counts, pileup tables, the BWA index image, the multi-sample VCF of normals) were made once with GATK. Each mode is shown next to the default run on the same data.
 
 ![Mutect2 modes: wall-clock time](docs/figures/modes_walltime.png)
 
@@ -95,6 +95,30 @@ The table and figures above are for the default caller path. The other modes of 
 
 ![Companion tools: peak memory](docs/figures/tools_memory.png)
 
+The DRAGstr tools, the other steps of the Broad workflows, GenomicsDB and Funcotator (the STR table, the two-contig call sets and the bamout BAM that some of them read were made once with GATK; Funcotator uses the complete GENCODE v19 with GATK's test data sources):
+
+![Workflow tools: wall-clock time](docs/figures/wtools_walltime.png)
+
+| Workflow tool | Data | GATK wall | mutect2-rs wall | Speed-up | GATK CPU | mutect2-rs CPU | GATK peak RSS | mutect2-rs peak RSS | Output vs GATK |
+|---|---|--:|--:|--:|--:|--:|--:|--:|---|
+| `ComposeSTRTableFile` | b37 chr20+21 (111 Mb) | 11.6 s | 5.61 s | **2.1x** | 14.8 s | 5.56 s | 372 MB | 129 MB | every file inside the zip identical (the zip carries time stamps) |
+| `CalibrateDragstrModel` | NA12878 WGS, chr20+21 | 3.92 s | 0.52 s | **7.5x** | 9.38 s | 0.54 s | 801 MB | 24 MB | identical (3 runs) |
+| `SplitIntervals` | chr20+21 into 50 lists | 1.87 s | < 0.01 s | **> 187x** | 4.53 s | < 0.01 s | 272 MB | 13 MB | identical (3 runs) |
+| `GetSampleName` | HCC1143 tumor BAM | 1.84 s | < 0.01 s | **> 184x** | 4.25 s | < 0.01 s | 270 MB | 13 MB | identical (3 runs) |
+| `MergeVcfs` | HCC1143 calls, 2 shards | 1.73 s | 0.01 s | **173x** | 4.22 s | < 0.01 s | 274 MB | 13 MB | identical (3 runs) |
+| `GatherBamFiles` | NA12878 exome BAM (135 MB) + bamout BAM | 1.76 s | 0.05 s | **35.2x** | 4.13 s | 0.05 s | 281 MB | 13 MB | header and every record identical (BAM bytes: other compressor) |
+| `SortSam` | NA12878 exome BAM (135 MB) | 13.6 s | 5.01 s | **2.7x** | 22.1 s | 12.6 s | 2251 MB | 568 MB | header and every record identical (BAM bytes: other compressor) |
+| `BuildBamIndex` | NA12878 exome BAM (135 MB) | 4.07 s | 1.59 s | **2.6x** | 7.36 s | 1.59 s | 705 MB | 13 MB | identical (3 runs) |
+| `VariantFiltration` | NA12878 exome calls, 9,086 records | 2.36 s | 0.09 s | **26.2x** | 6.11 s | 0.08 s | 330 MB | 47 MB | identical (3 runs) |
+| `LeftAlignAndTrimVariants` | NA12878 exome calls, 9,086 records | 2.45 s | 0.26 s | **9.4x** | 6.41 s | 0.26 s | 390 MB | 195 MB | identical (3 runs) |
+| `SelectVariants` | gnomAD subset, common biallelic SNPs | 2.53 s | 0.14 s | **18.1x** | 6.45 s | 0.15 s | 389 MB | 105 MB | identical (3 runs) |
+| `GenomicsDBImport` | 8 DREAM samples, chr20 | 2.58 s | 0.10 s | **25.8x** | 6.37 s | 0.09 s | 393 MB | 21 MB | GATK exports the same VCF from either workspace |
+| `CreateSomaticPanelOfNormals` | gendb:// workspace, 8 DREAM samples | 2.72 s | 0.15 s | **18.1x** | 5.99 s | 0.15 s | 1025 MB | 131 MB | identical (3 runs) |
+| `Funcotator (VCF)` | NA12878 exome calls, GENCODE v19 | 14.3 s | 5.87 s | **2.4x** | 28.8 s | 5.79 s | 2081 MB | 1540 MB | identical (3 runs) |
+| `Funcotator (MAF)` | NA12878 exome calls, GENCODE v19 | 14.2 s | 7.63 s | **1.9x** | 31.7 s | 7.62 s | 1956 MB | 1540 MB | identical apart from the date in the header |
+
+![Workflow tools: peak memory](docs/figures/wtools_memory.png)
+
 What these numbers say, including where the port gains little:
 
 - **Modes of the caller** keep most of the default speed-up: 11x-14x for GVCF, bamout, F1R2 collection, linked graph and pileup detection on these data, about 8x on the small flow-based BAM.
@@ -103,9 +127,11 @@ What these numbers say, including where the port gains little:
 - **Small tools are dominated by JVM start-up in GATK**, which is why `CalculateContamination`, `CreateSomaticPanelOfNormals`, `GetPileupSummaries` and `FilterAlignmentArtifacts` on 19 calls show ratios of 25x to over 100x. These are seconds saved per run, not hours. `CalculateContamination` finishes below the 0.01 s resolution of the timer, so its ratio is a lower bound.
 - **`FilterMutectCalls` on 9,086 records is only 1.6x faster** in wall time (5.2 s against 8.2 s; 3.6x less CPU), and `LearnReadOrientationModel` 3.0x: both are single-threaded numerical loops ported one to one.
 - **`BwaMemIndexImageCreator` is the same C code** in both programs (1.1x).
+- **The workflow utilities are start-up bound too:** `SplitIntervals`, `GetSampleName`, `MergeVcfs`, `GatherBamFiles`, `VariantFiltration`, `SelectVariants`, `GenomicsDBImport` and the panel from a `gendb://` workspace take 1.7-2.7 s in GATK and 0.15 s or less in the port on these small inputs (18x to over 180x; `LeftAlignAndTrimVariants` 9.4x).
+- **Where the work is real the gain is 2x-3x:** `SortSam` and `BuildBamIndex` on a 135 MB BAM (2.7x, 2.6x), `ComposeSTRTableFile` (2.1x), and `Funcotator` on 9,086 calls (2.4x for VCF, 1.9x for MAF; most of the port's 6-8 s and of its 1.5 GB is loading the complete GENCODE v19 annotation, which GATK reads through an index). `CalibrateDragstrModel` is 7.5x faster.
 - Memory is lower throughout: 13-17 MB against 277-633 MB for the pileup, contamination, orientation-model and panel tools, 41-229 MB against 360-851 MB for the two filters, and 2x-4x lower for the caller modes (8x on the small chrM BAM).
 
-All outputs were compared with GATK's in the same runs (last column). Two are not byte-identical and are explained under the caveats: one `NALIGNS` value of 6,888 `FilterAlignmentArtifacts` records, and 39 bytes of the BWA index image.
+All outputs were compared with GATK's in the same runs (last column). Two differ in content and are explained under the caveats: one `NALIGNS` value of 6,888 `FilterAlignmentArtifacts` records, and 39 bytes of the BWA index image. Four more are the same content in a container that cannot be the same bytes: the STR table zip (time stamps), the two BAMs (another compressor; header and records identical), the GenomicsDB workspace (GATK exports the same VCF from the port's workspace as from its own), and the MAF (the date in its header). Nine of the 29 tools were not timed (`LiftoverVcf`, `IndexFeatureFile`, `CollectF1R2Counts`, `GetNormalArtifactData`, the three gather and merge tools for scattered runs, and the two mitochondria filters); their outputs are compared with GATK's in the feature table below.
 
 ### Accuracy against truth
 

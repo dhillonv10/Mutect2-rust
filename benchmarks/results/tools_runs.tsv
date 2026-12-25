@@ -176,3 +176,89 @@ timestamp	label	group	name	dataset	tool	threads	rep	rc	wall_s	user_s	sys_s	maxrs
 2026-12-25T07:59:33Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	gatk	default	1	0	12.0	14.67	0.7	335.0			
 2026-12-25T07:59:45Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	gatk	default	2	0	11.63	14.12	0.61	374.0			
 2026-12-25T07:59:57Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	rust	default	0	0	5.46	5.37	0.08	129.0		1	zip
+2026-12-25T08:00:02Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	rust	default	1	0	5.95	5.87	0.08	129.0		1	zip
+2026-12-25T08:00:08Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	rust	default	2	0	5.61	5.48	0.12	129.0		1	zip
+2026-12-25T08:00:14Z	dragstr_wgs	wtool	CalibrateDragstrModel	NA12878 WGS, chr20+21	gatk	default	0	0	4.22	8.8	0.68	800.0			
+2026-12-25T08:00:18Z	dragstr_wgs	wtool	CalibrateDragstrModel	NA12878 WGS, chr20+21	gatk	default	1	0	3.92	8.64	0.55	824.0			
+2026-12-25T08:00:22Z	dragstr_wgs	wtool	CalibrateDragstrModel	NA12878 WGS, chr20+21	gatk	default	2	0	3.9	8.74	0.64	801.0			
+2026-12-25T08:00:26Z	dragstr_wgs	wtool	CalibrateDragstrModel	NA12878 WGS, chr20+21	rust	default	0	0	0.52	0.51	0.01	24.0		1	params
+2026-12-25T08:00:27Z	dragstr_wgs	wtool	CalibrateDragstrModel	NA12878 WGS, chr20+21	rust	default	1	0	0.43	0.4	0.03	24.0		1	params
+2026-12-25T08:00:27Z	dragstr_wgs	wtool	CalibrateDragstrModel	NA12878 WGS, chr20+21	rust	default	2	0	0.55	0.52	0.03	24.0		1	params
+2026-12-25T08:00:28Z	split_b37	wtool	SplitIntervals	chr20+21 into 50 lists	gatk	default	0	0	1.87	4.14	0.23	272.0			
+2026-12-25T08:00:30Z	split_b37	wtool	SplitIntervals	chr20+21 into 50 lists	gatk	default	1	0	1.97	4.33	0.28	261.0			
+2026-12-25T08:00:32Z	split_b37	wtool	SplitIntervals	chr20+21 into 50 lists	gatk	default	2	0	1.87	4.29	0.24	274.0			
+2026-12-25T08:00:34Z	split_b37	wtool	SplitIntervals	chr20+21 into 50 lists	rust	default	0	0	0.0	0.0	0.0	13.0		1	dir
+2026-12-25T08:00:34Z	split_b37	wtool	SplitIntervals	chr20+21 into 50 lists	rust	default	1	0	0.01	0.0	0.0	13.0		1	dir
+2026-12-25T08:00:34Z	split_b37	wtool	SplitIntervals	chr20+21 into 50 lists	rust	default	2	0	0.0	0.0	0.0	13.0		1	dir
+2026-12-25T08:00:34Z	gsn_hcc	wtool	GetSampleName	HCC1143 tumor BAM	gatk	default	0	0	1.9	4.12	0.23	265.0			
+2026-12-25T08:00:36Z	gsn_hcc	wtool	GetSampleName	HCC1143 tumor BAM	gatk	default	1	0	1.84	4.02	0.23	287.0			
+2026-12-25T08:00:37Z	gsn_hcc	wtool	GetSampleName	HCC1143 tumor BAM	gatk	default	2	0	1.8	3.86	0.27	270.0			
+2026-12-25T08:00:39Z	gsn_hcc	wtool	GetSampleName	HCC1143 tumor BAM	rust	default	0	0	0.0	0.0	0.0	13.0		1	bytes
+2026-12-25T08:00:39Z	gsn_hcc	wtool	GetSampleName	HCC1143 tumor BAM	rust	default	1	0	0.0	0.0	0.0	13.0		1	bytes
+2026-12-25T08:00:39Z	gsn_hcc	wtool	GetSampleName	HCC1143 tumor BAM	rust	default	2	0	0.0	0.0	0.0	13.0		1	bytes
+2026-12-25T08:00:39Z	mergevcfs_hcc	wtool	MergeVcfs	HCC1143 calls, 2 shards	gatk	default	0	0	1.69	4.01	0.21	267.0	249		
+2026-12-25T08:00:41Z	mergevcfs_hcc	wtool	MergeVcfs	HCC1143 calls, 2 shards	gatk	default	1	0	1.73	4.06	0.18	278.0	249		
+2026-12-25T08:00:43Z	mergevcfs_hcc	wtool	MergeVcfs	HCC1143 calls, 2 shards	gatk	default	2	0	1.76	3.92	0.28	274.0	249		
+2026-12-25T08:00:45Z	mergevcfs_hcc	wtool	MergeVcfs	HCC1143 calls, 2 shards	rust	default	0	0	0.01	0.01	0.0	13.0	249	1	vcf
+2026-12-25T08:00:45Z	mergevcfs_hcc	wtool	MergeVcfs	HCC1143 calls, 2 shards	rust	default	1	0	0.01	0.0	0.0	13.0	249	1	vcf
+2026-12-25T08:00:45Z	mergevcfs_hcc	wtool	MergeVcfs	HCC1143 calls, 2 shards	rust	default	2	0	0.01	0.0	0.0	13.0	249	1	vcf
+2026-12-25T08:00:45Z	gatherbam_wex	wtool	GatherBamFiles	NA12878 exome BAM (135 MB) + bamout BAM	gatk	default	0	0	1.75	3.66	0.31	289.0			
+2026-12-25T08:00:47Z	gatherbam_wex	wtool	GatherBamFiles	NA12878 exome BAM (135 MB) + bamout BAM	gatk	default	1	0	1.76	3.93	0.27	281.0			
+2026-12-25T08:00:48Z	gatherbam_wex	wtool	GatherBamFiles	NA12878 exome BAM (135 MB) + bamout BAM	gatk	default	2	0	1.77	3.82	0.32	277.0			
+2026-12-25T08:00:50Z	gatherbam_wex	wtool	GatherBamFiles	NA12878 exome BAM (135 MB) + bamout BAM	rust	default	0	0	0.05	0.0	0.05	13.0		1	bam
+2026-12-25T08:00:59Z	gatherbam_wex	wtool	GatherBamFiles	NA12878 exome BAM (135 MB) + bamout BAM	rust	default	1	0	0.05	0.0	0.05	13.0		1	bam
+2026-12-25T08:01:07Z	gatherbam_wex	wtool	GatherBamFiles	NA12878 exome BAM (135 MB) + bamout BAM	rust	default	2	0	0.05	0.0	0.05	13.0		1	bam
+2026-12-25T08:01:14Z	sortsam_wex	wtool	SortSam	NA12878 exome BAM (135 MB)	gatk	default	0	0	13.9	18.84	3.65	2251.0			
+2026-12-25T08:01:28Z	sortsam_wex	wtool	SortSam	NA12878 exome BAM (135 MB)	gatk	default	1	0	13.55	19.12	3.04	2016.0			
+2026-12-25T08:01:42Z	sortsam_wex	wtool	SortSam	NA12878 exome BAM (135 MB)	gatk	default	2	0	12.71	18.91	3.15	2432.0			
+2026-12-25T08:01:55Z	sortsam_wex	wtool	SortSam	NA12878 exome BAM (135 MB)	rust	default	0	0	4.78	11.91	0.23	568.0		1	bam
+2026-12-25T08:02:06Z	sortsam_wex	wtool	SortSam	NA12878 exome BAM (135 MB)	rust	default	1	0	5.01	12.31	0.32	568.0		1	bam
+2026-12-25T08:02:18Z	sortsam_wex	wtool	SortSam	NA12878 exome BAM (135 MB)	rust	default	2	0	5.27	12.85	0.27	568.0		1	bam
+2026-12-25T08:02:30Z	bamindex_wex	wtool	BuildBamIndex	NA12878 exome BAM (135 MB)	gatk	default	0	0	4.07	6.88	0.41	716.0			
+2026-12-25T08:02:34Z	bamindex_wex	wtool	BuildBamIndex	NA12878 exome BAM (135 MB)	gatk	default	1	0	3.97	6.95	0.44	705.0			
+2026-12-25T08:02:38Z	bamindex_wex	wtool	BuildBamIndex	NA12878 exome BAM (135 MB)	gatk	default	2	0	4.24	7.62	0.41	672.0			
+2026-12-25T08:02:42Z	bamindex_wex	wtool	BuildBamIndex	NA12878 exome BAM (135 MB)	rust	default	0	0	1.59	1.55	0.04	13.0		1	bytes
+2026-12-25T08:02:44Z	bamindex_wex	wtool	BuildBamIndex	NA12878 exome BAM (135 MB)	rust	default	1	0	1.59	1.54	0.04	13.0		1	bytes
+2026-12-25T08:02:45Z	bamindex_wex	wtool	BuildBamIndex	NA12878 exome BAM (135 MB)	rust	default	2	0	1.6	1.55	0.05	13.0		1	bytes
+2026-12-25T08:02:47Z	vf_wex	wtool	VariantFiltration	NA12878 exome calls, 9,086 records	gatk	default	0	0	2.36	5.91	0.28	330.0	9086		
+2026-12-25T08:02:49Z	vf_wex	wtool	VariantFiltration	NA12878 exome calls, 9,086 records	gatk	default	1	0	2.33	5.8	0.29	330.0	9086		
+2026-12-25T08:02:52Z	vf_wex	wtool	VariantFiltration	NA12878 exome calls, 9,086 records	gatk	default	2	0	2.36	5.82	0.29	326.0	9086		
+2026-12-25T08:02:54Z	vf_wex	wtool	VariantFiltration	NA12878 exome calls, 9,086 records	rust	default	0	0	0.09	0.09	0.0	47.0	9086	1	vcf
+2026-12-25T08:02:54Z	vf_wex	wtool	VariantFiltration	NA12878 exome calls, 9,086 records	rust	default	1	0	0.09	0.08	0.0	47.0	9086	1	vcf
+2026-12-25T08:02:54Z	vf_wex	wtool	VariantFiltration	NA12878 exome calls, 9,086 records	rust	default	2	0	0.09	0.07	0.02	47.0	9086	1	vcf
+2026-12-25T08:02:55Z	latv_wex	wtool	LeftAlignAndTrimVariants	NA12878 exome calls, 9,086 records	gatk	default	0	0	2.45	6.11	0.31	390.0	9101		
+2026-12-25T08:02:57Z	latv_wex	wtool	LeftAlignAndTrimVariants	NA12878 exome calls, 9,086 records	gatk	default	1	0	2.51	6.13	0.3	392.0	9101		
+2026-12-25T08:03:00Z	latv_wex	wtool	LeftAlignAndTrimVariants	NA12878 exome calls, 9,086 records	gatk	default	2	0	2.45	5.76	0.26	373.0	9101		
+2026-12-25T08:03:02Z	latv_wex	wtool	LeftAlignAndTrimVariants	NA12878 exome calls, 9,086 records	rust	default	0	0	0.26	0.17	0.09	195.0	9101	1	vcf
+2026-12-25T08:03:02Z	latv_wex	wtool	LeftAlignAndTrimVariants	NA12878 exome calls, 9,086 records	rust	default	1	0	0.23	0.14	0.09	195.0	9101	1	vcf
+2026-12-25T08:03:03Z	latv_wex	wtool	LeftAlignAndTrimVariants	NA12878 exome calls, 9,086 records	rust	default	2	0	0.27	0.18	0.09	195.0	9101	1	vcf
+2026-12-25T08:03:03Z	sv_gnomad	wtool	SelectVariants	gnomAD subset, common biallelic SNPs	gatk	default	0	0	2.43	6.03	0.26	394.0	2254		
+2026-12-25T08:03:05Z	sv_gnomad	wtool	SelectVariants	gnomAD subset, common biallelic SNPs	gatk	default	1	0	2.61	6.56	0.35	389.0	2254		
+2026-12-25T08:03:08Z	sv_gnomad	wtool	SelectVariants	gnomAD subset, common biallelic SNPs	gatk	default	2	0	2.53	6.12	0.33	356.0	2254		
+2026-12-25T08:03:11Z	sv_gnomad	wtool	SelectVariants	gnomAD subset, common biallelic SNPs	rust	default	0	0	0.14	0.1	0.04	104.0	2254	1	vcf
+2026-12-25T08:03:11Z	sv_gnomad	wtool	SelectVariants	gnomAD subset, common biallelic SNPs	rust	default	1	0	0.14	0.11	0.04	105.0	2254	1	vcf
+2026-12-25T08:03:11Z	sv_gnomad	wtool	SelectVariants	gnomAD subset, common biallelic SNPs	rust	default	2	0	0.18	0.15	0.03	105.0	2254	1	vcf
+2026-12-25T08:03:11Z	gdbimport_dream	wtool	GenomicsDBImport	8 DREAM samples, chr20	gatk	default	0	0	2.66	6.63	0.39	419.0			
+2026-12-25T08:03:14Z	gdbimport_dream	wtool	GenomicsDBImport	8 DREAM samples, chr20	gatk	default	1	0	2.58	5.99	0.36	393.0			
+2026-12-25T08:03:17Z	gdbimport_dream	wtool	GenomicsDBImport	8 DREAM samples, chr20	gatk	default	2	0	2.51	5.6	0.38	376.0			
+2026-12-25T08:03:19Z	gdbimport_dream	wtool	GenomicsDBImport	8 DREAM samples, chr20	rust	default	0	0	0.1	0.07	0.03	21.0		1	gendb
+2026-12-25T08:03:24Z	gdbimport_dream	wtool	GenomicsDBImport	8 DREAM samples, chr20	rust	default	1	0	0.09	0.09	0.0	21.0		1	gendb
+2026-12-25T08:03:27Z	gdbimport_dream	wtool	GenomicsDBImport	8 DREAM samples, chr20	rust	default	2	0	0.12	0.11	0.0	21.0		1	gendb
+2026-12-25T08:03:30Z	pon_gendb	wtool	CreateSomaticPanelOfNormals	gendb:// workspace, 8 DREAM samples	gatk	default	0	0	2.72	5.35	0.51	1027.0	1384		
+2026-12-25T08:03:33Z	pon_gendb	wtool	CreateSomaticPanelOfNormals	gendb:// workspace, 8 DREAM samples	gatk	default	1	0	2.73	5.51	0.5	1018.0	1384		
+2026-12-25T08:03:36Z	pon_gendb	wtool	CreateSomaticPanelOfNormals	gendb:// workspace, 8 DREAM samples	gatk	default	2	0	2.71	5.48	0.57	1025.0	1384		
+2026-12-25T08:03:38Z	pon_gendb	wtool	CreateSomaticPanelOfNormals	gendb:// workspace, 8 DREAM samples	rust	default	0	0	0.15	0.11	0.04	131.0	1384	1	vcf
+2026-12-25T08:03:39Z	pon_gendb	wtool	CreateSomaticPanelOfNormals	gendb:// workspace, 8 DREAM samples	rust	default	1	0	0.16	0.12	0.03	131.0	1384	1	vcf
+2026-12-25T08:03:39Z	pon_gendb	wtool	CreateSomaticPanelOfNormals	gendb:// workspace, 8 DREAM samples	rust	default	2	0	0.15	0.11	0.04	131.0	1384	1	vcf
+2026-12-25T08:03:39Z	funco_vcf	wtool	Funcotator (VCF)	NA12878 exome calls, GENCODE v19	gatk	default	0	0	14.4	28.78	1.09	2044.0	9086		
+2026-12-25T08:03:53Z	funco_vcf	wtool	Funcotator (VCF)	NA12878 exome calls, GENCODE v19	gatk	default	1	0	13.88	26.76	1.1	2081.0	9086		
+2026-12-25T08:04:07Z	funco_vcf	wtool	Funcotator (VCF)	NA12878 exome calls, GENCODE v19	gatk	default	2	0	14.29	27.7	1.05	2304.0	9086		
+2026-12-25T08:04:22Z	funco_vcf	wtool	Funcotator (VCF)	NA12878 exome calls, GENCODE v19	rust	default	0	0	9.65	5.19	0.76	1540.0	9086	1	vcf
+2026-12-25T08:04:31Z	funco_vcf	wtool	Funcotator (VCF)	NA12878 exome calls, GENCODE v19	rust	default	1	0	5.66	5.05	0.6	1540.0	9086	1	vcf
+2026-12-25T08:04:37Z	funco_vcf	wtool	Funcotator (VCF)	NA12878 exome calls, GENCODE v19	rust	default	2	0	5.87	5.3	0.57	1540.0	9086	1	vcf
+2026-12-25T08:04:43Z	funco_maf	wtool	Funcotator (MAF)	NA12878 exome calls, GENCODE v19	gatk	default	0	0	15.52	30.3	1.79	3131.0			
+2026-12-25T08:04:59Z	funco_maf	wtool	Funcotator (MAF)	NA12878 exome calls, GENCODE v19	gatk	default	1	0	14.19	30.85	1.36	1820.0			
+2026-12-25T08:05:13Z	funco_maf	wtool	Funcotator (MAF)	NA12878 exome calls, GENCODE v19	gatk	default	2	0	14.07	28.84	1.22	1956.0			
+2026-12-25T08:05:27Z	funco_maf	wtool	Funcotator (MAF)	NA12878 exome calls, GENCODE v19	rust	default	0	0	6.62	5.97	0.62	1540.0		1	maf
+2026-12-25T08:05:34Z	funco_maf	wtool	Funcotator (MAF)	NA12878 exome calls, GENCODE v19	rust	default	1	0	7.63	6.97	0.65	1540.0		1	maf
+2026-12-25T08:05:41Z	funco_maf	wtool	Funcotator (MAF)	NA12878 exome calls, GENCODE v19	rust	default	2	0	8.58	7.88	0.69	1540.0		1	maf

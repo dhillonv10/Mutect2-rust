@@ -14,7 +14,12 @@ plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "axes.edgeco
 GATK, RUST = "GATK 4.6.1.0", "mutect2-rs"
 # outputs that are not expected to be byte-identical (checked by hand against the files of the runs; see the README caveats)
 NOTES = {"faa_wex": "6,887 of 6,888 records identical; 1 `NALIGNS` value differs (see caveats)",
-         "bwa_image": "39 pointer bytes of 194.5 MB differ; `FilterAlignmentArtifacts` output is the same with either image"}
+         "bwa_image": "39 pointer bytes of 194.5 MB differ; `FilterAlignmentArtifacts` output is the same with either image",
+         "str_b37": "every file inside the zip identical (the zip carries time stamps)",
+         "gatherbam_wex": "header and every record identical (BAM bytes: other compressor)",
+         "sortsam_wex": "header and every record identical (BAM bytes: other compressor)",
+         "gdbimport_dream": "GATK exports the same VCF from either workspace",
+         "funco_maf": "identical apart from the date in the header"}
 
 def med(rs, k): return st.median(float(r[k]) for r in rs)
 RESOLUTION = 0.01   # timecmd.py reports hundredths of a second; a run below that is shown as "< 0.01 s" and its speed-up as a lower bound
