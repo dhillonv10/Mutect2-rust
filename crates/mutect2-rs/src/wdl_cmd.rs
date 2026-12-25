@@ -705,6 +705,7 @@ usage: mutect2-rs Funcotator -R ref.fasta -V in.vcf -O out.vcf --output-file-for
   --remove-filtered-variants         skip the variants with a filter\n\
   --five-prime-flank-size N (5000)  --three-prime-flank-size N (0)  --splice-site-window-size N (2)\n\
   --prefer-mane-transcripts          MANE_Plus_Clinical, then MANE_Select, before the basic transcripts\n\
+  --custom-variant-classification-order TSV   lines of VARIANT_CLASSIFICATION<tab>severity (lower sorts first)\n\
   --reannotate-vcf                   annotate a VCF that Funcotator already annotated\n\
   --force-b37-to-hg19-reference-contig-conversion\n\
   --disable-sequence-dictionary-validation   accept a VCF without contig header lines\n\
@@ -743,6 +744,7 @@ pub fn funcotator(argv: &[String]) -> Res<()> {
             "three-prime-flank-size" => a.three_prime_flank = args.num()?,
             "splice-site-window-size" => a.splice_site_window = args.num()?,
             "prefer-mane-transcripts" => a.prefer_mane = args.flag(),
+            "custom-variant-classification-order" => a.custom_variant_classification_order = Some(args.val()?),
             "reannotate-vcf" => a.reannotate_vcf = args.flag(),
             "force-b37-to-hg19-reference-contig-conversion" => a.force_b37_to_hg19 = args.flag(),
             "lookahead-cache-bp" | "min-num-bases-for-segment-funcotation" => {

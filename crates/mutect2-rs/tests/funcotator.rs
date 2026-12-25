@@ -141,5 +141,11 @@ fn errors_as_gatk() {
     let annotated = fx("expected_canonical.vcf");
     let run = Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(["Funcotator", "-R", &reference, "-V", &annotated, "-O", &out, "--data-sources-path", &ds, "--ref-version", "hg19", "--output-file-format", "VCF"]).output().unwrap();
     assert!(String::from_utf8_lossy(&run.stderr).contains("has already been annotated!"));
+    // --custom-variant-classification-order: the messages count the lines that are not empty
+    let order = d.join("order.tsv").to_string_lossy().to_string();
+    std::fs::write(&order, "SILENT\t0\n\nBOGUS\t1\n").unwrap();
+    assert!(err(&["--output-file-format", "VCF", "--custom-variant-classification-order", &order]).contains(":2: invalid/unknown variant classification specified (possible typo): BOGUS"));
+    std::fs::write(&order, "SILENT\tx\n").unwrap();
+    assert!(err(&["--output-file-format", "VCF", "--custom-variant-classification-order", &order]).contains(":1: severity is not an integer  (x)!"));
     let _ = std::fs::remove_dir_all(&d);
 }

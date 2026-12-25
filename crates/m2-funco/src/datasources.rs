@@ -137,6 +137,8 @@ pub struct FactoryArgs {
     pub three_prime_flank: i64,
     pub splice_site_window: i64,
     pub prefer_mane: bool,
+    /// `--custom-variant-classification-order`: the severities that replace the default ones
+    pub severities: Vec<(crate::funcotation::Vc, i32)>,
     pub overrides: Vec<(String, String)>,
 }
 
@@ -255,6 +257,9 @@ pub fn load(ref_version: &str, directories: &[String], a: &FactoryArgs) -> FRes<
                 g.three_prime_flank = a.three_prime_flank;
                 g.splice_site_window = a.splice_site_window;
                 g.prefer_mane = a.prefer_mane;
+                for (vc, sev) in &a.severities {
+                    g.severity.insert(*vc, *sev);
+                }
                 Factory::Gencode(Box::new(g))
             }
             "vcf" => Factory::Vcf(VcfFactory::new(get("name"), get("version"), &src, is_b37)?),

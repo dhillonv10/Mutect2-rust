@@ -34,6 +34,7 @@ pub struct FuncoArgs {
     pub three_prime_flank: i64,
     pub splice_site_window: i64,
     pub prefer_mane: bool,
+    pub custom_variant_classification_order: Option<String>,
     pub reannotate_vcf: bool,
     pub force_b37_to_hg19: bool,
     pub disable_sequence_dictionary_validation: bool,
@@ -59,6 +60,7 @@ impl Default for FuncoArgs {
             three_prime_flank: 0,
             splice_site_window: 2,
             prefer_mane: false,
+            custom_variant_classification_order: None,
             reannotate_vcf: false,
             force_b37_to_hg19: false,
             disable_sequence_dictionary_validation: false,
@@ -179,7 +181,32 @@ pub fn run(input: &VcfFile, traversed: &dyn Fn(usize) -> bool, a: &FuncoArgs, ou
     }
     let mut dirs = a.data_sources.clone();
     dirs.sort_by(|x, y| m2_tools::vcfrt::java_cmp(x, y));
-    let fargs = FactoryArgs { mode: a.mode, user_transcripts, five_prime_flank: a.five_prime_flank, three_prime_flank: a.three_prime_flank, splice_site_window: a.splice_site_window, prefer_mane: a.prefer_mane, overrides: overrides.clone() };
+    // FuncotatorUtils.setVariantClassificationCustomSeverity
+    let mut severities: Vec<(Vc, i32)> = Vec::new();
+    if let Some(file) = &a.custom_variant_classification_order {
+        if !Path::new(file).exists() {
+            return Err(user(format!("Custom severity file does not exist: {file}")));
+        }
+        let text = std::fs::read(file).map_err(|e| user(format!("Could not read from custom Variant Classification file: {file}: {e}")))?;
+        let text = String::from_utf8_lossy(&text);
+        let mut lines: Vec<&str> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+        if lines.last() == Some(&"") {
+            lines.pop();
+        }
+        // the line number of the messages does not count empty lines
+        let mut line_num = 1;
+        for line in lines.into_iter().filter(|l| !l.is_empty()) {
+            let f: Vec<&str> = line.split('\t').collect();
+            if f.len() != 2 {
+                return Err(user(format!("Unknown file is malformed: {file}:{line_num} has {} fields!  Each TSV line must have 2 fields!", f.len())));
+            }
+            let sev: i32 = f[1].parse().map_err(|_| user(format!("Unknown file is malformed: {file}:{line_num}: severity is not an integer  ({})!  Custom severities must be integer values!", f[1])))?;
+            let vc = Vc::from_name(f[0]).ok_or_else(|| user(format!("Unknown file is malformed: {file}:{line_num}: invalid/unknown variant classification specified (possible typo): {}", f[0])))?;
+            severities.push((vc, sev));
+            line_num += 1;
+        }
+    }
+    let fargs = FactoryArgs { mode: a.mode, user_transcripts, five_prime_flank: a.five_prime_flank, three_prime_flank: a.three_prime_flank, splice_site_window: a.splice_site_window, prefer_mane: a.prefer_mane, severities, overrides: overrides.clone() };
     let mut factories = datasources::load(&a.ref_version, &dirs, &fargs)?;
     // determineReferenceAndDatasourceCompatibility
     let input_is_b37 = datasources::is_b37(&dict);
