@@ -1,0 +1,10 @@
+m2_dream4: 41 identical, 4 equivalent, 11 skipped, 0 different; | total | | 57.5 | 2.1 |
+m2_dream4_nocl: 48 identical, 4 equivalent, 4 skipped, 0 different; | total | | 57.0 | 2.2 |
+m2_na12878: 32 identical, 4 equivalent, 11 skipped, 0 different; | total | | 57.5 | 4.7 |
+m2_na12878_nocl: 39 identical, 4 equivalent, 4 skipped, 0 different; | total | | 56.2 | 4.5 |
+m2_hcc1143: 29 identical, 4 equivalent, 11 skipped, 0 different; | total | | 95.1 | 6.0 |
+mito_na12878: 25 identical, 0 equivalent, 13 skipped, 0 different; | total | | 32.2 | 2.6 |
+mito_na12878_nocl: 38 identical, 0 equivalent, 0 skipped, 0 different; | total | | 32.6 | 2.1 |
+mito_sim: 25 identical, 0 equivalent, 13 skipped, 0 different; | total | | 72.3 | 16.3 |
+mito_sim_nocl: 38 identical, 0 equivalent, 0 skipped, 0 different; | total | | 72.3 | 14.4 |
+mito_sim_contaminated: 25 identical, 0 equivalent, 13 skipped, 0 different; | total | | 77.4 | 14.3 |

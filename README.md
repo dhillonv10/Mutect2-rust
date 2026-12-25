@@ -1,12 +1,12 @@
 # mutect2-rs
 
-A Rust port of **GATK Mutect2** (GATK 4.6.1.0), the somatic short-variant caller, and of the GATK tools that are run around it: filtering, contamination, read-orientation model, panel of normals, alignment-artifact filter and the mitochondria filters.
+A Rust port of **GATK Mutect2** (GATK 4.6.1.0), the somatic short-variant caller, and of the GATK tools that are run around it: filtering, contamination, read-orientation model, panel of normals, alignment-artifact filter and the mitochondria filters, and of the other steps of the Broad Mutect2 and mitochondria workflows (interval scattering, VCF and BAM merging, liftover, hard filtering, left-alignment, variant selection).
 
 `mutect2-rs` writes VCF records and a `.stats` file that are **byte-identical** to GATK's. On the default caller path (17 benchmark configurations) it runs **11.6x-47.6x faster** in wall-clock time on 4 cores (4.4x-33x faster on a single thread) and uses **2.3x-5.4x less memory**. The other modes of the caller run 3.8x-13.9x faster and the companion tools 1.1x to over 100x faster; those measurements, and the few outputs that cannot be byte-identical, are under [Modes and companion tools](#modes-and-companion-tools).
 
 ![Wall-clock speed-up over GATK](docs/figures/speedup.png)
 
-> **Status:** research-grade port. Every one of the 255 arguments of GATK 4.6.1.0 Mutect2 is accepted and 16 GATK tools are subcommands; what is still missing is listed under [Scope and limitations](#scope-and-limitations). Compared with GATK on human b37 and hg38 data, mostly chr20/21 slices; whole genomes are untested. Because the output is identical to GATK's, accuracy is *equal* to GATK Mutect2, not higher; the gains are speed and memory.
+> **Status:** research-grade port. Every one of the 255 arguments of GATK 4.6.1.0 Mutect2 is accepted and 27 GATK and Picard tools are subcommands; what is still missing is listed under [Scope and limitations](#scope-and-limitations). Compared with GATK on human b37 and hg38 data, mostly chr20/21 slices; whole genomes are untested. Because the output is identical to GATK's, accuracy is *equal* to GATK Mutect2, not higher; the gains are speed and memory.
 
 ## Results
 
@@ -192,6 +192,28 @@ $M NuMTFilterTool -V mt.filtered.vcf --autosomal-coverage 30 -O mt.numt.vcf
 $M MTLowHeteroplasmyFilterTool -V mt.numt.vcf -O mt.final.vcf
 ```
 
+The other steps of the Broad workflows (`scripts/mutect2_wdl/mutect2.wdl` and `scripts/mitochondria_m2_wdl/` of GATK) are subcommands too, the Picard ones with Picard's argument syntax (`NAME=value`, or `-NAME value` as in the GATK jar):
+
+```bash
+# scatter, call per shard, gather
+$M SplitIntervals -R ref.fasta -L targets.interval_list -scatter 4 -O interval-files
+$M GetSampleName -I normal.bam -O normal_name.txt -encode
+$M MergeVcfs -I shard0.vcf -I shard1.vcf -O unfiltered.vcf
+$M GatherBamFiles -I shard0.bamout.bam -I shard1.bamout.bam -O unsorted.out.bam
+$M SortSam -I unsorted.out.bam -O bamout.bam --SORT_ORDER coordinate -VALIDATION_STRINGENCY LENIENT
+$M BuildBamIndex -I bamout.bam
+# mitochondria: lift the calls on the shifted reference back, merge, mask, split, select
+$M LiftoverVcf I=shifted.vcf O=shifted_back.vcf R=chrM.fasta CHAIN=ShiftBack.chain REJECT=rejected.vcf
+$M MergeVcfs I=shifted_back.vcf I=mt.vcf O=merged.vcf
+$M VariantFiltration -V mt.filtered.vcf -O mt.masked.vcf --apply-allele-specific-filters --mask blacklist.bed --mask-name blacklisted_site
+$M LeftAlignAndTrimVariants -R chrM.fasta -V mt.masked.vcf -O split.vcf --split-multi-allelics --dont-trim-alleles --keep-original-ac
+$M SelectVariants -V split.vcf -O pass.vcf --exclude-filtered
+# resources
+$M SelectVariants -V gnomad.vcf.gz -select-type SNP -restrict-alleles-to BIALLELIC -select "AF > 0.05" -O common.vcf.gz
+```
+
+`benchmarks/workflows/mutect2_wdl.sh` and `mito_wdl.sh` run the commands of the two workflows task by task (see [Whole workflows](#whole-workflows)).
+
 DRAGstr parameters (the STR table is made once per reference; the parameter file once per sample):
 
 ```bash
@@ -235,6 +257,8 @@ Each feature was compared with GATK 4.6.1.0 run with the same arguments. "Identi
 | Alignment-artifact filter | `FilterAlignmentArtifacts` subcommand (all tool-specific arguments, `--bam-output`, several `-V`, the read-filter and interval arguments), `BwaMemIndexImageCreator` subcommand; BWA-MEM compiled in from the same Apache-2.0 bwa sources GATK's JNI library uses (cargo feature `bwa` of the `mutect2-rs` crate, on by default) | 14 runs on DREAM 1-4, HCC1143 and NA12878 WGS/exome with a chr20+21 image and a 1 Mb image, default and non-default options: 14,594 records, 311 given the `alignment` filter; 6,000 query sequences (three option sets) also aligned through GATK's own JNI library | 12 runs identical; 1 record differs in each of the other 2 (see caveats). Alignments identical. Image identical except pointer bytes that also differ between GATK runs |
 | Mitochondria tools | `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` subcommands | 42 tool runs on 6 VCFs (6-1,698 records); 5 chains call, filter, NuMT, low-het on real chrM reads (GATK test BAMs, 4-34 records each) | identical, every intermediate file |
 | DRAGstr tools | `ComposeSTRTableFile` (`--decimation`, `--max-period`, `--max-repeats`, `--generate-sites-text-output`, intervals) and `CalibrateDragstrModel` (`--threads` / `--parallel` / `--shard-size`, `--force-estimation`, `--down-sample-size`, the grids and thresholds of the estimator, `--pileup-padding`, `--sampling-min-mq`, `-md`, `--debug-sites-output`, intervals, CRAM, several `-I`) | 12 STR tables (b37 and hg38, up to the whole hg38 genome: 6.9 million sites); 54 calibrations of 18 BAM and CRAM files (WGS, exome, DREAM, HCC1143, hg38 slices), 9 of them parallel; 10 chains table, parameters, Mutect2 against the all-GATK chain | every file inside the table zip identical (the zip itself differs: time stamps, compression, command line; see `crates/m2-tools/NOTES.md`); the whole-genome table also equals the one the Broad publishes for hg38; parameter files and per-site debug tables identical; the 10 Mutect2 VCFs and `.stats` identical |
+| Workflow tools | `SplitIntervals` (five subdivision modes), `VariantFiltration` (expressions, genotype filters, masks, clusters, allele-specific filters), `LeftAlignAndTrimVariants` (splitting, trimming, `--keep-original-ac`), `SelectVariants` (expressions, samples, types, allele restriction, intervals, IDs, genotype-filter counts, random fraction, annotation dropping), `GetSampleName`; Picard `MergeVcfs`, `LiftoverVcf` (all options), `GatherBamFiles`, `SortSam`, `BuildBamIndex` | 384 tool runs against the GATK jar (GATK and Picard 3.3.0), up to 87,992 VCF records and 1,604,108 BAM records per run | 345 identical (VCF lines and the header except command lines, indexes, interval lists, BAMs as uncompressed streams, `.bai` bytes), 38 refused by both for the same cause, 1 JEXL literal (`400h`) GATK accepts and the port refuses |
+| Whole WDL workflows | `benchmarks/workflows/`: the tasks of `mutect2.wdl` (scatter, call with bamout and F1R2, merge, contamination, orientation model, filter, realignment) and of the mitochondria WDL from the calls on (shifted-reference call, liftover, merge, filter, blacklist, split, select, NuMT, low heteroplasmy) | 10 configurations, all-Rust chain against all-GATK chain, 440 files | 340 identical, 20 F1R2 archives equal up to histogram column order, 80 index files not comparable as bytes, 0 different (see [Whole workflows](#whole-workflows)) |
 | Combinations | mitochondria + GVCF, `--alleles` + GVCF or bamout, CRAM + bamout, F1R2 + GVCF, and others | 19 runs | identical |
 | Full chains | call with F1R2, learn priors, filter; and mitochondria call, filter | DREAM pair 4, HCC1143 pair, NA12878, HCC1143 | every intermediate and final file identical to the all-GATK chain |
 
@@ -252,7 +276,9 @@ Known caveats of these features:
 - **Flow-based reads** were compared on one small GATK test BAM (28 kb of chr9) and by forcing the flow steps onto Illumina data. A real Ultima sample was not available. The old flow matrix tag formats (`ti`; `kr` with `kh`, `kf`, `kd`) are read as GATK reads them, but GATK's test data has no such reads: they were compared on two flow BAMs rewritten into those formats by a script (28 runs, identical).
 - **`--disable-tool-default-read-filters`** without other filters lets reads without a position through; GATK then stops with a NullPointerException, `mutect2-rs` writes calls. There is nothing to compare them with.
 - **Leniencies:** `mutect2-rs` does not need an index for a resource or `-V` VCF, a `.dict` next to the reference, or `-R` for `FilterMutectCalls -L`; for CRAM input it does not check that the reference contains every contig of the merged dictionary. Where GATK can be made to run by adding the missing file, the outputs are the same.
-- **Mitochondria data:** the real chrM inputs are small GATK test BAMs (at most 34 records per run). The steps of the GATK mitochondria workflow that are not Mutect2-specific (`VariantFiltration` with the blacklist mask, `LeftAlignAndTrimVariants`, `SelectVariants`, Picard liftover and merge) are not ported.
+- **Mitochondria data:** the real chrM inputs are small GATK test BAMs (at most 34 records per run); the whole-genome chrM input of the workflow runs is simulated (`benchmarks/workflows/make_mito_sim.py`). The alignment half of the mitochondria workflow (`RevertSam`, `bwa`, `MergeBamAlignment`, `MarkDuplicates`, the coverage metrics and haplochecker) is not ported.
+- **Workflow tools:** the Picard-style BAM tools read and write BAM only, do not validate records (Picard's default `STRICT` would stop at an invalid record; the port goes on as with `LENIENT`), and `SortSam` sorts in memory. A BAM they write has the same uncompressed content as Picard's and other compressed bytes. The JEXL interpreter of `VariantFiltration` and `SelectVariants` covers comparisons, arithmetic, boolean operators, indexing and 56 methods of the variant and genotype objects; `=~`, the ternary operator, `empty()` / `size()`, bitwise operators and `h` / `b` literals are refused with an error. `SelectVariants` lacks `--concordance`, `--discordance`, `--mendelian-violation`, `--remove-fraction-genotypes` and `--fully-decode`; `LeftAlignAndTrimVariants` cannot split records with PLs at a ploidy above 2 or with `SAC`. Details: `crates/m2-tools/NOTES.md`.
+- **`NuMTFilterTool` and `MTLowHeteroplasmyFilterTool`** write a `##Mutect2RsCommandLine` header line; GATK's two tools write no command-line line. With `--add-output-vcf-command-line false` the files are GATK's byte for byte.
 - **Untested inputs:** more than one contamination table per sample set.
 - The VCF headers carry `##Mutect2RsCommandLine` instead of `##GATKCommandLine`. An uncompressed VCF output gets a Tribble `.idx` and a `.vcf.gz` its `.tbi`, as in GATK; the `.idx` names the file's path, size and time stamp, so it is the same index as GATK's but not the same bytes unless the VCF is the same file.
 
@@ -270,13 +296,17 @@ Each stage was ported from the GATK/htsjdk Java source and checked against the r
 | `m2-genotype` | `SomaticGenotypingEngine`, every Mutect2 annotation, phasing, flow allele filtering, Mutect3 dataset, VCF/stats writers | records byte-identical |
 | `m2-refconf`, `m2-bamout` | reference-confidence model, GVCF block writer, `HaplotypeBAMWriter` | see the feature table |
 | `m2-filter` | `FilterMutectCalls`, somatic clustering model, `LearnReadOrientationModel`, the Java maths they rely on | see the feature table |
-| `m2-tools` | `GetPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, the locus walker of `CollectF1R2Counts` and `GetNormalArtifactData`, the gather tools, tabix index and MD5 outputs | see the feature table |
+| `m2-tools` | `GetPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, the locus walker of `CollectF1R2Counts` and `GetNormalArtifactData`, the gather tools, tabix index and MD5 outputs; the workflow tools `SplitIntervals`, `VariantFiltration` (with a JEXL interpreter), `LeftAlignAndTrimVariants`, `SelectVariants`, Picard `MergeVcfs`, `LiftoverVcf`, `GatherBamFiles`, `SortSam`, `BuildBamIndex` | see the feature table |
 | `m2-bwa` | `gatk-bwamem-jni` (`BwaMemIndex`, `BwaMemAligner`) over the vendored bwa C sources, `BwaMemIndexImageCreator` | 6,000 query sequences aligned identically to GATK's JNI library |
 | `m2-realign` | `FilterAlignmentArtifacts`, `RealignmentEngine` | see the feature table |
 | `m2-mito` | `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` | see the feature table |
 | `mutect2-rs` | the threaded command-line pipeline, the argument parser, the subcommands | end-to-end runs above |
 
-`cargo test --release --workspace` runs 240 test functions; most are fixture-driven differential tests whose expected values were produced by the GATK jar. Six more are ignored by default because they need large fixtures that are not in the repository. Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
+`cargo test --release --workspace` runs 262 test functions; most are fixture-driven differential tests whose expected values were produced by the GATK jar. Six more are ignored by default because they need large fixtures that are not in the repository. Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
+
+### Whole workflows
+
+`benchmarks/workflows/mutect2_wdl.sh` and `mito_wdl.sh` run the commands of the Broad WDLs task by task with one engine, each run feeding on its own intermediates; `compare.py` compares every file of an all-GATK run and an all-Rust run. Ten configurations (three data sets for `mutect2.wdl` with 4 shards each, real and simulated chrM reads for the mitochondria WDL) gave 440 files: 340 identical, 20 F1R2 archives that differ only in the column order of the alt histograms, 80 index files that cannot be compared as bytes in that run (Tribble indexes of VCFs whose command-line header lines differ in length, all identical in the runs without that line; and the `.bai` of Mutect2's own bamout), none different. Wall time of the whole chain, single runs on 4 cores: 57-95 s with GATK and 2-6 s with `mutect2-rs` for the Mutect2 workflow on small slices, 32-77 s against 2-16 s for the mitochondria workflow. The steps the port lacks (Funcotator; the alignment half of the mitochondria workflow) are not part of these runs, and the chrM data is small or simulated: [benchmarks/workflows/README.md](benchmarks/workflows/README.md).
 
 ### Re-verification of the final build
 
@@ -322,10 +352,12 @@ python3 benchmarks/run_tool_benchmarks.py && python3 benchmarks/make_tool_figure
 
 ## Scope and limitations
 
-- **Ported:** Mutect2 with all of its arguments (tumor-only, tumor-normal, several tumors and normals; GVCF and BP_RESOLUTION, bamout, force-calling, mitochondria mode, F1R2 collection, linked de Bruijn graph, pileup detection, flow-based mode, DRAGstr parameters, Mutect3 dataset, every read filter and annotation, CRAM, differing sequence dictionaries), and 17 tools around it: `FilterMutectCalls`, `LearnReadOrientationModel`, `CollectF1R2Counts`, `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `IndexFeatureFile`, `FilterAlignmentArtifacts`, `BwaMemIndexImageCreator`, `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool`, `ComposeSTRTableFile`, `CalibrateDragstrModel`.
+- **Ported:** Mutect2 with all of its arguments (tumor-only, tumor-normal, several tumors and normals; GVCF and BP_RESOLUTION, bamout, force-calling, mitochondria mode, F1R2 collection, linked de Bruijn graph, pileup detection, flow-based mode, DRAGstr parameters, Mutect3 dataset, every read filter and annotation, CRAM, differing sequence dictionaries), and 27 tools around it: `FilterMutectCalls`, `LearnReadOrientationModel`, `CollectF1R2Counts`, `GetPileupSummaries`, `GatherPileupSummaries`, `CalculateContamination`, `CreateSomaticPanelOfNormals`, `GetNormalArtifactData`, `GatherNormalArtifactData`, `MergeMutectStats`, `IndexFeatureFile`, `FilterAlignmentArtifacts`, `BwaMemIndexImageCreator`, `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool`, `ComposeSTRTableFile`, `CalibrateDragstrModel`, and the workflow tools `SplitIntervals`, `GetSampleName`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` and Picard's `MergeVcfs`, `LiftoverVcf`, `GatherBamFiles`, `SortSam`, `BuildBamIndex`. With these, every task of `mutect2.wdl` except Funcotator, and the variant-calling half of the mitochondria workflow, run without GATK.
 - **Not ported:**
   - GenomicsDB: `gendb://` input of `CreateSomaticPanelOfNormals`, and `GenomicsDBImport` itself. The panel is built from a multi-sample VCF instead.
-  - The steps of the Broad workflows that are not Mutect2 tools: Picard (`MergeVcfs`, `MergeBamOuts`, liftover), `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants`, Funcotator, and the Mutect3 (Permutect) model itself.
+  - Funcotator (the optional annotation task of `mutect2.wdl`), and the Mutect3 (Permutect) model itself.
+  - The alignment half of the mitochondria workflow: `PrintReads`, `RevertSam`, `SamToFastq`, `bwa mem`, `MergeBamAlignment`, `MarkDuplicates`, `CollectWgsMetrics`, `CollectHsMetrics`, haplochecker. The workflow driver starts from the two aligned BAMs.
+  - `MergeSamFiles` and `GatherVcfs` (neither workflow calls them), SAM and CRAM in the BAM tools, `SortSam SORT_ORDER=duplicate`, and the `SelectVariants`, `LeftAlignAndTrimVariants` and JEXL parts listed under the caveats.
   - Remote *outputs* (`-O gs://...`), requester-pays buckets and `hdfs://`. A remote CRAM needs a local reference. Remote reads use the credentials htslib finds (`GCS_OAUTH_TOKEN`, the AWS variables and files); anonymous access to public data works when none is set.
 - **Cannot be reproduced exactly** (GATK itself is not deterministic there): Mutect3 dataset downsampling, the bytes of the `ComposeSTRTableFile` zip (time stamps; its contents are identical), vertex names in `--graph-output`, the choice among equally good realignments in `FilterAlignmentArtifacts` (2 of 14,594 records), `--independent-mates` pair order, the column order of F1R2 alt histograms.
 - **Validation breadth:** development used human b37 chr20/21 data from five sample sets. A later campaign ([docs/realism.md](docs/realism.md)) compared with GATK on hg38 (alt, decoy and HLA contigs, chrM), a 1000 Genomes exome, CRAM, the BAMs of GATK's own test suite, random argument combinations and malformed inputs; it lists the 14 bugs that were fixed and the differences that remain. Whole genomes, deep whole exomes, long reads, real flow-based samples and other species are untested.

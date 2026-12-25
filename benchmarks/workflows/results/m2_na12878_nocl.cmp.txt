@@ -1,0 +1,72 @@
+IDENTICAL  artifact-priors.tar.gz: 1 members
+IDENTICAL  bamout.bai: Picard BuildBamIndex of the Rust BAM gives the Rust index
+IDENTICAL  bamout.bam: 15345659 uncompressed bytes
+IDENTICAL  contamination.table: 59 bytes
+IDENTICAL  filtered.vcf: 432 records, 68 header lines
+IDENTICAL  filtered.vcf.idx: Tribble index
+IDENTICAL  filtering.stats: 1927 bytes
+IDENTICAL  interval-files/0000-scattered.interval_list: 330 bytes
+IDENTICAL  interval-files/0001-scattered.interval_list: 330 bytes
+IDENTICAL  interval-files/0002-scattered.interval_list: 330 bytes
+IDENTICAL  interval-files/0003-scattered.interval_list: 330 bytes
+IDENTICAL  merged.stats: 34 bytes
+IDENTICAL  realignment/filtered.vcf: 2 records, 72 header lines
+IDENTICAL  realignment/filtered.vcf.idx: Tribble index
+IDENTICAL  segments.table: 105 bytes
+SKIPPED    shard0/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard0/bamout.bam: 4657228 uncompressed bytes
+EQUIVALENT shard0/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard0/output.vcf: 136 records, 45 header lines
+IDENTICAL  shard0/output.vcf.idx: Tribble index
+IDENTICAL  shard0/output.vcf.stats: 33 bytes
+IDENTICAL  shard0/tumor-pileups.table: 2894 bytes
+SKIPPED    shard1/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard1/bamout.bam: 5338202 uncompressed bytes
+EQUIVALENT shard1/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard1/output.vcf: 159 records, 45 header lines
+IDENTICAL  shard1/output.vcf.idx: Tribble index
+IDENTICAL  shard1/output.vcf.stats: 33 bytes
+IDENTICAL  shard1/tumor-pileups.table: 4219 bytes
+SKIPPED    shard2/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard2/bamout.bam: 2968459 uncompressed bytes
+EQUIVALENT shard2/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard2/output.vcf: 79 records, 45 header lines
+IDENTICAL  shard2/output.vcf.idx: Tribble index
+IDENTICAL  shard2/output.vcf.stats: 33 bytes
+IDENTICAL  shard2/tumor-pileups.table: 3244 bytes
+SKIPPED    shard3/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard3/bamout.bam: 2390998 uncompressed bytes
+EQUIVALENT shard3/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard3/output.vcf: 58 records, 45 header lines
+IDENTICAL  shard3/output.vcf.idx: Tribble index
+IDENTICAL  shard3/output.vcf.stats: 33 bytes
+IDENTICAL  shard3/tumor-pileups.table: 3159 bytes
+IDENTICAL  tumor-pileups.tsv: 13231 bytes
+IDENTICAL  unfiltered.vcf: 432 records, 45 header lines
+IDENTICAL  unfiltered.vcf.idx: Tribble index
+IDENTICAL  unsorted.out.bam: 15345659 uncompressed bytes
+
+| step | tool | GATK s | Rust s |
+|---|---|---:|---:|
+| SplitIntervals | SplitIntervals | 1.5 | 0.0 |
+| shard0.Mutect2 | Mutect2 | 6.5 | 0.7 |
+| shard0.GetPileupSummaries.tumor | GetPileupSummaries | 2.6 | 0.1 |
+| shard1.Mutect2 | Mutect2 | 6.8 | 0.8 |
+| shard1.GetPileupSummaries.tumor | GetPileupSummaries | 2.5 | 0.1 |
+| shard2.Mutect2 | Mutect2 | 5.7 | 0.7 |
+| shard2.GetPileupSummaries.tumor | GetPileupSummaries | 2.6 | 0.1 |
+| shard3.Mutect2 | Mutect2 | 5.6 | 0.7 |
+| shard3.GetPileupSummaries.tumor | GetPileupSummaries | 2.7 | 0.1 |
+| MergeVcfs | MergeVcfs | 1.6 | 0.0 |
+| GatherBamFiles | GatherBamFiles | 1.5 | 0.0 |
+| SortSam | SortSam | 1.9 | 0.1 |
+| BuildBamIndex | BuildBamIndex | 1.7 | 0.0 |
+| MergeMutectStats | MergeMutectStats | 1.5 | 0.0 |
+| GatherPileupSummaries.tumor | GatherPileupSummaries | 1.5 | 0.0 |
+| CalculateContamination | CalculateContamination | 1.7 | 0.0 |
+| LearnReadOrientationModel | LearnReadOrientationModel | 3.6 | 0.8 |
+| FilterMutectCalls | FilterMutectCalls | 2.6 | 0.1 |
+| FilterAlignmentArtifacts | FilterAlignmentArtifacts | 2.2 | 0.0 |
+| total | | 56.2 | 4.5 |
+
+47 files, 0 different

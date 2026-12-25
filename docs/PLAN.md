@@ -18,7 +18,7 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 7 | Final pass: full re-verification on the merged build, README, benchmarks of new tools | `p3/final` | done |
 | 8 | Leftovers: FilterAlignmentArtifacts `--bam-output`/read filters/multiple `-V`, `GetNormalArtifactData --max-depth-per-sample`, Tribble `.idx`, `kr`/`ti` flow tags, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL`, streaming resources without `-L`, cloud paths | `p4/leftovers` | done, merged |
 | 9 | DRAGstr tools: `ComposeSTRTableFile`, `CalibrateDragstrModel` | `p4/dragstr` | done |
-| 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `MergeVcfs`, `MergeSamFiles`/`SortSam` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | in progress |
+| 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `GetSampleName`, `MergeVcfs`, `GatherBamFiles`/`SortSam`/`BuildBamIndex` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | done |
 | 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | not started |
 | 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | not started |
 | 13 | Final pass 2: re-verification, README, benchmarks | `p4/final` | not started |
@@ -76,6 +76,15 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
 10. **Workflow tools.** The non-Mutect2 steps of the Broad `mutect2.wdl` and mitochondria WDL, each with at least
     the arguments those WDLs use plus their common options, verified against GATK/Picard as bundled in
     GATK 4.6.1.0. Done when both WDLs can be run end to end with `mutect2-rs` only and match GATK.
+    Done: ten tools (`SplitIntervals`, `GetSampleName`, `VariantFiltration`, `LeftAlignAndTrimVariants`,
+    `SelectVariants`, Picard `MergeVcfs`, `LiftoverVcf`, `GatherBamFiles`, `SortSam`, `BuildBamIndex`); 384 tool
+    runs against the GATK jar (345 identical, 38 refused by both, 1 JEXL literal the port refuses); drivers for
+    both workflows in `benchmarks/workflows/` (10 configurations, 440 files, none different). The bamout merge of
+    the WDL is `GatherBamFiles` + `SortSam` + `BuildBamIndex`, not `MergeSamFiles`, which is not ported. Left
+    out: SAM/CRAM in the BAM tools, record validation, `SortSam` on disk, parts of JEXL and of `SelectVariants`
+    (list in `crates/m2-tools/NOTES.md`), and the alignment half of the mitochondria workflow (`RevertSam`,
+    `bwa`, `MergeBamAlignment`, `MarkDuplicates`, coverage metrics, haplochecker): the driver starts from aligned
+    BAMs, and its whole-genome chrM input is simulated.
 11. **GenomicsDB.** `GenomicsDBImport` and reading `gendb://` workspaces in `CreateSomaticPanelOfNormals`.
     GenomicsDB is MIT-licensed C++; FFI behind a cargo feature or a reader of the on-disk format, whichever
     can be verified. Done when the PoN built through GenomicsDB equals GATK's.
@@ -94,6 +103,7 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
 - DONE in stage 7: inputs whose BAMs have different sequence dictionaries (merged like `SamFileHeaderMerger`); `-RF` / `-XRF` / `-DF` in GetPileupSummaries, CollectF1R2Counts, GetNormalArtifactData; `-L` in CreateSomaticPanelOfNormals.
 - DONE in stage 8: Tribble `.idx` for uncompressed VCF output, `GetNormalArtifactData --max-depth-per-sample`, the `kr` / `ti` flow tag formats, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL` / `EXACT`, resources read on demand (tabix and Tribble index), remote inputs (`gs://`, `http(s)://`, `s3://`).
 - Left by stage 8: remote outputs, requester-pays buckets, `hdfs://`; a large resource without any index and the resource of `CreateSomaticPanelOfNormals` are still read into memory. Still not ported: GenomicsDB input. Remaining differences in what is accepted: docs/realism.md, "Open differences".
+- Left by stage 10: the alignment half of the mitochondria WDL and `PrintReads`; `MergeSamFiles`, `GatherVcfs`; SAM/CRAM and record validation in `GatherBamFiles`/`SortSam`/`BuildBamIndex`; the index Mutect2 `--bam-output` writes is still htslib's (valid, but not htsjdk's chunk boundaries; `BuildBamIndex` on the bamout gives Picard's bytes).
 - BWA is vendored from lh3/bwa branch `Apache2` (commit cb950614, Apache-2.0, the code GATK's JNI builds), behind cargo feature `bwa`.
 
 ## Rules for every stage

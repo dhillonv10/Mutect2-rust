@@ -376,3 +376,125 @@ ComposeSTRTableFile is single-threaded in both programs.
 
 Tests: `crates/mutect2-rs/tests/dragstr.rs` (3 tables, 4 calibrations and the chain into Mutect2 on the mini
 reference, against the GATK files of `tests/data/dragstr`, 0.5 MB); unit tests in the three modules.
+
+## Workflow tools (stage 10)
+
+The steps of the Broad `mutect2.wdl` and of the mitochondria WDLs (`scripts/mutect2_wdl`, `scripts/mitochondria_m2_wdl`
+of GATK 4.6.1.0) that are not Mutect2 tools. Sources: GATK 4.6.1.0, and Picard 3.3.0 / htsjdk 4.1.3 as bundled in
+the GATK jar.
+
+| Tool | File | Java |
+|---|---|---|
+| `SplitIntervals` | `split_intervals.rs` | `SplitIntervals`, `IntervalUtils.scatter*`, Picard `IntervalListScatterer` and its five modes |
+| `MergeVcfs` | `merge_vcfs.rs` | Picard `MergeVcfs`, htsjdk `VCFUtils.smartMergeHeaders`, `MergingIterator`, `VariantContextComparator` |
+| `VariantFiltration` | `variant_filtration.rs`, `vjexl.rs`, `vcfrt.rs` (the htsjdk VCF round trip) | `VariantFiltration`, `JexlMissingValueTreatment`, htsjdk `JEXLMap`, `VariantContextUtils` |
+| `LeftAlignAndTrimVariants` | `left_align.rs` | `LeftAlignAndTrimVariants`, `GATKVariantContextUtils.splitVariantContextToBiallelics` / `splitSomaticVariantContextToBiallelics`, `AlignmentUtils.leftAlignIndels` |
+| `SelectVariants` | `select_variants.rs` | `SelectVariants`, `AlleleSubsettingUtils`, `VariantContextUtils.calculateChromosomeCounts` |
+| `LiftoverVcf` | `liftover_vcf.rs` | Picard `LiftoverVcf`, `LiftoverUtils`, htsjdk `LiftOver`, `Chain`, `OverlapDetector` |
+| `GatherBamFiles`, `SortSam`, `BuildBamIndex` | `sam_tools.rs` | Picard tools of those names, htsjdk `BamFileIoUtils.gatherWithBlockCopying`, `SAMTextHeaderCodec`, `BAMRecordCodec`, `SAMRecordCoordinateComparator`, `SAMRecordQueryNameComparator`, `BAMIndexer`, `BinningIndexBuilder` |
+| `GetSampleName` | `mutect2-rs/src/tools_cmd.rs` | `GetSampleName`, `URLEncoder` |
+
+### How the output is made to match
+
+* **VCF round trip.** GATK and Picard decode a record and write it again. The port keeps the genotype columns
+  verbatim when htsjdk would (genotypes untouched and the header's sample names sorted), and re-encodes them
+  otherwise: FORMAT keys sorted with GT first, trailing missing values trimmed, GQ capped at 99. Alleles are
+  upper-cased, QUAL is `%.2f` without a trailing `.00`, filters and INFO keys are sorted. Header lines are written
+  in htsjdk's order (`merged_sorted_header`).
+* **Picard header order.** `MergeVcfs` and `LiftoverVcf` build the header through `VCFUtils.smartMergeHeaders` and a
+  `HashSet`; lines with the same key that are not INFO/FILTER/FORMAT/contig lines (`##source`,
+  `##GATKCommandLine`) collapse to one, the first in sorted order.
+* **Complete headers.** Picard's writers refuse a key that has no header line (`IllegalStateException: Key X found
+  in VariantContext field INFO ... but this key isn't defined in the VCFHeader`); the port stops with the same
+  message. GATK's writers do not, and neither does the port for the GATK tools.
+* **JEXL.** `vjexl.rs` is an interpreter for the part of JEXL 2 that filter expressions use (list in
+  `VariantFiltration --help`). Comparisons follow JEXL's coercions (a string that parses as a number compares as
+  a number, integer against floating point, lists compared element-wise where JEXL does). A missing value or a
+  failing coercion is "missing" in `VariantFiltration` (`--missing-values-evaluate-as-failing` decides) and a
+  user error in `SelectVariants` (`Invalid JEXL expression detected for select-N`), as in GATK.
+  Not supported, each refused with an error that names it: `=~` and `!~`, the ternary operator, `empty()` and
+  `size()`, bitwise operators, `ALLELES`, the `h` / `b` (BigInteger / BigDecimal) literal suffixes, methods not
+  in the list. GATK evaluates `DP > 400h`; the port refuses it.
+* **`SelectVariants -select-random-fraction`** uses GATK's seeded generator (`m2-math` `JavaRandom`), so the same
+  records are chosen. `--remove-fraction-genotypes` draws from an unseeded generator in GATK and is not ported.
+* **`LiftoverVcf`.** One chain has to cover `LIFTOVER_MIN_MATCH` of the reference span, two chains that do make
+  the record `NoTarget`. Lifted records that had no filter are written `PASS` (Picard sets an empty filter set);
+  a rejected record keeps its filters and gets the reason added. `##reference=file:` carries the path as given,
+  made absolute and not normalised. The reference bases are compared in their original case in the left-align
+  step, as Picard does. The output is sorted stably by (index of the contig in the target dictionary, position).
+  `WRITE_ORIGINAL_ALLELES=true` without `WRITE_ORIGINAL_POSITION=true` fails in Picard (no header line for
+  `OriginalAlleles`); the port fails the same way.
+* **BAM tools.** A record is copied byte for byte except for what `BAMRecordCodec.encode` recomputes (the bin).
+  The header text goes through a port of `SAMTextHeaderCodec` (`@HD` first with `VN` first and the sort order
+  set, then `@SQ`, `@RG`, `@PG`, `@CO`; invalid lines dropped as htsjdk drops them under LENIENT). Sorting is
+  stable with htsjdk's comparators. `GatherBamFiles` copies BGZF blocks: the first file without its terminator,
+  of every other file the rest of the block that holds its first record recompressed and the following blocks
+  as they are. The `.bai` writer follows `BAMIndexer` (chunks joined when they touch or lie in the same block,
+  the linear index, the metadata pseudo-bin 37450, the count of reads without coordinates). `BuildBamIndex`
+  writes `x.bai` into the working directory when no `OUTPUT` is given and demands `SO:coordinate`, as Picard.
+
+### Verification against GATK 4.6.1.0 / Picard 3.3.0
+
+Each run executes the tool from the GATK jar and `mutect2-rs` with the same arguments and compares every output
+file: VCFs line by line without the `##...CommandLine` lines, Tribble indexes without the path and time stamp
+of the indexed file (and only when the two VCFs have the same size), interval lists and tables byte for byte,
+BAMs as the whole uncompressed stream (header text, dictionary, every byte of every record). "Both stop" means
+both programs refuse the input with the same cause. The runs were made when each tool was finished; the
+fixtures and the workflow runs below were repeated on the final build.
+
+| Tool | Runs | Identical | Both stop | Inputs |
+|---|--:|--:|--:|---|
+| `SplitIntervals` | 44 | 41 | 3 | all five modes with scatter counts 1, 2, 3, 5 and 12, with and without `-L`, interval lists and the other options of the tool; every file of the output directory compared byte for byte. 17 earlier runs whose outputs were not kept were identical or both-stop as well |
+| `MergeVcfs` | 10 | 10 | 0 | scattered Mutect2 shards (the WDL command, plain and `.vcf.gz`), synthetic multi-sample inputs, inputs with different header lines; 4,453 records |
+| `VariantFiltration` | 143 | 129 | 14 | the mitochondria WDL command; masks (BED, VCF, extension, `--filter-not-in-mask`), clusters, allele-specific filters, genotype filters, `--set-filtered-genotype-to-no-call`, `--invalidate-previous-filters`, 87 runs over JEXL expressions; chrM and HCC1143 Mutect2 calls and synthetic multi-sample VCFs |
+| `LeftAlignAndTrimVariants` | 48 | 44 | 4 | the WDL command; with and without splitting, trimming, `--keep-original-ac`, `--max-indel-length`, `--max-leading-bases`; Mutect2 and germline-style multi-allelic records, synthetic indels in repeats; 16,295 records |
+| `SelectVariants` | 73 | 65 | 8 | the three WDL commands (87,992 gnomAD records through `-L`, 2,254 through `-select`), 12 option sets on 2 Mutect2 VCFs, 11 on 3 multi-sample VCFs |
+| `LiftoverVcf` | 22 | 19 | 3 | the WDL command (shifted chrM back), two synthetic builds with reverse-strand chains, swapped REF/ALT, straddling indels, missing contigs, every option; 87,992 gnomAD records through a chain (29,819 lifted, 58,173 rejected). Lifted file, reject file and index compared |
+| `GatherBamFiles` | 6 | 6 | 0 | 2-4 Mutect2 bamouts, a list file, `CREATE_INDEX`, two copies of a 3.5 MB BAM |
+| `SortSam` | 23 | 20 | 3 | coordinate and queryname order, `CREATE_INDEX`, `CREATE_MD5_FILE`; gathered bamouts, chrM BAMs, DREAM BAMs, a 135 MB exome BAM with unmapped reads (1,604,108 records, both orders) |
+| `BuildBamIndex` | 9 | 6 | 3 | the same BAMs; index bytes identical to Picard's. Unsorted and queryname-sorted input refused by both |
+| `GetSampleName` | 5 | 5 | 0 | one and two BAMs, `-encode` with a sample name that contains a space |
+
+One more `VariantFiltration` run is not in the table: the expression `DP > 400h`, which GATK evaluates and the port
+refuses (see JEXL above). The index a sorting tool writes with `CREATE_INDEX=true` was checked in 8 runs by letting
+Picard `BuildBamIndex` index the BAM the port wrote: the bytes are the port's index.
+
+**Whole workflows** (`benchmarks/workflows/`): `mutect2_wdl.sh` and `mito_wdl.sh` run the commands of the WDL
+tasks in order with one engine, `compare.py` compares every file of the two runs. Ten configurations, 440 files:
+340 identical, 20 F1R2 archives equal up to histogram column order, 80 indexes not comparable as bytes in that
+run, 0 different. Details and limits (small slices; the whole-genome chrM input is simulated) are in
+`benchmarks/workflows/README.md`.
+
+Two things outside this crate changed on the way: `FilterAlignmentArtifacts`, `NuMTFilterTool` and
+`MTLowHeteroplasmyFilterTool` now honor `--add-output-vcf-command-line false` (they ignored it), and
+`GetSampleName` was added. GATK's two mitochondria tools never write a command-line header line; the port writes
+its `##Mutect2RsCommandLine` line by default and none with that argument, which gives GATK's bytes.
+
+### Not ported / not verified (stage 10)
+
+* **SAM tools read and write BAM only.** SAM and CRAM input or output is refused. Records are not validated:
+  `VALIDATION_STRINGENCY` is accepted without effect, so where Picard with its default `STRICT` stops at an
+  invalid record the port continues as with `LENIENT` (the WDL passes `LENIENT`). `SortSam` sorts in memory
+  (about 2.5 times the uncompressed BAM); `SORT_ORDER=duplicate` is not ported. The compressed bytes of an output
+  BAM differ from Picard's (another deflate implementation), so `CREATE_MD5_FILE` gives another digest.
+* `MergeSamFiles` is not ported: neither WDL calls it (the bamout merge is `GatherBamFiles`, `SortSam`,
+  `BuildBamIndex`).
+* `SelectVariants`: `--concordance`, `--discordance`, `--mendelian-violation` and `-ped`,
+  `--remove-fraction-genotypes`, `--fully-decode`, GenomicsDB input.
+* `LeftAlignAndTrimVariants --split-multi-allelics` on records with PLs and a ploidy above 2, or with the `SAC`
+  annotation.
+* `VariantFiltration` and `SelectVariants`: the JEXL constructs listed above.
+* `GatherVcfs` is not ported (the WDLs use `MergeVcfs`).
+* The mask of `VariantFiltration` is read without an index; GATK demands one.
+* Steps of the mitochondria WDL that are not ported: `PrintReads` (SubsetBamToChrM), `RevertSam`, `SamToFastq`,
+  `bwa mem`, `MergeBamAlignment`, `MarkDuplicates`, `CollectWgsMetrics`, `CollectHsMetrics`, haplochecker.
+  Of `mutect2.wdl`: Funcotator and its helper tasks. Of `mutect2_pon.wdl`: `GenomicsDBImport`.
+* Not verified: `MergeVcfs` and `LiftoverVcf` on BCF; `SplitIntervals` on a reference without a `.dict`
+  (GATK reads the `.fai` then).
+
+### Tests (stage 10)
+
+`crates/mutect2-rs/tests/workflow.rs` (7 tests) runs every tool of this stage on the fixtures in
+`crates/m2-tools/tests/data/workflow/` (inputs and the outputs of GATK 4.6.1.0 / Picard 3.3.0, about 1 MB) and
+asserts equality as in the comparisons above. Unit tests: `vjexl.rs`, `vcfrt.rs`, `liftover_vcf.rs`, `sam_tools.rs`,
+`split_intervals.rs`, `merge_vcfs.rs`.

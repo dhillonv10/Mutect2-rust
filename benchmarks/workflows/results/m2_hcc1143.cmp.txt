@@ -1,0 +1,67 @@
+IDENTICAL  artifact-priors.tar.gz: 1 members
+IDENTICAL  bamout.bai: Picard BuildBamIndex of the Rust BAM gives the Rust index
+IDENTICAL  bamout.bam: 5184393 uncompressed bytes
+IDENTICAL  filtered.vcf: 47 records, 154 header lines
+SKIPPED    filtered.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  filtering.stats: 1758 bytes
+IDENTICAL  interval-files/0000-scattered.interval_list: 328 bytes
+IDENTICAL  interval-files/0001-scattered.interval_list: 329 bytes
+IDENTICAL  interval-files/0002-scattered.interval_list: 355 bytes
+IDENTICAL  interval-files/0003-scattered.interval_list: 330 bytes
+IDENTICAL  merged.stats: 34 bytes
+IDENTICAL  realignment/filtered.vcf: 3 records, 159 header lines
+SKIPPED    realignment/filtered.vcf.idx: offsets depend on the command-line header line
+SKIPPED    shard0/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard0/bamout.bam: 1972876 uncompressed bytes
+EQUIVALENT shard0/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard0/normal_names.txt: 10 bytes
+IDENTICAL  shard0/output.vcf: 24 records, 130 header lines
+SKIPPED    shard0/output.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shard0/output.vcf.stats: 34 bytes
+SKIPPED    shard1/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard1/bamout.bam: 1121220 uncompressed bytes
+EQUIVALENT shard1/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard1/normal_names.txt: 10 bytes
+IDENTICAL  shard1/output.vcf: 4 records, 130 header lines
+SKIPPED    shard1/output.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shard1/output.vcf.stats: 34 bytes
+SKIPPED    shard2/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard2/bamout.bam: 1063937 uncompressed bytes
+EQUIVALENT shard2/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard2/normal_names.txt: 10 bytes
+IDENTICAL  shard2/output.vcf: 6 records, 130 header lines
+SKIPPED    shard2/output.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shard2/output.vcf.stats: 34 bytes
+SKIPPED    shard3/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard3/bamout.bam: 1617864 uncompressed bytes
+EQUIVALENT shard3/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard3/normal_names.txt: 10 bytes
+IDENTICAL  shard3/output.vcf: 13 records, 130 header lines
+SKIPPED    shard3/output.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shard3/output.vcf.stats: 34 bytes
+IDENTICAL  unfiltered.vcf: 47 records, 130 header lines
+SKIPPED    unfiltered.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  unsorted.out.bam: 5184393 uncompressed bytes
+
+| step | tool | GATK s | Rust s |
+|---|---|---:|---:|
+| SplitIntervals | SplitIntervals | 1.7 | 0.0 |
+| shard0.GetSampleName | GetSampleName | 1.6 | 0.0 |
+| shard0.Mutect2 | Mutect2 | 21.4 | 1.2 |
+| shard1.GetSampleName | GetSampleName | 1.7 | 0.0 |
+| shard1.Mutect2 | Mutect2 | 12.9 | 0.6 |
+| shard2.GetSampleName | GetSampleName | 1.7 | 0.0 |
+| shard2.Mutect2 | Mutect2 | 16.0 | 0.9 |
+| shard3.GetSampleName | GetSampleName | 1.7 | 0.0 |
+| shard3.Mutect2 | Mutect2 | 18.6 | 0.9 |
+| MergeVcfs | MergeVcfs | 1.6 | 0.0 |
+| GatherBamFiles | GatherBamFiles | 1.5 | 0.0 |
+| SortSam | SortSam | 1.8 | 0.1 |
+| BuildBamIndex | BuildBamIndex | 1.6 | 0.0 |
+| MergeMutectStats | MergeMutectStats | 1.5 | 0.0 |
+| LearnReadOrientationModel | LearnReadOrientationModel | 5.6 | 2.0 |
+| FilterMutectCalls | FilterMutectCalls | 2.2 | 0.2 |
+| FilterAlignmentArtifacts | FilterAlignmentArtifacts | 2.1 | 0.0 |
+| total | | 95.1 | 6.0 |
+
+44 files, 0 different

@@ -1,0 +1,90 @@
+IDENTICAL  artifact-priors.tar.gz: 1 members
+IDENTICAL  bamout.bai: Picard BuildBamIndex of the Rust BAM gives the Rust index
+IDENTICAL  bamout.bam: 896388 uncompressed bytes
+IDENTICAL  contamination.table: 83 bytes
+IDENTICAL  filtered.vcf: 14 records, 71 header lines
+SKIPPED    filtered.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  filtering.stats: 1761 bytes
+IDENTICAL  interval-files/0000-scattered.interval_list: 330 bytes
+IDENTICAL  interval-files/0001-scattered.interval_list: 330 bytes
+IDENTICAL  interval-files/0002-scattered.interval_list: 330 bytes
+IDENTICAL  interval-files/0003-scattered.interval_list: 330 bytes
+IDENTICAL  merged.stats: 33 bytes
+IDENTICAL  normal-pileups.tsv: 1037 bytes
+IDENTICAL  realignment/filtered.vcf: 12 records, 76 header lines
+SKIPPED    realignment/filtered.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  segments.table: 129 bytes
+SKIPPED    shard0/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard0/bamout.bam: 338516 uncompressed bytes
+EQUIVALENT shard0/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard0/normal-pileups.table: 365 bytes
+IDENTICAL  shard0/normal_names.txt: 31 bytes
+IDENTICAL  shard0/output.vcf: 4 records, 47 header lines
+SKIPPED    shard0/output.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shard0/output.vcf.stats: 32 bytes
+IDENTICAL  shard0/tumor-pileups.table: 369 bytes
+SKIPPED    shard1/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard1/bamout.bam: 245477 uncompressed bytes
+EQUIVALENT shard1/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard1/normal-pileups.table: 418 bytes
+IDENTICAL  shard1/normal_names.txt: 31 bytes
+IDENTICAL  shard1/output.vcf: 4 records, 47 header lines
+SKIPPED    shard1/output.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shard1/output.vcf.stats: 32 bytes
+IDENTICAL  shard1/tumor-pileups.table: 417 bytes
+SKIPPED    shard2/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard2/bamout.bam: 106147 uncompressed bytes
+EQUIVALENT shard2/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard2/normal-pileups.table: 292 bytes
+IDENTICAL  shard2/normal_names.txt: 31 bytes
+IDENTICAL  shard2/output.vcf: 2 records, 47 header lines
+SKIPPED    shard2/output.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shard2/output.vcf.stats: 32 bytes
+IDENTICAL  shard2/tumor-pileups.table: 292 bytes
+SKIPPED    shard3/bamout.bai: index of Mutect2 --bam-output, built by htslib
+IDENTICAL  shard3/bamout.bam: 222997 uncompressed bytes
+EQUIVALENT shard3/f1r2.tar.gz: 3 members, 1 differ in histogram column order only
+IDENTICAL  shard3/normal-pileups.table: 319 bytes
+IDENTICAL  shard3/normal_names.txt: 31 bytes
+IDENTICAL  shard3/output.vcf: 4 records, 47 header lines
+SKIPPED    shard3/output.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shard3/output.vcf.stats: 32 bytes
+IDENTICAL  shard3/tumor-pileups.table: 320 bytes
+IDENTICAL  tumor-pileups.tsv: 1041 bytes
+IDENTICAL  unfiltered.vcf: 14 records, 47 header lines
+SKIPPED    unfiltered.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  unsorted.out.bam: 896388 uncompressed bytes
+
+| step | tool | GATK s | Rust s |
+|---|---|---:|---:|
+| SplitIntervals | SplitIntervals | 1.7 | 0.0 |
+| shard0.GetSampleName | GetSampleName | 1.7 | 0.0 |
+| shard0.Mutect2 | Mutect2 | 3.0 | 0.2 |
+| shard0.GetPileupSummaries.tumor | GetPileupSummaries | 2.2 | 0.1 |
+| shard0.GetPileupSummaries.normal | GetPileupSummaries | 2.1 | 0.1 |
+| shard1.GetSampleName | GetSampleName | 1.6 | 0.0 |
+| shard1.Mutect2 | Mutect2 | 2.9 | 0.2 |
+| shard1.GetPileupSummaries.tumor | GetPileupSummaries | 2.1 | 0.1 |
+| shard1.GetPileupSummaries.normal | GetPileupSummaries | 2.2 | 0.1 |
+| shard2.GetSampleName | GetSampleName | 1.7 | 0.0 |
+| shard2.Mutect2 | Mutect2 | 2.9 | 0.2 |
+| shard2.GetPileupSummaries.tumor | GetPileupSummaries | 2.2 | 0.1 |
+| shard2.GetPileupSummaries.normal | GetPileupSummaries | 2.1 | 0.1 |
+| shard3.GetSampleName | GetSampleName | 1.6 | 0.0 |
+| shard3.Mutect2 | Mutect2 | 2.9 | 0.2 |
+| shard3.GetPileupSummaries.tumor | GetPileupSummaries | 2.3 | 0.1 |
+| shard3.GetPileupSummaries.normal | GetPileupSummaries | 2.2 | 0.1 |
+| MergeVcfs | MergeVcfs | 1.6 | 0.0 |
+| GatherBamFiles | GatherBamFiles | 1.6 | 0.0 |
+| SortSam | SortSam | 1.7 | 0.0 |
+| BuildBamIndex | BuildBamIndex | 1.6 | 0.0 |
+| MergeMutectStats | MergeMutectStats | 1.5 | 0.0 |
+| GatherPileupSummaries.tumor | GatherPileupSummaries | 1.6 | 0.0 |
+| GatherPileupSummaries.normal | GatherPileupSummaries | 1.6 | 0.0 |
+| CalculateContamination | CalculateContamination | 1.6 | 0.0 |
+| LearnReadOrientationModel | LearnReadOrientationModel | 3.1 | 0.6 |
+| FilterMutectCalls | FilterMutectCalls | 2.0 | 0.1 |
+| FilterAlignmentArtifacts | FilterAlignmentArtifacts | 2.3 | 0.0 |
+| total | | 57.5 | 2.1 |
+
+56 files, 0 different

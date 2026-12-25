@@ -1,0 +1,59 @@
+IDENTICAL  blacklist.bed: 132 bytes
+IDENTICAL  blacklist.bed.idx: Tribble index
+IDENTICAL  contamination/filtered.vcf: 1061 records, 74 header lines
+IDENTICAL  contamination/filtered.vcf.filteringStats.tsv: 1852 bytes
+SKIPPED    contamination/filtered.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  contamination/sample.vcf: 1061 records, 74 header lines
+SKIPPED    contamination/sample.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  initial/filtered.vcf: 1061 records, 72 header lines
+IDENTICAL  initial/filtered.vcf.filteringStats.tsv: 1715 bytes
+SKIPPED    initial/filtered.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  initial/sample.vcf: 1061 records, 74 header lines
+SKIPPED    initial/sample.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  raw.bamout.bai: Picard BuildBamIndex of the Rust BAM gives the Rust index
+IDENTICAL  raw.bamout.bam: 25555504 uncompressed bytes
+IDENTICAL  raw.combined.stats: 33 bytes
+IDENTICAL  raw.vcf: 992 records, 45 header lines
+SKIPPED    raw.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  raw.vcf.stats: 33 bytes
+IDENTICAL  sample.final.split.vcf: 1102 records, 79 header lines
+SKIPPED    sample.final.split.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  sample.final.vcf: 1102 records, 80 header lines
+SKIPPED    sample.final.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  sample.merged.vcf: 1061 records, 48 header lines
+SKIPPED    sample.merged.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  sample.numt.vcf: 1102 records, 79 header lines
+SKIPPED    sample.numt.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  sample.rejected.vcf: 0 records, 51 header lines
+IDENTICAL  sample.shifted_back.vcf: 69 records, 48 header lines
+SKIPPED    sample.shifted_back.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shifted.raw.bamout.bai: Picard BuildBamIndex of the Rust BAM gives the Rust index
+IDENTICAL  shifted.raw.bamout.bam: 1818326 uncompressed bytes
+IDENTICAL  shifted.raw.vcf: 69 records, 45 header lines
+SKIPPED    shifted.raw.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  shifted.raw.vcf.stats: 32 bytes
+IDENTICAL  split.vcf: 1102 records, 79 header lines
+SKIPPED    split.vcf.idx: offsets depend on the command-line header line
+IDENTICAL  splitAndPassOnly.vcf: 563 records, 78 header lines
+SKIPPED    splitAndPassOnly.vcf.idx: offsets depend on the command-line header line
+
+| step | tool | GATK s | Rust s |
+|---|---|---:|---:|
+| CallMt | Mutect2 | 42.2 | 12.0 |
+| CallShiftedMt | Mutect2 | 7.5 | 1.6 |
+| LiftoverVcf | LiftoverVcf | 1.8 | 0.0 |
+| MergeVcfs | MergeVcfs | 1.7 | 0.0 |
+| MergeMutectStats | MergeMutectStats | 1.6 | 0.0 |
+| IndexFeatureFile | IndexFeatureFile | 1.7 | 0.0 |
+| InitialFilter.FilterMutectCalls | FilterMutectCalls | 3.1 | 0.5 |
+| InitialFilter.VariantFiltration | VariantFiltration | 2.0 | 0.0 |
+| LeftAlignAndTrimVariants | LeftAlignAndTrimVariants | 2.0 | 0.0 |
+| SelectVariants | SelectVariants | 2.0 | 0.0 |
+| FilterContamination.FilterMutectCalls | FilterMutectCalls | 3.0 | 0.1 |
+| FilterContamination.VariantFiltration | VariantFiltration | 2.1 | 0.0 |
+| SplitMultiAllelicSites | LeftAlignAndTrimVariants | 2.1 | 0.0 |
+| NuMTFilterTool | NuMTFilterTool | 2.2 | 0.0 |
+| MTLowHeteroplasmyFilterTool | MTLowHeteroplasmyFilterTool | 2.1 | 0.0 |
+| total | | 77.4 | 14.3 |
+
+38 files, 0 different

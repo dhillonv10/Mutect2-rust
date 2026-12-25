@@ -1,0 +1,59 @@
+IDENTICAL  blacklist.bed: 132 bytes
+IDENTICAL  blacklist.bed.idx: Tribble index
+IDENTICAL  contamination/filtered.vcf: 1061 records, 71 header lines
+IDENTICAL  contamination/filtered.vcf.filteringStats.tsv: 1822 bytes
+IDENTICAL  contamination/filtered.vcf.idx: Tribble index
+IDENTICAL  contamination/sample.vcf: 1061 records, 71 header lines
+IDENTICAL  contamination/sample.vcf.idx: Tribble index
+IDENTICAL  initial/filtered.vcf: 1061 records, 70 header lines
+IDENTICAL  initial/filtered.vcf.filteringStats.tsv: 1715 bytes
+IDENTICAL  initial/filtered.vcf.idx: Tribble index
+IDENTICAL  initial/sample.vcf: 1061 records, 71 header lines
+IDENTICAL  initial/sample.vcf.idx: Tribble index
+IDENTICAL  raw.bamout.bai: Picard BuildBamIndex of the Rust BAM gives the Rust index
+IDENTICAL  raw.bamout.bam: 25555504 uncompressed bytes
+IDENTICAL  raw.combined.stats: 33 bytes
+IDENTICAL  raw.vcf: 992 records, 44 header lines
+IDENTICAL  raw.vcf.idx: Tribble index
+IDENTICAL  raw.vcf.stats: 33 bytes
+IDENTICAL  sample.final.split.vcf: 1102 records, 77 header lines
+IDENTICAL  sample.final.split.vcf.idx: Tribble index
+IDENTICAL  sample.final.vcf: 1102 records, 78 header lines
+IDENTICAL  sample.final.vcf.idx: Tribble index
+IDENTICAL  sample.merged.vcf: 1061 records, 47 header lines
+IDENTICAL  sample.merged.vcf.idx: Tribble index
+IDENTICAL  sample.numt.vcf: 1102 records, 77 header lines
+IDENTICAL  sample.numt.vcf.idx: Tribble index
+IDENTICAL  sample.rejected.vcf: 0 records, 50 header lines
+IDENTICAL  sample.shifted_back.vcf: 69 records, 47 header lines
+IDENTICAL  sample.shifted_back.vcf.idx: Tribble index
+IDENTICAL  shifted.raw.bamout.bai: Picard BuildBamIndex of the Rust BAM gives the Rust index
+IDENTICAL  shifted.raw.bamout.bam: 1818326 uncompressed bytes
+IDENTICAL  shifted.raw.vcf: 69 records, 44 header lines
+IDENTICAL  shifted.raw.vcf.idx: Tribble index
+IDENTICAL  shifted.raw.vcf.stats: 32 bytes
+IDENTICAL  split.vcf: 1102 records, 77 header lines
+IDENTICAL  split.vcf.idx: Tribble index
+IDENTICAL  splitAndPassOnly.vcf: 563 records, 76 header lines
+IDENTICAL  splitAndPassOnly.vcf.idx: Tribble index
+
+| step | tool | GATK s | Rust s |
+|---|---|---:|---:|
+| CallMt | Mutect2 | 39.9 | 11.9 |
+| CallShiftedMt | Mutect2 | 6.7 | 1.6 |
+| LiftoverVcf | LiftoverVcf | 1.6 | 0.0 |
+| MergeVcfs | MergeVcfs | 1.7 | 0.0 |
+| MergeMutectStats | MergeMutectStats | 1.6 | 0.0 |
+| IndexFeatureFile | IndexFeatureFile | 1.6 | 0.0 |
+| InitialFilter.FilterMutectCalls | FilterMutectCalls | 2.9 | 0.6 |
+| InitialFilter.VariantFiltration | VariantFiltration | 2.0 | 0.0 |
+| LeftAlignAndTrimVariants | LeftAlignAndTrimVariants | 1.9 | 0.0 |
+| SelectVariants | SelectVariants | 1.8 | 0.0 |
+| FilterContamination.FilterMutectCalls | FilterMutectCalls | 2.8 | 0.2 |
+| FilterContamination.VariantFiltration | VariantFiltration | 2.0 | 0.0 |
+| SplitMultiAllelicSites | LeftAlignAndTrimVariants | 2.0 | 0.0 |
+| NuMTFilterTool | NuMTFilterTool | 1.9 | 0.0 |
+| MTLowHeteroplasmyFilterTool | MTLowHeteroplasmyFilterTool | 1.8 | 0.0 |
+| total | | 72.3 | 14.4 |
+
+38 files, 0 different
