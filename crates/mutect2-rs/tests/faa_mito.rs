@@ -231,3 +231,24 @@ fn mitochondria_chain() {
     same_body(&last, "mito/expected_chain.body.vcf");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// `--add-output-vcf-command-line false`: no `##Mutect2RsCommandLine` line (GATK's two mitochondria tools never write
+/// a command-line line, so this is exactly its header).
+#[test]
+fn mito_tools_without_command_line() {
+    let d = scratch("mito_nocl");
+    let out = p(&d, "o.vcf");
+    for tool in [&["NuMTFilterTool", "--autosomal-coverage", "5.5"][..], &["MTLowHeteroplasmyFilterTool"][..]] {
+        let mut args: Vec<&str> = tool.to_vec();
+        args.extend(["-V", "IN", "-O", &out, "--quiet"]);
+        let input = data("mito/mito_filtered.vcf");
+        let args: Vec<&str> = args.iter().map(|a| if *a == "IN" { input.as_str() } else { *a }).collect();
+        run(&args);
+        assert!(std::fs::read_to_string(&out).unwrap().contains("##Mutect2RsCommandLine=<ID="));
+        let mut without = args.clone();
+        without.extend(["--add-output-vcf-command-line", "false"]);
+        run(&without);
+        assert!(!std::fs::read_to_string(&out).unwrap().contains("##Mutect2RsCommandLine=<ID="));
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

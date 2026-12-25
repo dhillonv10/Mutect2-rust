@@ -202,7 +202,11 @@ pub fn filter_alignment_artifacts(argv: &[String]) -> Res<()> {
         }
         None => None,
     };
-    let summary = run_filter_alignment_artifacts(&vcfs, &mut reader, &header, &params, &ref_dict.names, &index, &a, &[cmdline], Path::new(&output), bamout.as_mut()).map_err(|e| e.to_string())?;
+    // --add-output-vcf-command-line false: neither the command line nor ##source, as in GATK
+    let with_command_line = crate::out_cmd::OutOpts::from_env().vcf_command_line;
+    a.source_line = with_command_line;
+    let extra: Vec<String> = if with_command_line { vec![cmdline] } else { Vec::new() };
+    let summary = run_filter_alignment_artifacts(&vcfs, &mut reader, &header, &params, &ref_dict.names, &index, &a, &extra, Path::new(&output), bamout.as_mut()).map_err(|e| e.to_string())?;
     let bam_records = match bamout {
         Some(b) => Some(b.finish().map_err(|e| e.to_string())?),
         None => None,
@@ -312,10 +316,12 @@ pub fn mito_tool(argv: &[String], numt: bool) -> Res<()> {
     let output = output.ok_or_else(|| format!("-O is required\n\n{usage}"))?;
     let input = m2_filter::vcf::read_vcf(Path::new(&variant)).map_err(|e| e.to_string())?;
     let cmdline = format!("##Mutect2RsCommandLine=<ID={name},Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'"));
+    // GATK's two tools write no command-line line at all: --add-output-vcf-command-line false gives exactly its header
+    let extra: Vec<String> = if crate::out_cmd::OutOpts::from_env().vcf_command_line { vec![cmdline] } else { Vec::new() };
     let summary = if numt {
-        m2_mito::run_numt_filter(&input, coverage, copies, &[cmdline], Path::new(&output))
+        m2_mito::run_numt_filter(&input, coverage, copies, &extra, Path::new(&output))
     } else {
-        m2_mito::run_low_heteroplasmy_filter(&input, max_low_hets, &[cmdline], Path::new(&output))
+        m2_mito::run_low_heteroplasmy_filter(&input, max_low_hets, &extra, Path::new(&output))
     }
     .map_err(|e| e.to_string())?;
     finish_output(&out_opts, &output, reference.as_deref())?;

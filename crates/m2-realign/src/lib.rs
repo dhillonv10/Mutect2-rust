@@ -31,6 +31,8 @@ const ASSEMBLY_PADDING: i64 = 50;
 /// Arguments of the tool with GATK's defaults.
 #[derive(Clone, Debug)]
 pub struct FaaArgs {
+    /// write `##source=FilterAlignmentArtifacts` (GATK omits it with `--add-output-vcf-command-line false`)
+    pub source_line: bool,
     /// `--indel-start-tolerance` (5)
     pub indel_start_tolerance: i32,
     /// `--dont-skip-filtered-variants`
@@ -62,6 +64,7 @@ pub struct FaaArgs {
 impl Default for FaaArgs {
     fn default() -> Self {
         FaaArgs {
+            source_line: true,
             indel_start_tolerance: 5,
             dont_skip_filtered_variants: false,
             max_reasonable_fragment_length: 100_000,
@@ -274,7 +277,9 @@ pub fn run_filter_alignment_artifacts(
     aligner.set_flag(MEM_F_ALL);
 
     let mut add: Vec<String> = HEADER_LINES.iter().map(|s| s.to_string()).collect();
-    add.push("##source=FilterAlignmentArtifacts".to_string());
+    if args.source_line {
+        add.push("##source=FilterAlignmentArtifacts".to_string());
+    }
     add.extend(extra_header_lines.iter().cloned());
     // one -V: the header of the file; several: the merged header, which has no samples (the records keep their
     // genotype columns, as htsjdk writes the unparsed genotypes of a lazily decoded record)
