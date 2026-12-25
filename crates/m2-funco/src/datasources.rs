@@ -52,6 +52,7 @@ pub enum Factory {
     Vcf(VcfFactory),
     Simple(SimpleXsv),
     Locatable(LocatableXsv),
+    Cosmic(Box<crate::cosmic::CosmicFactory>),
 }
 
 impl Factory {
@@ -65,6 +66,7 @@ impl Factory {
             Factory::Vcf(f) => &f.name,
             Factory::Simple(f) => &f.name,
             Factory::Locatable(f) => &f.name,
+            Factory::Cosmic(f) => &f.name,
         }
     }
 
@@ -74,6 +76,7 @@ impl Factory {
             Factory::Vcf(f) => format!("{} {}", f.name, f.version),
             Factory::Simple(f) => format!("{} {}", f.name, f.version),
             Factory::Locatable(f) => format!("{} {}", f.name, f.version),
+            Factory::Cosmic(f) => format!("{} {}", f.name, f.version),
         }
     }
 
@@ -83,6 +86,7 @@ impl Factory {
             Factory::Vcf(f) => f.supported_fields(),
             Factory::Simple(f) => f.supported_fields(),
             Factory::Locatable(f) => f.supported_fields(),
+            Factory::Cosmic(f) => f.supported_fields(),
         }
     }
 
@@ -103,6 +107,7 @@ impl Factory {
             Factory::Vcf(f) => f.overrides = mine,
             Factory::Simple(f) => f.overrides = mine,
             Factory::Locatable(f) => f.overrides = mine,
+            Factory::Cosmic(f) => f.overrides = mine,
         }
     }
 
@@ -120,6 +125,7 @@ impl Factory {
             Factory::Vcf(f) => f.create_funcotations(v),
             Factory::Simple(f) => f.create_funcotations(v, gencode),
             Factory::Locatable(f) => f.create_funcotations(v),
+            Factory::Cosmic(f) => f.create_funcotations(v, gencode),
         }
     }
 }
@@ -262,7 +268,7 @@ pub fn load(ref_version: &str, directories: &[String], a: &FactoryArgs) -> FRes<
                 Factory::Simple(SimpleXsv::new(get("name"), &src, get("version"), get("xsv_delimiter"), col, key, get("xsv_permissive_cols").eq_ignore_ascii_case("true"))?)
             }
             "locatablexsv" => Factory::Locatable(LocatableXsv::new(props, &src, get("version"), is_b37)?),
-            "cosmic" => return Err(FErr::Fatal(format!("data source {} ({}): COSMIC (sqlite) data sources are not ported; remove the directory from the data sources to run without it", get("name"), config.display()))),
+            "cosmic" => Factory::Cosmic(Box::new(crate::cosmic::CosmicFactory::new(&src, get("version"))?)),
             other => return Err(FErr::Fatal(format!("org.broadinstitute.hellbender.exceptions.GATKException: Unknown type of DataSourceFuncotationFactory encountered: {other}"))),
         };
         f.set_overrides(&a.overrides);

@@ -7,6 +7,7 @@
 //! `datasources` (`DataSourceUtils`), `engine` (`FuncotatorEngine`), `vcf_out` / `maf_out` (the renderers).
 
 pub mod aa;
+pub mod cosmic;
 pub mod datasources;
 pub mod engine;
 pub mod fasta;
@@ -16,6 +17,7 @@ pub mod gtf;
 pub mod maf_out;
 pub mod maf_tables;
 pub mod props;
+pub mod sqlite;
 pub mod variant;
 pub mod vcf_out;
 pub mod vcfds;

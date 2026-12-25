@@ -1,7 +1,8 @@
 //! `Funcotator` against outputs of GATK 4.6.1.0.
 //!
 //! Fixture: `tests/data/funcotator`: the PIK3CA region of GRCh37 chr3 moved to the start of a 105 kb contig, with
-//! a GENCODE, a VCF, two simple XSV and a locatable XSV data source made from GATK's Funcotator test data, and
+//! a GENCODE, a VCF, two simple XSV and a locatable XSV data source made from GATK's Funcotator test data, a
+//! COSMIC SQLite database made with Python's `sqlite3`, and
 //! the files GATK wrote for `in.vcf` (`expected_*`, run with `--add-output-vcf-command-line false`). Every
 //! comparison is byte for byte (the MAF files with the date of their header masked as `D`).
 
