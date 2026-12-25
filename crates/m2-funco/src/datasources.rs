@@ -159,6 +159,55 @@ fn resolve(file: &str, config: &Path) -> PathBuf {
     }
 }
 
+/// `logDataSourcesInfo`: the version check of `MANIFEST.txt`. GATK reads the groups of
+/// `Version:\s+(\d+)\.(\d+)\.hg(\d+)\.(\d\d\d\d)(\d\d)(\d\d)(.*)` as major, minor, year, month, day: the
+/// reference number is its year and the year its month, so the date is never valid and its exception only
+/// logs a warning. What is left of the check is the range of the major and minor numbers (1.6 to 1.8); a
+/// manifest with a version line of the older format is not checked at all.
+fn manifest_version_check(top: &Path) -> FRes<()> {
+    let Ok(text) = std::fs::read_to_string(top.join("MANIFEST.txt")) else { return Ok(()) };
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("Version:") else { continue };
+        let t = rest.trim_start_matches([' ', '\t', '\n', '\u{b}', '\u{c}', '\r']);
+        if t.len() == rest.len() {
+            continue;
+        }
+        let digits = |s: &str| s.bytes().take_while(|b| b.is_ascii_digit()).count();
+        let parsed = (|| {
+            let a = digits(t);
+            let r1 = t[a..].strip_prefix('.')?;
+            let b = digits(r1);
+            let r2 = r1[b..].strip_prefix(".hg")?;
+            let c = digits(r2);
+            let r3 = r2[c..].strip_prefix('.')?;
+            if a == 0 || b == 0 || c == 0 || digits(r3) < 8 {
+                return None;
+            }
+            Some((&t[..a], &r1[..b], &r2[..c], &r3[..4], &r3[4..6], &r3[6..8]))
+        })();
+        // the first line that matches is the version; a line that does not match is skipped with a warning
+        let Some((major, minor, year, month, day, decorator)) = parsed else { continue };
+        let (Ok(major), Ok(minor), Ok(year), Ok(month), Ok(day)) = (major.parse::<i32>(), minor.parse::<i32>(), year.parse::<i32>(), month.parse::<i32>(), day.parse::<i32>()) else { return Ok(()) };
+        let mut ok = major == 1 && (6..=8).contains(&minor);
+        if ok {
+            let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+            let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+            if !(1..=12).contains(&month) || day < 1 || day > days[(month - 1) as usize] {
+                // java.time.DateTimeException, caught and logged
+                return Ok(());
+            }
+            ok = (year, month, day) >= (2019, 1, 24) && (year, month, day) <= (2023, 9, 8);
+        }
+        if !ok {
+            return Err(user(format!(
+                "ERROR: Given data source path is too old or too new!  \n       Minimum required version is: v1.6.20190124\n       Maximum allowed version is:  v1.8.hg38.20230908\n       Yours:                       {major}.{minor}.{year}{month}{day}{decorator}\n       You must download a compatible version of the data sources from the Broad Institute FTP site: ftp://gsapubftp-anonymous@ftp.broadinstitute.org/bundle/funcotator/\n       or the Broad Institute Google Bucket: gs://broad-public-datasets/funcotator/\n"
+            )));
+        }
+        return Ok(());
+    }
+    Ok(())
+}
+
 /// `getAndValidateDataSourcesFromPaths` and `createDataSourceFuncotationFactoriesForDataSources`; the factories are
 /// in the order of `datasourceComparator`.
 pub fn load(ref_version: &str, directories: &[String], a: &FactoryArgs) -> FRes<Vec<Factory>> {
@@ -173,6 +222,7 @@ pub fn load(ref_version: &str, directories: &[String], a: &FactoryArgs) -> FRes<
         if !top.is_dir() {
             return Err(user(format!("ERROR: Given data source path is not a valid directory: {}", m2_tools::tribble_index::java_file_uri(top))));
         }
+        manifest_version_check(top)?;
         for source in dirs_of(top)? {
             let dir = source.join(ref_version);
             if !dir.is_dir() {
@@ -281,4 +331,31 @@ pub fn load(ref_version: &str, directories: &[String], a: &FactoryArgs) -> FRes<
     }
     factories.sort_by(|x, y| y.is_gencode().cmp(&x.is_gencode()).then_with(|| m2_tools::vcfrt::java_cmp(&x.info_string(), &y.info_string())));
     Ok(factories)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The outcomes of GATK 4.6.1.0 for these manifests.
+    #[test]
+    fn manifest_versions() {
+        let d = std::env::temp_dir().join(format!("m2-funco-manifest-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let check = |version: &str| {
+            std::fs::write(d.join("MANIFEST.txt"), format!("Version: garbage\n{version}\nSource: ftp://x\n")).unwrap();
+            manifest_version_check(&d)
+        };
+        for ok in ["Version: 1.7.hg38.20230908s", "Version: 1.4.20180615", "Version:1.5.hg19.20200101", "Version: 1.7.hg2020.00120505"] {
+            assert!(check(ok).is_ok(), "{ok}");
+        }
+        for bad in ["Version: 2.7.hg19.20200101", "Version:  1.5.hg19.20200101 x"] {
+            assert!(check(bad).is_err(), "{bad}");
+        }
+        match check("Version: 1.9.hg19.20240101s") {
+            Err(FErr::Fatal(m)) => assert!(m.contains("Yours:                       1.9.192024101\n"), "{m}"),
+            _ => panic!("a version 1.9 must be refused"),
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
