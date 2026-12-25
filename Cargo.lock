@@ -441,6 +441,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "m2-funco"
+version = "0.1.0"
+dependencies = [
+ "m2-filter",
+ "m2-tools",
+ "rust-htslib",
+]
+
+[[package]]
 name = "m2-gdb"
 version = "0.1.0"
 dependencies = [
@@ -547,6 +556,7 @@ dependencies = [
  "m2-bwa",
  "m2-core",
  "m2-filter",
+ "m2-funco",
  "m2-genotype",
  "m2-likelihood",
  "m2-math",

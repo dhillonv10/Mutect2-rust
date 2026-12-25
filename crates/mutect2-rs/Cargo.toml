@@ -19,6 +19,7 @@ m2-refconf = { path = "../m2-refconf" }
 m2-bamout = { path = "../m2-bamout" }
 m2-filter = { path = "../m2-filter" }
 m2-tools = { path = "../m2-tools" }
+m2-funco = { path = "../m2-funco" }
 # [faa] FilterAlignmentArtifacts / BwaMemIndexImageCreator
 m2-realign = { path = "../m2-realign", default-features = false }
 m2-bwa = { path = "../m2-bwa", default-features = false }

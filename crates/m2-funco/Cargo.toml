@@ -1,0 +1,9 @@
+[package]
+name = "m2-funco"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+m2-filter = { path = "../m2-filter" }
+m2-tools = { path = "../m2-tools" }
+rust-htslib = { version = "2.0.0", default-features = false }

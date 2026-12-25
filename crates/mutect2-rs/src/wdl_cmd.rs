@@ -20,6 +20,7 @@ pub fn dispatch() -> Option<Res<()>> {
     let run: fn(&[String]) -> Res<()> = match tool.as_str() {
         "SplitIntervals" => split_intervals,
         "VariantFiltration" => return Some(variant_filtration(&crate::argv::args().skip(2).collect::<Vec<_>>())),
+        "Funcotator" => return Some(funcotator(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "LeftAlignAndTrimVariants" => return Some(left_align_and_trim(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "SelectVariants" => return Some(select_variants(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "MergeVcfs" => return Some(merge_vcfs(&crate::argv::args().skip(2).collect::<Vec<_>>())),
@@ -688,6 +689,97 @@ pub fn variant_filtration(argv: &[String]) -> Res<()> {
     w.finish(output_filter)?;
     if !w.quiet {
         eprintln!("VariantFiltration: {} records, {} filtered -> {output}", summary.records, summary.filtered);
+    }
+    Ok(())
+}
+
+const FUNCOTATOR_USAGE: &str = "mutect2-rs Funcotator - port of GATK Funcotator\n\n\
+usage: mutect2-rs Funcotator -R ref.fasta -V in.vcf -O out.vcf --output-file-format VCF --ref-version hg19|hg38 --data-sources-path DIR\n\n\
+  --data-sources-path DIR            unpacked data sources directory (repeatable): one sub-directory per source, each\n\
+                                     with <ref-version>/<name>.config; GENCODE (required), VCF, simpleXSV, locatableXSV\n\
+  --ref-version V                    the sub-directory of each data source to use (hg19, hg38, ...)\n\
+  --output-file-format VCF|MAF       VCF: a FUNCOTATION INFO field\n\
+  --transcript-selection-mode M      CANONICAL (default), BEST_EFFECT, ALL\n\
+  --transcript-list X                transcript ids to prefer (repeatable), or one file with an id per line\n\
+  --annotation-default K:V  --annotation-override K:V  --exclude-field K     (repeatable)\n\
+  --remove-filtered-variants         skip the variants with a filter\n\
+  --five-prime-flank-size N (5000)  --three-prime-flank-size N (0)  --splice-site-window-size N (2)\n\
+  --prefer-mane-transcripts          MANE_Plus_Clinical, then MANE_Select, before the basic transcripts\n\
+  --reannotate-vcf                   annotate a VCF that Funcotator already annotated\n\
+  --force-b37-to-hg19-reference-contig-conversion\n\
+  --disable-sequence-dictionary-validation   accept a VCF without contig header lines\n\
+Not ported: COSMIC (sqlite) data sources, Ensembl GTFs, data sources in a tar.gz or a bucket, segment files.\n";
+
+/// `mutect2-rs Funcotator <args>`
+pub fn funcotator(argv: &[String]) -> Res<()> {
+    use m2_funco::engine::{run, FuncoArgs, OutputFormat};
+    let mut a = FuncoArgs::default();
+    let mut w = Walker::default();
+    a.disable_sequence_dictionary_validation = {
+        let at = argv.iter().position(|k| k.starts_with('-') && k.trim_start_matches('-') == "disable-sequence-dictionary-validation");
+        at.is_some_and(|i| !argv.get(i + 1).is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "false" | "f")))
+    };
+    let mut format: Option<String> = None;
+    let mut args = walker_args(argv)?;
+    while let Some(name) = args.next_name() {
+        let name = name?;
+        if w.parse(&name, &mut args)? {
+            continue;
+        }
+        match name.as_str() {
+            "ref-version" => a.ref_version = args.val()?,
+            "data-sources-path" => a.data_sources.push(args.val()?),
+            "output-file-format" => format = Some(args.val()?),
+            "transcript-selection-mode" => {
+                let v = args.val()?;
+                a.mode = m2_funco::gencode::Mode::parse(&v).ok_or_else(|| format!("A USER ERROR has occurred: Argument transcript-selection-mode has a bad value: {v}. '{v}' is not a valid value for TranscriptSelectionMode. Allowed values are [BEST_EFFECT, CANONICAL, ALL]"))?;
+            }
+            "transcript-list" => a.transcript_list.push(args.val()?),
+            "annotation-default" => a.annotation_defaults.push(args.val()?),
+            "annotation-override" => a.annotation_overrides.push(args.val()?),
+            "exclude-field" => a.exclude_fields.push(args.val()?),
+            "remove-filtered-variants" => a.remove_filtered_variants = args.flag(),
+            "five-prime-flank-size" => a.five_prime_flank = args.num()?,
+            "three-prime-flank-size" => a.three_prime_flank = args.num()?,
+            "splice-site-window-size" => a.splice_site_window = args.num()?,
+            "prefer-mane-transcripts" => a.prefer_mane = args.flag(),
+            "reannotate-vcf" => a.reannotate_vcf = args.flag(),
+            "force-b37-to-hg19-reference-contig-conversion" => a.force_b37_to_hg19 = args.flag(),
+            "lookahead-cache-bp" | "min-num-bases-for-segment-funcotation" => {
+                args.val()?;
+            }
+            "h" | "help" => {
+                print!("{FUNCOTATOR_USAGE}{WALKER_USAGE}");
+                return Ok(());
+            }
+            o => return Err(format!("A USER ERROR has occurred: {o} is not a recognized option\n\n{FUNCOTATOR_USAGE}{WALKER_USAGE}").into()),
+        }
+    }
+    let missing = |n: &str| format!("A USER ERROR has occurred: Argument {n} was missing: Argument '{n}' is required\n\n{FUNCOTATOR_USAGE}{WALKER_USAGE}");
+    a.output_format = match format.as_deref() {
+        Some("VCF") => OutputFormat::Vcf,
+        Some("MAF") => OutputFormat::Maf,
+        Some("SEG") => return Err("A USER ERROR has occurred: This tool does not support segment annotation.  Please see `FuncotateSegments`.".into()),
+        Some(v) => return Err(format!("A USER ERROR has occurred: Argument output-file-format has a bad value: {v}. '{v}' is not a valid value for OutputFormatType. Allowed values are [VCF, MAF, SEG]").into()),
+        None => return Err(missing("output-file-format").into()),
+    };
+    if a.ref_version.is_empty() {
+        return Err(missing("ref-version").into());
+    }
+    if a.data_sources.is_empty() {
+        return Err(missing("data-sources-path").into());
+    }
+    a.reference = PathBuf::from(w.reference.clone().ok_or_else(|| missing("reference"))?);
+    a.tool_header_lines = tool_header_lines("Funcotator");
+    let (input, traversed, output_filter) = w.read(FUNCOTATOR_USAGE)?;
+    a.variant_path = w.variant.clone().unwrap();
+    let output = w.output.clone().unwrap();
+    let summary = run(&input, &|i| traversed.as_ref().is_none_or(|t| t[i]), &a, Path::new(&output)).map_err(|e| e.to_string())?;
+    if a.output_format == OutputFormat::Vcf {
+        w.finish(output_filter)?;
+    }
+    if !w.quiet {
+        eprintln!("Funcotator: {} variants, {} annotated -> {output}", summary.records, summary.written);
     }
     Ok(())
 }
