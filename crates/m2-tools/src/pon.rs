@@ -214,9 +214,9 @@ fn traversal_intervals(a: &PonArgs, contig_lines: &[String]) -> Res<Option<std::
 
 /// Runs the tool; returns (records read, records written).
 pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
-    let p = a.variants.to_string_lossy();
-    if p.starts_with("gendb://") || p.starts_with("gendb.") || a.variants.is_dir() {
-        return Err("CreateSomaticPanelOfNormals: GenomicsDB workspaces are not supported by this port. Export the workspace to a multi-sample VCF first (e.g. `gatk SelectVariants -V gendb://ws -O normals.vcf`) and pass that with -V.".into());
+    let workspace = crate::gendb::workspace_of(&a.variants);
+    if workspace.is_none() && (a.variants.to_string_lossy().starts_with("gendb.") || a.variants.is_dir()) {
+        return Err("CreateSomaticPanelOfNormals: pass a GenomicsDB workspace on the local file system as -V gendb://path (cloud workspaces, gendb.gs:// and the like, are not read).".into());
     }
     let germline = match &a.germline_resource {
         Some(g) => Some(Germline::load(g)?),
@@ -228,13 +228,12 @@ pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
     let mut header_written = false;
     let mut traversal: Option<std::collections::HashMap<String, Vec<(i64, i64)>>> = None;
     let (mut n_read, mut n_written) = (0usize, 0usize);
-    for line in open_text(&a.variants)?.lines() {
-        let line = line.map_err(|e| format!("{}: {e}", a.variants.display()))?;
+    let mut handle = |line: &str| -> Res<()> {
         if line.starts_with("##") {
             if line.starts_with("##contig=<") {
                 contigs.push(contig_line(&line));
             }
-            continue;
+            return Ok(());
         }
         if line.starts_with('#') {
             samples = line.split('\t').skip(9).map(str::to_string).collect();
@@ -254,10 +253,10 @@ pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
             }
             header_written = true;
             traversal = traversal_intervals(a, &contigs)?;
-            continue;
+            return Ok(());
         }
         if line.is_empty() {
-            continue;
+            return Ok(());
         }
         if !header_written {
             return Err(format!("{}: no #CHROM header line", a.variants.display()).into());
@@ -272,14 +271,14 @@ pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
             // the intervals of a contig are sorted and disjoint: the first one ending at or after the start decides
             let hit = t.get(f[0]).is_some_and(|iv| iv.get(iv.partition_point(|x| x.1 < start)).is_some_and(|x| x.0 <= end));
             if !hit {
-                continue;
+                return Ok(());
             }
         }
         n_read += 1;
         let alts: Vec<&str> = if f[4] == "." { Vec::new() } else { f[4].split(',').collect() };
         let n_alleles = 1 + alts.len();
         if n_alleles == 1 || (n_alleles == 2 && alts[0] == "*") {
-            continue;
+            return Ok(());
         }
         let germline_af = germline.as_ref().map_or(0.0, |g| g.af(f[0], start, end));
         // the AD of every genotype (None = !hasAD)
@@ -310,13 +309,22 @@ pub fn run_create_somatic_panel_of_normals(a: &PonArgs) -> Res<(usize, usize)> {
                 .collect()
         };
         if variant_genotypes.len() < a.min_sample_count {
-            continue;
+            return Ok(());
         }
         let fraction = variant_genotypes.len() as f64 / samples.len() as f64;
         let counts: Vec<(i32, i32)> = variant_genotypes.iter().filter_map(|ad| ad.as_ref().map(|v| (total(v) - v[0], v[0]))).collect();
         let (alpha, beta) = fit_beta(&counts);
         writeln!(out, "{}\t{}\t.\t{}\t{}\t.\t.\tBETA={},{};FRACTION={}", f[0], start, f[3], f[4], format_vcf_double(alpha), format_vcf_double(beta), format_vcf_double(fraction))?;
         n_written += 1;
+        Ok(())
+    };
+    match &workspace {
+        Some(ws) => crate::gendb::for_each_line(ws, a.reference.as_deref(), &mut handle)?,
+        None => {
+            for line in open_text(&a.variants)?.lines() {
+                handle(&line.map_err(|e| format!("{}: {e}", a.variants.display()))?)?;
+            }
+        }
     }
     if !header_written {
         return Err(format!("{}: no #CHROM header line", a.variants.display()).into());

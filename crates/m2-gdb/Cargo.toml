@@ -1,0 +1,8 @@
+[package]
+name = "m2-gdb"
+version = "0.1.0"
+edition = "2021"
+description = "Reader and writer for GenomicsDB workspaces (the TileDB sparse-array format GATK's GenomicsDBImport uses)"
+
+[dependencies]
+flate2 = "1"

@@ -11,6 +11,7 @@ m2-likelihood = { path = "../m2-likelihood" }
 m2-genotype = { path = "../m2-genotype" }
 m2-filter = { path = "../m2-filter" }
 m2-bamout = { path = "../m2-bamout" }
+m2-gdb = { path = "../m2-gdb" }
 regex = "1"
 flate2 = "1"
 rust-htslib = { version = "2.0.0", default-features = false, features = ["libdeflate", "bzip2", "lzma"] }
