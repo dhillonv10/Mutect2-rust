@@ -35,7 +35,7 @@ pub fn joint::{keep_realignments, find_joint_alignments, judge};                
 
 * **The re-assembly and likelihood step is not run.** GATK calls `assembleReads`, `computeReadLikelihoods` and
   `realignReadsToTheirBestHaplotype`, but their results only go to `--bam-output`; the unitigs are built from the
-  region's finalized reads. `--bam-output` is therefore not ported. (If GATK's assembler threw on some input, GATK
+  region's finalized reads. (`--bam-output` was not ported at first for that reason; it is since stage 8, see below.) (If GATK's assembler threw on some input, GATK
   would stop where this port continues; not observed.)
 * **Ties are not reproducible.** With two or more unitigs GATK picks "the best overlapping alignment" from a
   `HashSet<BwaMemAlignment>` and collects joint alignments in a `HashSet<List<BwaMemAlignment>>`; `BwaMemAlignment`

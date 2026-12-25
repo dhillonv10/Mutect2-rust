@@ -109,7 +109,8 @@ and `BETA` INFO fields, htsjdk number formatting, header with `##normal_sample` 
 lines of the input. Like htsjdk, an `AD` with a missing element (`10,.,6`) counts as no `AD`, and a site
 with more than two alleles counts every genotype (also no-calls) as a variant genotype.
 
-GenomicsDB workspaces are not read (`-V gendb://...` gives an error that says so). In the GATK workflow the
+*(Superseded in stage 11: `-V gendb://...` is read and `GenomicsDBImport` is a subcommand, see `crates/m2-gdb/NOTES.md`.)*
+At the time of this stage GenomicsDB workspaces were not read. In the GATK workflow the
 workspace can be exported with `gatk SelectVariants -V gendb://ws -O normals.vcf`; GATK's panel from the
 workspace and from that export are identical in all three test panels. Merging single-sample VCFs the way
 GenomicsDBImport does (spanning-deletion `*` records, `.` in `AD` of other samples' alleles) is not ported.
@@ -123,7 +124,8 @@ intervals, as for any GATK `VariantWalker`; the dictionary is that of the VCF he
 * `.tbi`: built from the finished file (`TabixIndexCreator` semantics: VCF format, bins of the UCSC scheme,
   adjacent chunks of a bin merged, 16 kb linear index with gaps filled from the left, no unplaced count).
   Run on GATK's own `.vcf.gz` files the port's index is byte-identical (after decompression) to GATK's `.tbi`.
-* An uncompressed `.vcf` gets **no Tribble `.idx`** (not ported). GATK reads unindexed VCFs when it traverses
+* *(Superseded in stage 8: an uncompressed `.vcf` now gets its Tribble `.idx`, see "Tribble index" below.)* At the
+  time of this stage an uncompressed `.vcf` got no `.idx`. GATK reads unindexed VCFs when it traverses
   them whole (`FilterMutectCalls -V`), but needs an index for resources queried by interval
   (`--germline-resource`, `--panel-of-normals`, `-L file.vcf`): use `.vcf.gz` outputs for those, or
   `gatk IndexFeatureFile`.
@@ -160,7 +162,7 @@ the contaminant at the informative (hom-alt) sites, where the two capture kits d
 
 ## Not ported / not verified
 
-* GenomicsDB input, and GenomicsDBImport-style merging, for the panel of normals.
+* *(Ported in stage 11, `crates/m2-gdb`.)* GenomicsDB input, and GenomicsDBImport-style merging, for the panel of normals.
 * `CalculateContamination`: only tables of one sample per file (what GetPileupSummaries writes).
 * GetPileupSummaries on several samples in one run agrees with GATK in the case tested (two BAMs); the
   table carries the first sample name of the header as in GATK.

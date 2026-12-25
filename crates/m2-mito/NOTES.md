@@ -32,7 +32,8 @@ pub fn add_filter(current: &str, name: &str) -> String;   // FILTER column after
   function. The 11 cases of GATK's unit test and all runs below agree; a difference is conceivable only when the
   cumulative probability hits 0.99 to within rounding.
 * `-R` is accepted and not read; no `-L`.
-* Not ported: the other steps of the mitochondria WDL that are generic GATK/Picard tools (`VariantFiltration`
+* Not in this crate: the other steps of the mitochondria WDL that are generic GATK/Picard tools; they were ported in
+  stage 10 and live in `m2-tools` (`VariantFiltration`
   with the blacklist mask, `LeftAlignAndTrimVariants --split-multi-allelics`, `SelectVariants`, liftover, merge).
 
 ## How it was tested
