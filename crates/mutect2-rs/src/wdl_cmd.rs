@@ -24,6 +24,9 @@ pub fn dispatch() -> Option<Res<()>> {
         "SelectVariants" => return Some(select_variants(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "MergeVcfs" => return Some(merge_vcfs(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         "LiftoverVcf" => return Some(liftover_vcf(&crate::argv::args().skip(2).collect::<Vec<_>>())),
+        "GatherBamFiles" => return Some(gather_bam_files(&crate::argv::args().skip(2).collect::<Vec<_>>())),
+        "SortSam" => return Some(sort_sam(&crate::argv::args().skip(2).collect::<Vec<_>>())),
+        "BuildBamIndex" => return Some(build_bam_index(&crate::argv::args().skip(2).collect::<Vec<_>>())),
         _ => return None,
     };
     Some(crate::tool_args::drop_engine_args(&crate::argv::args().skip(2).collect::<Vec<_>>()).and_then(|argv| run(&argv)))
@@ -203,6 +206,116 @@ pub fn liftover_vcf(argv: &[String]) -> Res<()> {
             eprintln!("LiftoverVcf: {} variants with a swapped REF/ALT were identified, but were not recovered (RECOVER_SWAPPED_REF_ALT)", s.swapped_ref_alt);
         }
         let _ = failed;
+    }
+    Ok(())
+}
+
+const SAM_TOOLS_NOTE: &str = "BAM files only (SAM and CRAM are not ported). Records are not validated: VALIDATION_STRINGENCY is accepted,\n\
+and where Picard with its default STRICT stops at an invalid record, this port goes on as with LENIENT.\n";
+
+const GATHER_BAM_FILES_USAGE: &str = "mutect2-rs GatherBamFiles - port of Picard GatherBamFiles (block copying)\n\n\
+usage: mutect2-rs GatherBamFiles I=a.bam I=b.bam O=gathered.bam\n\n\
+  INPUT, I=FILE                      BAM files in the order of their records, or a text file listing them; repeatable\n\
+  OUTPUT, O=FILE                     the first file followed by the records of the others (header of the first file)\n\
+  CREATE_INDEX=BOOL                  also x.bai (false)       CREATE_MD5_FILE=BOOL   also x.bam.md5 (false)\n";
+
+/// `mutect2-rs GatherBamFiles <args>`
+pub fn gather_bam_files(argv: &[String]) -> Res<()> {
+    let (mut inputs, mut output, mut index, mut md5, mut quiet) = (Vec::new(), None::<String>, false, false, false);
+    for (k, v) in picard_args(argv, &[("INPUT", "I", false), ("OUTPUT", "O", false)])? {
+        match k.as_str() {
+            "INPUT" => inputs.push(v),
+            "OUTPUT" => output = Some(v),
+            "CREATE_INDEX" => index = picard_bool(&k, &v)?,
+            "CREATE_MD5_FILE" => md5 = picard_bool(&k, &v)?,
+            "QUIET" => quiet = picard_bool(&k, &v)?,
+            "help" => {
+                print!("{GATHER_BAM_FILES_USAGE}{SAM_TOOLS_NOTE}{PICARD_COMMON_USAGE}");
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    if inputs.is_empty() {
+        return Err(format!("A USER ERROR has occurred: Argument INPUT was missing: Argument 'INPUT' is required\n\n{GATHER_BAM_FILES_USAGE}").into());
+    }
+    let output = output.ok_or_else(|| format!("A USER ERROR has occurred: Argument OUTPUT was missing: Argument 'OUTPUT' is required\n\n{GATHER_BAM_FILES_USAGE}"))?;
+    let n = m2_tools::sam_tools::run_gather_bam_files(&inputs, Path::new(&output), index, md5).map_err(boxed)?;
+    if !quiet {
+        eprintln!("GatherBamFiles: {n} files -> {output}");
+    }
+    Ok(())
+}
+
+const SORT_SAM_USAGE: &str = "mutect2-rs SortSam - port of Picard SortSam\n\n\
+usage: mutect2-rs SortSam I=in.bam O=sorted.bam SORT_ORDER=coordinate\n\n\
+  INPUT, I=FILE                      BAM file\n\
+  OUTPUT, O=FILE                     sorted BAM; records that compare equal keep their input order\n\
+  SORT_ORDER, SO=ORDER               coordinate or queryname (duplicate is not ported)\n\
+  CREATE_INDEX=BOOL                  also x.bai, for coordinate order (false)\n\
+  CREATE_MD5_FILE=BOOL               also x.bam.md5 (false)\n\
+The records are sorted in memory (Picard spills to disk after MAX_RECORDS_IN_RAM records).\n";
+
+/// `mutect2-rs SortSam <args>`
+pub fn sort_sam(argv: &[String]) -> Res<()> {
+    use m2_tools::sam_tools::SortOrder;
+    let (mut input, mut output, mut order, mut index, mut md5, mut quiet) = (None::<String>, None::<String>, None::<SortOrder>, false, false, false);
+    for (k, v) in picard_args(argv, &[("INPUT", "I", false), ("OUTPUT", "O", false), ("SORT_ORDER", "SO", false)])? {
+        match k.as_str() {
+            "INPUT" => input = Some(v),
+            "OUTPUT" => output = Some(v),
+            "SORT_ORDER" => {
+                order = Some(match v.as_str() {
+                    "coordinate" => SortOrder::Coordinate,
+                    "queryname" => SortOrder::Queryname,
+                    "duplicate" => return Err("SORT_ORDER duplicate is not ported (coordinate, queryname)".into()),
+                    o => return Err(format!("A USER ERROR has occurred: Argument SORT_ORDER has a bad value: {o} (queryname, coordinate, duplicate)").into()),
+                })
+            }
+            "CREATE_INDEX" => index = picard_bool(&k, &v)?,
+            "CREATE_MD5_FILE" => md5 = picard_bool(&k, &v)?,
+            "QUIET" => quiet = picard_bool(&k, &v)?,
+            "help" => {
+                print!("{SORT_SAM_USAGE}{SAM_TOOLS_NOTE}{PICARD_COMMON_USAGE}");
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    let required = |name: &str| format!("A USER ERROR has occurred: Argument {name} was missing: Argument '{name}' is required\n\n{SORT_SAM_USAGE}");
+    let (input, output) = (input.ok_or_else(|| required("INPUT"))?, output.ok_or_else(|| required("OUTPUT"))?);
+    let order = order.ok_or_else(|| required("SORT_ORDER"))?;
+    let n = m2_tools::sam_tools::run_sort_sam(Path::new(&input), Path::new(&output), order, index, md5).map_err(boxed)?;
+    if !quiet {
+        eprintln!("SortSam: {n} records in {} order -> {output}", order.name());
+    }
+    Ok(())
+}
+
+const BUILD_BAM_INDEX_USAGE: &str = "mutect2-rs BuildBamIndex - port of Picard BuildBamIndex\n\n\
+usage: mutect2-rs BuildBamIndex I=sorted.bam [O=sorted.bai]\n\n\
+  INPUT, I=FILE                      coordinate-sorted BAM (its header must say SO:coordinate)\n\
+  OUTPUT, O=FILE                     the index; default, as in Picard: x.bai for x.bam, in the working directory\n";
+
+/// `mutect2-rs BuildBamIndex <args>`
+pub fn build_bam_index(argv: &[String]) -> Res<()> {
+    let (mut input, mut output, mut quiet) = (None::<String>, None::<String>, false);
+    for (k, v) in picard_args(argv, &[("INPUT", "I", false), ("OUTPUT", "O", false)])? {
+        match k.as_str() {
+            "INPUT" => input = Some(v),
+            "OUTPUT" => output = Some(v),
+            "QUIET" => quiet = picard_bool(&k, &v)?,
+            "help" => {
+                print!("{BUILD_BAM_INDEX_USAGE}{SAM_TOOLS_NOTE}{PICARD_COMMON_USAGE}");
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    let input = input.ok_or_else(|| format!("A USER ERROR has occurred: Argument INPUT was missing: Argument 'INPUT' is required\n\n{BUILD_BAM_INDEX_USAGE}"))?;
+    let out = m2_tools::sam_tools::run_build_bam_index(Path::new(&input), output.as_deref().map(Path::new)).map_err(boxed)?;
+    if !quiet {
+        eprintln!("BuildBamIndex: {input} -> {}", out.display());
     }
     Ok(())
 }

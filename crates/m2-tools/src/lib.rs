@@ -16,6 +16,7 @@ pub mod liftover_vcf;
 pub mod merge_vcfs;
 pub mod pileup_summary;
 pub mod pon;
+pub mod sam_tools;
 pub mod segmenter;
 pub mod select_variants;
 pub mod split_intervals;

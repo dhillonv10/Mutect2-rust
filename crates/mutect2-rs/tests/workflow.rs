@@ -245,3 +245,34 @@ fn liftover_vcf() {
     assert!(run_err(&["LiftoverVcf", &arg("I", &synthetic), &arg("O", &p(&d, "e.vcf")), &arg("R", &tgt), &arg("C", &chain), &arg("REJECT", &p(&d, "e.rejected.vcf")), "WRITE_ORIGINAL_ALLELES=true"]).contains("Key OriginalAlleles found in VariantContext field INFO"));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// The uncompressed stream of two BAMs is the same: header text, sequences and every byte of every record (the
+/// compressed blocks differ with the deflate implementation).
+fn same_bam(got: &str, expected: &str) {
+    let (a, b) = (m2_tools::vcf_index::read_bgzf(Path::new(got)).unwrap(), m2_tools::vcf_index::read_bgzf(Path::new(expected)).unwrap());
+    assert!(a == b, "{got} differs from {expected} ({} and {} bytes uncompressed)", a.len(), b.len());
+}
+
+#[test]
+fn bamout_merge_tools() {
+    // MergeBamOuts of mutect2.wdl: GatherBamFiles, SortSam, BuildBamIndex
+    let d = scratch("bam");
+    let (s0, s2) = (fx("workflow/bam/shard0.bam"), fx("workflow/bam/shard2.bam"));
+    run(&["GatherBamFiles", "-I", &s2, "-I", &s0, "-O", &p(&d, "unsorted.out.bam"), "-R", "ref.fasta"]);
+    same_bam(&p(&d, "unsorted.out.bam"), &fx("workflow/bam/gathered.expected.bam"));
+    run(&["SortSam", "-I", &p(&d, "unsorted.out.bam"), "-O", &p(&d, "bamout.bam"), "--SORT_ORDER", "coordinate", "-VALIDATION_STRINGENCY", "LENIENT"]);
+    same_bam(&p(&d, "bamout.bam"), &fx("workflow/bam/sorted.expected.bam"));
+    // the index of the same file is the same bytes
+    run(&["BuildBamIndex", "-I", &fx("workflow/bam/sorted.expected.bam"), "-O", &p(&d, "picard.bai"), "-VALIDATION_STRINGENCY", "LENIENT"]);
+    same_bytes(&p(&d, "picard.bai"), &fx("workflow/bam/sorted.expected.bai"));
+    // SortSam CREATE_INDEX writes the index BuildBamIndex writes for its output
+    run(&["SortSam", &format!("I={s0}"), &format!("O={}", p(&d, "indexed.bam")), "SO=coordinate", "CREATE_INDEX=true", "CREATE_MD5_FILE=true"]);
+    run(&["BuildBamIndex", &format!("I={}", p(&d, "indexed.bam")), &format!("O={}", p(&d, "again.bai"))]);
+    same_bytes(&p(&d, "indexed.bai"), &p(&d, "again.bai"));
+    assert!(Path::new(&p(&d, "indexed.bam.md5")).is_file());
+    run(&["SortSam", &format!("I={s0}"), &format!("O={}", p(&d, "queryname.bam")), "SO=queryname"]);
+    same_bam(&p(&d, "queryname.bam"), &fx("workflow/bam/queryname.expected.bam"));
+    assert!(run_err(&["BuildBamIndex", &format!("I={}", p(&d, "queryname.bam")), &format!("O={}", p(&d, "e.bai"))]).contains("Input bam file must be sorted by coordinate"));
+    assert!(run_err(&["SortSam", "I=x.sam", "O=y.bam", "SO=coordinate"]).contains("only BAM files are ported"));
+    let _ = std::fs::remove_dir_all(&d);
+}

@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 // ------------------------------------------------------------------------------------------------
 
 /// htsjdk `BlockCompressedStreamConstants.DEFAULT_UNCOMPRESSED_BLOCK_SIZE`
-const BGZF_BLOCK_INPUT: usize = 64 * 1024 - (18 + 8 + 10);
-const BGZF_EOF: [u8; 28] = [0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 6, 0, 0x42, 0x43, 2, 0, 0x1b, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+pub(crate) const BGZF_BLOCK_INPUT: usize = 64 * 1024 - (18 + 8 + 10);
+pub(crate) const BGZF_EOF: [u8; 28] = [0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 6, 0, 0x42, 0x43, 2, 0, 0x1b, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-fn bgzf_block(data: &[u8]) -> io::Result<Vec<u8>> {
+pub(crate) fn bgzf_block(data: &[u8]) -> io::Result<Vec<u8>> {
     let mut enc = DeflateEncoder::new(Vec::with_capacity(data.len() / 3 + 64), Compression::new(5));
     enc.write_all(data)?;
     let deflated = enc.finish()?;
