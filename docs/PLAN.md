@@ -19,8 +19,8 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 8 | Leftovers: FilterAlignmentArtifacts `--bam-output`/read filters/multiple `-V`, `GetNormalArtifactData --max-depth-per-sample`, Tribble `.idx`, `kr`/`ti` flow tags, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL`, streaming resources without `-L`, cloud paths | `p4/leftovers` | done, merged |
 | 9 | DRAGstr tools: `ComposeSTRTableFile`, `CalibrateDragstrModel` | `p4/dragstr` | done |
 | 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `GetSampleName`, `MergeVcfs`, `GatherBamFiles`/`SortSam`/`BuildBamIndex` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | done |
-| 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | done for the panel-of-normals path (see stage 11 below) |
-| 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | not started |
+| 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | done, merged |
+| 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | in progress (VCF output first, MAF if time allows) |
 | 13 | Final pass 2: re-verification, README, benchmarks | `p4/final` | not started |
 
 Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not ported. Out of scope: the Mutect3
