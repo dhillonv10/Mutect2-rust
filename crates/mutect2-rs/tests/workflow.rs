@@ -276,3 +276,11 @@ fn bamout_merge_tools() {
     assert!(run_err(&["SortSam", "I=x.sam", "O=y.bam", "SO=coordinate"]).contains("only BAM files are ported"));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn get_sample_name() {
+    let d = scratch("gsn");
+    run(&["GetSampleName", "-R", "ref.fasta", "-I", &fx("workflow/bam/shard0.bam"), "-O", &p(&d, "names.txt"), "-encode"]);
+    same_bytes(&p(&d, "names.txt"), &fx("workflow/bam/sample_names.expected.txt"));
+    let _ = std::fs::remove_dir_all(&d);
+}

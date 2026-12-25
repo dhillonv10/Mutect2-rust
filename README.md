@@ -302,7 +302,7 @@ Each stage was ported from the GATK/htsjdk Java source and checked against the r
 | `m2-mito` | `NuMTFilterTool`, `MTLowHeteroplasmyFilterTool` | see the feature table |
 | `mutect2-rs` | the threaded command-line pipeline, the argument parser, the subcommands | end-to-end runs above |
 
-`cargo test --release --workspace` runs 262 test functions; most are fixture-driven differential tests whose expected values were produced by the GATK jar. Six more are ignored by default because they need large fixtures that are not in the repository. Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
+`cargo test --release --workspace` runs 263 test functions; most are fixture-driven differential tests whose expected values were produced by the GATK jar. Six more are ignored by default because they need large fixtures that are not in the repository. Each crate's `NOTES.md` lists what was ported, known deviations and what is unverified.
 
 ### Whole workflows
 

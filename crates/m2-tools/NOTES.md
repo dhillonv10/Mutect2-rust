@@ -494,7 +494,7 @@ its `##Mutect2RsCommandLine` line by default and none with that argument, which 
 
 ### Tests (stage 10)
 
-`crates/mutect2-rs/tests/workflow.rs` (7 tests) runs every tool of this stage on the fixtures in
+`crates/mutect2-rs/tests/workflow.rs` (8 tests) runs every tool of this stage on the fixtures in
 `crates/m2-tools/tests/data/workflow/` (inputs and the outputs of GATK 4.6.1.0 / Picard 3.3.0, about 1 MB) and
 asserts equality as in the comparisons above. Unit tests: `vjexl.rs`, `vcfrt.rs`, `liftover_vcf.rs`, `sam_tools.rs`,
 `split_intervals.rs`, `merge_vcfs.rs`.
