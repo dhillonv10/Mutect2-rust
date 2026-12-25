@@ -247,3 +247,49 @@ impl LocatableXsv {
         Ok(out)
     }
 }
+
+/// A Tribble index for the table of a locatable XSV config file, written next to the table as `<table>.idx`.
+/// GATK needs it to read the data source; this port does not. (GATK 4.6.1.0's own `IndexFeatureFile` fails on a
+/// config file: it reads the config as if it were the table.)
+pub fn write_locatable_index(config: &Path) -> FRes<std::path::PathBuf> {
+    use m2_tools::tribble_index::{index_bytes, java_file_uri, Feature, IndexKind};
+    let props = Properties::load(config)?;
+    let src = props.get("src_file").ok_or_else(|| user(format!("{}: no src_file", config.display())))?;
+    let data_path = config.parent().unwrap_or(Path::new(".")).join(src);
+    let table = LocatableXsv::new(&props, &data_path, props.get("version").unwrap_or(""), false)?;
+    let _ = table;
+    let trim = |k: &str| props.get(k).unwrap_or("").trim().to_string();
+    let col = |k: &str| trim(k).parse::<usize>().map_err(|_| user(format!("{}: {k} must be a column index", config.display())));
+    let (ci, si, ei) = (col("contig_column")?, col("start_column")?, col("end_column")?);
+    let mut delimiter = props.get("xsv_delimiter").unwrap_or("").to_string();
+    if delimiter == "\\t" {
+        delimiter = "\t".to_string();
+    }
+    let data = std::fs::read(&data_path)?;
+    let text = String::from_utf8_lossy(&data);
+    let mut owned: Vec<(String, i32, i32, i64)> = Vec::new();
+    let mut pos = 0usize;
+    let mut seen_header = false;
+    for line in text.split_inclusive('\n') {
+        let at = pos;
+        pos += line.len();
+        let l = line.trim_end_matches(['\n', '\r']);
+        if l.is_empty() || l.starts_with('#') || l.starts_with('@') {
+            continue;
+        }
+        if !seen_header {
+            seen_header = true;
+            continue;
+        }
+        let f = split_java(l, &delimiter);
+        let get = |i: usize| f.get(i).map(|s| s.as_str()).unwrap_or("");
+        let (Ok(s), Ok(e)) = (get(si).parse::<i32>(), get(ei).parse::<i32>()) else { return Err(user(format!("{}: bad start or end in: {l}", data_path.display()))) };
+        owned.push((get(ci).to_string(), s, e, at as i64));
+    }
+    let features: Vec<Feature> = owned.iter().map(|f| Feature { contig: &f.0, start: f.1, end: f.2, file_position: f.3 }).collect();
+    let ts = std::fs::metadata(&data_path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64);
+    let bytes = index_bytes(IndexKind::Dynamic, &features, data.len() as i64, &[], &java_file_uri(&data_path), data.len() as i64, ts);
+    let out = std::path::PathBuf::from(format!("{}.idx", data_path.display()));
+    std::fs::write(&out, bytes)?;
+    Ok(out)
+}

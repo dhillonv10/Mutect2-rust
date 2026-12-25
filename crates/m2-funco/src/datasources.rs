@@ -213,8 +213,9 @@ pub fn load(ref_version: &str, directories: &[String], a: &FactoryArgs) -> FRes<
                     path_ok("src_file")?;
                 }
                 "locatablexsv" => {
-                    for k in ["xsv_delimiter", "contig_column", "start_column", "end_column"] {
-                        need(k)?;
+                    need("xsv_delimiter")?;
+                    for k in ["contig_column", "start_column", "end_column"] {
+                        int_ok(k)?;
                     }
                     path_ok("src_file")?;
                 }

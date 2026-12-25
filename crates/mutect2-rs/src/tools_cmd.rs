@@ -623,7 +623,7 @@ fn boolean(k: &str, v: String) -> Res<bool> {
 
 /// `mutect2-rs IndexFeatureFile -I x.vcf.gz`: the tabix index of a block-gzipped VCF.
 pub fn index_feature_file(argv: &[String]) -> Res<()> {
-    let usage = "mutect2-rs IndexFeatureFile - index of a VCF (GATK IndexFeatureFile): a tabix index for a block-gzipped file,\na Tribble index (.idx) for an uncompressed one\n\nusage: mutect2-rs IndexFeatureFile -I calls.vcf.gz [-O calls.vcf.gz.tbi]\n       mutect2-rs IndexFeatureFile -I calls.vcf [-O calls.vcf.idx]\n";
+    let usage = "mutect2-rs IndexFeatureFile - index of a VCF (GATK IndexFeatureFile): a tabix index for a block-gzipped file,\na Tribble index (.idx) for an uncompressed one\n\nusage: mutect2-rs IndexFeatureFile -I calls.vcf.gz [-O calls.vcf.gz.tbi]\n       mutect2-rs IndexFeatureFile -I calls.vcf [-O calls.vcf.idx]\n       mutect2-rs IndexFeatureFile -I table.config    (Funcotator locatable XSV: writes <table>.idx)\n";
     let (mut input, mut output) = (None::<String>, None::<String>);
     let mut it = argv.iter().cloned();
     while let Some(k) = it.next() {
@@ -641,6 +641,16 @@ pub fn index_feature_file(argv: &[String]) -> Res<()> {
     }
     let input = input.ok_or_else(|| format!("-I is required\n\n{usage}"))?;
     let path = std::path::Path::new(&input);
+    if input.ends_with(".config") {
+        // the config file of a Funcotator locatable XSV data source: the index of its table
+        let made = m2_funco::xsv::write_locatable_index(path).map_err(|e| e.to_string())?;
+        if let Some(o) = output {
+            if std::path::Path::new(&o) != made {
+                std::fs::rename(&made, &o)?;
+            }
+        }
+        return Ok(());
+    }
     if !m2_tools::vcf_index::is_block_compressed_name(path) {
         let bytes = m2_tools::tribble_index::index_feature_file_bytes(path).map_err(boxed)?;
         let out = output.unwrap_or_else(|| format!("{input}.idx"));

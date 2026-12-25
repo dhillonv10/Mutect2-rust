@@ -254,9 +254,13 @@ pub enum VariantType {
 
 impl Record {
     pub fn parse(line: &str, header: &VcfHeader) -> Res<Record> {
-        let cols: Vec<String> = line.split('\t').map(|s| s.to_string()).collect();
+        let mut cols: Vec<String> = line.split('\t').map(|s| s.to_string()).collect();
         if cols.len() < 8 {
             return Err(format!("malformed VCF record (fewer than 8 columns): {line}").into());
+        }
+        // htsjdk reads as many genotype columns as the header has samples
+        if !header.samples.is_empty() && cols.len() > 9 + header.samples.len() {
+            cols.truncate(9 + header.samples.len());
         }
         let pos: i64 = cols[1].parse().map_err(|_| format!("bad POS in VCF record: {line}"))?;
         let norm = |a: &str| if is_symbolic(a) { a.to_string() } else { a.to_ascii_uppercase() };

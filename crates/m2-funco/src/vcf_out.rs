@@ -52,6 +52,65 @@ pub fn adjust_indel(f: &Funcotation) -> FRes<Funcotation> {
     Ok(Funcotation::Gencode(out))
 }
 
+/// The count and type of the standard lines of `VCFStandardHeaderLines`: (FORMAT?, ID, Number, Type, Description).
+const STANDARD_LINES: [(bool, &str, &str, &str, &str); 18] = [
+    (true, "GT", "1", "String", "Genotype"),
+    (true, "GQ", "1", "Integer", "Genotype Quality"),
+    (true, "DP", "1", "Integer", "Approximate read depth (reads with MQ=255 or with bad mates are filtered)"),
+    (true, "PL", "G", "Integer", "Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification"),
+    (true, "AD", "R", "Integer", "Allelic depths for the ref and alt alleles in the order listed"),
+    (true, "FT", ".", "String", "Genotype-level filter"),
+    (true, "PS", "1", "Integer", "Phasing set (typically the position of the first variant in the set)"),
+    (true, "PQ", "1", "Float", "Read-backed phasing quality"),
+    (false, "END", "1", "Integer", "Stop position of the interval"),
+    (false, "DB", "0", "Flag", "dbSNP Membership"),
+    (false, "DP", "1", "Integer", "Approximate read depth; some reads may have been filtered"),
+    (false, "SB", "1", "Float", "Strand Bias"),
+    (false, "AF", "A", "Float", "Allele Frequency, for each ALT allele, in the same order as listed"),
+    (false, "AC", "A", "Integer", "Allele count in genotypes, for each ALT allele, in the same order as listed"),
+    (false, "AN", "1", "Integer", "Total number of alleles in called genotypes"),
+    (false, "MQ0", "1", "Integer", "Total Mapping Quality Zero Reads"),
+    (false, "MQ", "1", "Float", "RMS Mapping Quality"),
+    (false, "SOMATIC", "0", "Flag", "Somatic event"),
+];
+
+/// A header line as htsjdk writes it after reading it: a standard INFO / FORMAT line with another count or type
+/// is replaced by the standard line (`VCFStandardHeaderLines.repairStandardHeaderLines`), and the white space at
+/// the ends of a quoted description is dropped (`VCFHeaderLineTranslator`).
+pub fn htsjdk_header_line(line: &str) -> String {
+    let attr = |k: &str| -> Option<&str> {
+        let at = line.find(&format!("{k}="))? + k.len() + 1;
+        let rest = &line[at..];
+        Some(rest[..rest.find([',', '>']).unwrap_or(rest.len())].trim())
+    };
+    for (kind, is_format) in [("##FORMAT=<", true), ("##INFO=<", false)] {
+        if line.starts_with(kind) {
+            if let (Some(id), Some(number), Some(ty)) = (attr("ID"), attr("Number"), attr("Type")) {
+                if let Some(std) = STANDARD_LINES.iter().find(|s| s.0 == is_format && s.1 == id) {
+                    if number != std.2 || ty != std.3 {
+                        return format!("{kind}ID={},Number={},Type={},Description=\"{}\">", std.1, std.2, std.3, std.4);
+                    }
+                }
+            }
+        }
+    }
+    if line.starts_with("##") && line.contains("=<") {
+        if let Some(at) = line.find("Description=\"") {
+            let start = at + "Description=\"".len();
+            let bytes = line.as_bytes();
+            let mut end = start;
+            while end < bytes.len() && !(bytes[end] == b'"' && bytes[end - 1] != b'\\') {
+                end += 1;
+            }
+            let inner = &line[start..end.min(line.len())];
+            if inner.trim() != inner {
+                return format!("{}{}{}", &line[..start], inner.trim(), &line[end.min(line.len())..]);
+            }
+        }
+    }
+    line.to_string()
+}
+
 pub struct VcfRenderer {
     w: Box<dyn Write + Send>,
     header: VcfHeader,
@@ -67,7 +126,7 @@ impl VcfRenderer {
         add.push(format!("##Funcotator Version={TOOL_VERSION} | {info}"));
         add.push(format!("##INFO=<ID={FUNCOTATION},Number=A,Type=String,Description=\"Functional annotation from the Funcotator tool.  Funcotation fields are: {}\">", fields.join("|")));
         // a header that is annotated again keeps one line of each of the two
-        let kept: Vec<String> = input.header.meta_lines.iter().filter(|l| !l.starts_with("##INFO=<ID=FUNCOTATION,") && !l.starts_with("##Funcotator Version=")).cloned().collect();
+        let kept: Vec<String> = input.header.meta_lines.iter().filter(|l| !l.starts_with("##INFO=<ID=FUNCOTATION,") && !l.starts_with("##Funcotator Version=")).map(|l| htsjdk_header_line(l)).collect();
         let lines = merged_sorted_header(&kept, &[], &add);
         let mut header = VcfHeader { meta_lines: lines.clone(), ..Default::default() };
         for l in &lines {

@@ -157,6 +157,20 @@ pub fn run(input: &VcfFile, traversed: &dyn Fn(usize) -> bool, a: &FuncoArgs, ou
             "Bad input: Funcotator by default requires that the variant input have a sequence dictionary in its header. To disable this safety check, use argument --disable-sequence-dictionary-validation".to_string(),
         ));
     }
+    let mut fasta = Fasta::open(&a.reference)?;
+    if !a.disable_sequence_dictionary_validation {
+        // SequenceDictionaryUtils.validateDictionaries(reference, variants, requireSuperset = true, checkContigOrdering = false)
+        if let Some(d) = dict.iter().find(|d| fasta.length(&d.0).is_some_and(|l| l != d.1 && d.1 != 0)) {
+            return Err(user(format!("Input files Reference and Driving Variants have incompatible contigs: Found contigs with the same name but different lengths:\n  contig Reference = {} / {}\n  contig Driving Variants = {} / {}.", d.0, fasta.length(&d.0).unwrap_or(0), d.0, d.1)));
+        }
+        if !dict.iter().any(|d| fasta.length(&d.0).is_some()) {
+            return Err(user("Input files Reference and Driving Variants have incompatible contigs: No overlapping contigs found.".to_string()));
+        }
+        let missing: Vec<&str> = dict.iter().filter(|d| fasta.length(&d.0).is_none()).map(|d| d.0.as_str()).collect();
+        if !missing.is_empty() {
+            return Err(user(format!("Input files Reference and Driving Variants have incompatible contigs: Dictionary Reference is missing contigs found in dictionary Driving Variants.  Missing contigs: \n {}", missing.join(", "))));
+        }
+    }
     let user_transcripts = process_transcript_list(&a.transcript_list);
     let defaults = split_annotation_args(&a.annotation_defaults)?;
     let overrides = split_annotation_args(&a.annotation_overrides)?;
@@ -174,7 +188,6 @@ pub fn run(input: &VcfFile, traversed: &dyn Fn(usize) -> bool, a: &FuncoArgs, ou
         eprintln!("WARN  FuncotatorEngine - WARNING: You are using B37 as a reference.  Funcotator will convert your variants to GRCh37, and this will be fine in the vast majority of cases.  There MAY be some errors (e.g. in the Y chromosome, but possibly in other places as well) due to changes between the two references.");
     }
     let revert_to_b37 = convert_to_hg19 && input_is_b37;
-    let mut fasta = Fasta::open(&a.reference)?;
 
     // getUnaccountedForAnnotations
     let unaccounted = |map: &[(String, String)], factories: &[Factory]| -> Vec<(String, String)> { map.iter().filter(|(k, _)| !factories.iter().any(|f| f.supported_fields().contains(k))).cloned().collect() };
