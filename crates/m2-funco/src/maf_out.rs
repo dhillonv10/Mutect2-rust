@@ -139,11 +139,18 @@ pub struct MafRenderer {
     has_written_header: bool,
 }
 
+extern "C" {
+    fn tzset();
+}
+
 /// `new SimpleDateFormat("yyyymmdd'T'hhmmss").format(new Date())`: year, minute, day, 12-hour hour, minute, second.
 fn java_date() -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&now, &mut tm) };
+    unsafe {
+        tzset();
+        libc::localtime_r(&now, &mut tm)
+    };
     let h12 = if tm.tm_hour % 12 == 0 { 12 } else { tm.tm_hour % 12 };
     format!("{:04}{:02}{:02}T{:02}{:02}{:02}", tm.tm_year + 1900, tm.tm_min, tm.tm_mday, h12, tm.tm_min, tm.tm_sec)
 }

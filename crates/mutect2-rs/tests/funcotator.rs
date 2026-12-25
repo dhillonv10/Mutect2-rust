@@ -20,7 +20,11 @@ fn scratch(test: &str) -> PathBuf {
 }
 
 fn funcotate(out: &str, extra: &[&str]) -> std::process::Output {
-    let (reference, input, ds) = (fx("ref.fasta"), fx("in.vcf"), fx("ds"));
+    funcotate_input("in.vcf", out, extra)
+}
+
+fn funcotate_input(input: &str, out: &str, extra: &[&str]) -> std::process::Output {
+    let (reference, input, ds) = (fx("ref.fasta"), fx(input), fx("ds"));
     let mut args = vec!["Funcotator", "-R", &reference, "-V", &input, "-O", out, "--data-sources-path", &ds, "--ref-version", "hg19", "--add-output-vcf-command-line", "false"];
     args.extend_from_slice(extra);
     Command::new(env!("CARGO_BIN_EXE_mutect2-rs")).args(&args).output().expect("cannot run mutect2-rs")
@@ -80,6 +84,24 @@ fn vcf_canonical() {
 #[test]
 fn vcf_all_transcripts_with_manual_annotations() {
     same("all", "expected_all.vcf", &ALL);
+}
+
+/// An annotated VCF that is annotated again with other fields keeps the old `##Funcotator Version` and
+/// `##INFO=<ID=FUNCOTATION` header lines next to the new ones (htsjdk keeps header lines that are not equal).
+#[test]
+fn reannotated_vcf_keeps_the_old_header_lines() {
+    let d = scratch("reannotated");
+    let out = d.join("out.vcf").to_string_lossy().to_string();
+    let args = ["--output-file-format", "VCF", "--reannotate-vcf", "--transcript-selection-mode", "ALL", "--exclude-field", "Gencode_19_gcContent"];
+    let run = funcotate_input("expected_canonical.vcf", &out, &args);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let (got, want) = (std::fs::read_to_string(&out).unwrap(), std::fs::read_to_string(fx("expected_reannotated.vcf")).unwrap());
+    assert_eq!(got.lines().filter(|l| l.starts_with("##INFO=<ID=FUNCOTATION,")).count(), 2);
+    assert!(got == want, "expected_reannotated.vcf differs from GATK's");
+    let run = funcotate_input("expected_canonical.vcf", &out, &["--output-file-format", "VCF"]);
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("has already been annotated!"));
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

@@ -125,8 +125,8 @@ impl VcfRenderer {
         let mut add: Vec<String> = tool_lines.to_vec();
         add.push(format!("##Funcotator Version={TOOL_VERSION} | {info}"));
         add.push(format!("##INFO=<ID={FUNCOTATION},Number=A,Type=String,Description=\"Functional annotation from the Funcotator tool.  Funcotation fields are: {}\">", fields.join("|")));
-        // a header that is annotated again keeps one line of each of the two
-        let kept: Vec<String> = input.header.meta_lines.iter().filter(|l| !l.starts_with("##INFO=<ID=FUNCOTATION,") && !l.starts_with("##Funcotator Version=")).map(|l| htsjdk_header_line(l)).collect();
+        // a header that is annotated again keeps its old lines next to the new ones, unless they are equal
+        let kept: Vec<String> = input.header.meta_lines.iter().map(|l| htsjdk_header_line(l)).collect();
         let lines = merged_sorted_header(&kept, &[], &add);
         let mut header = VcfHeader { meta_lines: lines.clone(), ..Default::default() };
         for l in &lines {
@@ -142,7 +142,13 @@ impl VcfRenderer {
 
     pub fn write(&mut self, r: &Record, samples: &[String], out_contig: &str, v: &Var, map: &FuncotationMap) -> FRes<()> {
         let mut site = Site::from_record(r, samples).map_err(|e| FErr::Fatal(e.to_string()))?;
-        let existing: Vec<String> = site.attr(FUNCOTATION).map(|x| x.split(',').map(|s| s.to_string()).collect()).unwrap_or_default();
+        // `existingAnnotation.toString()` split at the commas: a list of several values is "[a, b]" in Java, and
+        // its brackets and spaces stay in the pieces
+        let existing: Vec<String> = match site.attr(FUNCOTATION) {
+            Some(x) if x.contains(',') => format!("[{}]", x.split(',').collect::<Vec<_>>().join(", ")).split(',').map(|s| s.to_string()).collect(),
+            Some(x) => vec![x.to_string()],
+            None => Vec::new(),
+        };
         let manual_names: Vec<String> = self.manual.iter().map(|(k, _)| k.clone()).collect();
         let manual_values: Vec<String> = self.manual.iter().map(|(_, x)| x.clone()).collect();
         let mut sb = String::new();
