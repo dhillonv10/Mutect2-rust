@@ -274,6 +274,16 @@ fn genomicsdb_workspace_read_and_import_equal_gatk() {
     let out2 = p(&d, "pon2.vcf");
     run(&["CreateSomaticPanelOfNormals", "--quiet", "-V", &format!("gendb://{ws}"), "-R", &reference, "-O", &out2]);
     assert_eq!(vcf_text(&out2), expected);
+    // SelectVariants -V gendb://: the export GATK writes (`gendb/export.gatk.vcf`), from either workspace
+    let no_reference = |t: String| -> String { t.lines().filter(|l| !l.starts_with("##reference=")).map(|l| format!("{l}\n")).collect() };
+    let export = no_reference(vcf_text(&fx("gendb/export.gatk.vcf")));
+    for w in [fx("gendb/ws"), ws.clone()] {
+        let out3 = p(&d, "export.vcf");
+        run(&["SelectVariants", "--quiet", "-V", &format!("gendb://{w}"), "-R", &reference, "-O", &out3]);
+        assert!(no_reference(vcf_text(&out3)) == export, "the export of {w} differs");
+    }
+    let e = run_err(&["SelectVariants", "-V", &format!("gendb://{ws}"), "-R", &reference, "-O", &p(&d, "x.vcf"), "-L", "20"]);
+    assert!(e.contains("only the plain export"), "{e}");
     // an existing workspace is not overwritten, and MNPs are refused as by GATK
     let e = run_err(&args.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(e.contains("already exists"), "{e}");

@@ -783,12 +783,14 @@ pub fn select_variants(argv: &[String]) -> Res<()> {
     use m2_tools::select_variants::{run_select_variants, AlleleRestriction, SvArgs};
     let mut a = SvArgs::default();
     let mut w = Walker::default();
+    let mut selection_args = 0usize;
     let mut args = walker_args(argv)?;
     while let Some(name) = args.next_name() {
         let name = name?;
         if w.parse(&name, &mut args)? {
             continue;
         }
+        selection_args += !matches!(name.as_str(), "h" | "help") as usize;
         match name.as_str() {
             "select" => a.select.push(args.val()?),
             "select-genotype" | "select-genotype-expressions" => a.select_genotype.push(args.val()?),
@@ -846,6 +848,51 @@ pub fn select_variants(argv: &[String]) -> Res<()> {
         Some(r) => Some(m2_active::reference::Reference::open(r).map_err(|e| e.to_string())?),
         None => None,
     };
+    if let Some(workspace) = w.variant.as_deref().and_then(|v| m2_tools::gendb::workspace_of(Path::new(v))) {
+        // A GenomicsDB workspace: the plain export only.  The records GATK reads from the workspace are written as
+        // they are (their genotypes are no-calls, so SelectVariants adds nothing to them) under the header
+        // SelectVariants writes for the workspace's header.
+        if selection_args > 0 || w.ivs.given() {
+            return Err("SelectVariants -V gendb://: only the plain export (-V, -R, -O) is ported; select from the exported VCF instead".into());
+        }
+        let output = w.output.clone().ok_or("A USER ERROR has occurred: Argument output was missing: Argument 'output' is required")?;
+        let (header_only, header_out) = (format!("{output}.gendb_header.tmp.vcf"), format!("{output}.gendb_header_out.tmp.vcf"));
+        let mut header = String::new();
+        let mut records: Vec<String> = Vec::new();
+        m2_tools::gendb::for_each_line(&workspace, w.reference.as_deref().map(Path::new), &mut |l: &str| {
+            if l.starts_with('#') {
+                header.push_str(l);
+                header.push('\n');
+            } else {
+                records.push(l.to_string());
+            }
+            Ok(())
+        })
+        .map_err(boxed)?;
+        std::fs::write(&header_only, &header)?;
+        let result = (|| -> Res<()> {
+            use std::io::Write;
+            let input = m2_filter::vcf::read_vcf(Path::new(&header_only)).map_err(|e| e.to_string())?;
+            run_select_variants(&input, &|_| true, reference.as_ref(), &a, Path::new(&header_out)).map_err(boxed)?;
+            let text = String::from_utf8(if header_out.ends_with(".gz") { m2_tools::vcf_index::read_bgzf(Path::new(&header_out)).map_err(boxed)? } else { std::fs::read(&header_out)? })?;
+            let mut out = m2_tools::vcf_index::create_vcf(Path::new(&output), false)?;
+            out.write_all(text.as_bytes())?;
+            for r in &records {
+                writeln!(out, "{r}")?;
+            }
+            out.flush()?;
+            Ok(())
+        })();
+        for f in [header_only.clone(), header_out.clone(), format!("{header_out}.idx")] {
+            let _ = std::fs::remove_file(f);
+        }
+        result?;
+        w.finish(None)?;
+        if !w.quiet {
+            eprintln!("SelectVariants: {} records exported from {} -> {output}", records.len(), workspace.display());
+        }
+        return Ok(());
+    }
     let (input, traversed, output_filter) = w.read(SELECT_VARIANTS_USAGE)?;
     let output = w.output.clone().unwrap();
     let summary = run_select_variants(&input, &|i| traversed.as_ref().is_none_or(|t| t[i]), reference.as_ref(), &a, Path::new(&output)).map_err(boxed)?;

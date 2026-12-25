@@ -172,6 +172,11 @@ impl<'a> Scan<'a> {
                 h.push(format!("##contig=<ID={},length={}>", c.name, c.length));
             }
         }
+        // htslib, through which GenomicsDB hands the header over, always has the PASS filter
+        if !h.iter().any(|l| l.starts_with("##FILTER=<ID=PASS,")) {
+            let at = h.iter().position(|l| !l.starts_with("##fileformat")).unwrap_or(h.len());
+            h.insert(at, "##FILTER=<ID=PASS,Description=\"All filters passed\">".to_string());
+        }
         let mut cols = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT".to_string();
         for s in &self.ws.samples {
             cols.push('\t');
@@ -257,6 +262,18 @@ impl<'a> Scan<'a> {
     pub fn scan_array(&mut self, array: &str, ref_base: &mut dyn FnMut(&str, i64) -> Res<u8>, emit: &mut dyn FnMut(Record) -> Res<()>) -> Res<()> {
         let dir = self.ws.path.join(array);
         let schema = Schema::read(&dir)?;
+        // GATK queries an array over its own interval (the `contig$start$end` of its name): a call stored before
+        // the interval, because it reaches into it, is open at the first position but has no record of its own.
+        let mut parts = array.rsplitn(3, '$');
+        let bounds = match (parts.next().and_then(|e| e.parse::<i64>().ok()), parts.next().and_then(|s| s.parse::<i64>().ok()), parts.next()) {
+            (Some(end), Some(start), Some(contig)) => self.ws.contigs.iter().position(|c| c.name == contig).map(|c| (c, start, end)),
+            _ => None,
+        };
+        let emit_all = emit;
+        let emit: &mut dyn FnMut(Record) -> Res<()> = &mut |r: Record| match bounds {
+            Some((c, start, end)) if r.contig != c || r.start < start || r.start > end => Ok(()),
+            _ => emit_all(r),
+        };
         if schema.cell_order != 1 {
             return Err(format!("{}: only column-major arrays (what GenomicsDBImport writes) are read", dir.display()));
         }
