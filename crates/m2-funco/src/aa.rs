@@ -31,6 +31,32 @@ pub const UNDECODABLE: char = '?';
 
 /// `FuncotatorUtils.getEukaryoticAminoAcidByCodon`: the letter of the amino acid, `None` if the codon is unknown.
 pub fn eukaryotic(codon: &str) -> Option<char> {
+    // the 64 codons of A, C, G and T, looked up once in the table
+    static FAST: std::sync::OnceLock<[Option<char>; 64]> = std::sync::OnceLock::new();
+    let base = |b: u8| match b.to_ascii_uppercase() {
+        b'A' => Some(0usize),
+        b'C' => Some(1),
+        b'G' => Some(2),
+        b'T' => Some(3),
+        _ => None,
+    };
+    if let [a, b, c] = codon.as_bytes() {
+        if let (Some(a), Some(b), Some(c)) = (base(*a), base(*b), base(*c)) {
+            let fast = FAST.get_or_init(|| {
+                let mut t = [None; 64];
+                for (i, slot) in t.iter_mut().enumerate() {
+                    let codon: String = [i >> 4, (i >> 2) & 3, i & 3].iter().map(|x| b"ACGT"[*x] as char).collect();
+                    *slot = slow(&codon);
+                }
+                t
+            });
+            return fast[a << 4 | b << 2 | c];
+        }
+    }
+    slow(codon)
+}
+
+fn slow(codon: &str) -> Option<char> {
     let up = codon.to_ascii_uppercase();
     TABLE.iter().find(|(_, codons)| codons.contains(&up.as_str())).map(|(l, _)| *l)
 }
