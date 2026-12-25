@@ -35,7 +35,7 @@ const KNOWN: &[&str] = &[
     "--seed-split-factor", "--sequence-dictionary", "--shard-size", "--showHidden", "--sites-only-vcf-output", "--smith-waterman", "--split-factor",
     "--stats", "--str-table-path", "--threads", "--threshold-strategy", "--tmp-dir", "--tumor-segmentation", "--unique-alt-read-count",
     "--use-jdk-deflater", "--use-jdk-inflater", "--variant", "--variant-output-filtering", "--verbosity", "--version", "-CIPB", "-CPB", "-DBIC", "-DF",
-    "-I", "-Infinity", "-L", "-LE", "-O", "-OBI", "-OBM", "-OVI", "-OVM", "-R", "-RF", "-V", "-VS", "-XL", "-XRF", "-bamout", "-gcs-retries", "-h",
+    "-I", "-Infinity", "-L", "-LE", "-O", "-OBI", "-OBM", "-OVI", "-OVM", "-R", "-RF", "-V", "-VS", "-XL", "-XRF", "-bamout", "-encode", "--use-url-encoding", "-gcs-retries", "-h",
     "-imr", "-index", "-inf", "-ip", "-isr", "-ixp", "-jdk-deflater", "-jdk-inflater", "-matched", "-max-af", "-md", "-min-af", "-normal", "-ob-priors",
     "-segments", "-str", "-unique",
 ];

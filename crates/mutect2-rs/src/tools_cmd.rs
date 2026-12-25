@@ -20,7 +20,7 @@ fn boxed(e: Box<dyn std::error::Error + Send + Sync>) -> Box<dyn std::error::Err
     e.to_string().into()
 }
 
-const TOOLS: &[&str] = &["CalculateContamination", "GatherPileupSummaries", "GetPileupSummaries", "CollectF1R2Counts", "GetNormalArtifactData", "GatherNormalArtifactData", "MergeMutectStats", "CreateSomaticPanelOfNormals", "IndexFeatureFile", "ComposeSTRTableFile", "CalibrateDragstrModel"];
+const TOOLS: &[&str] = &["CalculateContamination", "GatherPileupSummaries", "GetPileupSummaries", "CollectF1R2Counts", "GetNormalArtifactData", "GatherNormalArtifactData", "MergeMutectStats", "CreateSomaticPanelOfNormals", "IndexFeatureFile", "ComposeSTRTableFile", "CalibrateDragstrModel", "GetSampleName"];
 
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
@@ -37,6 +37,7 @@ pub fn dispatch() -> Option<Res<()>> {
         Some("IndexFeatureFile") => Some(index_feature_file(&argv)),
         Some("ComposeSTRTableFile") => Some(compose_str_table_file(&argv)),
         Some("CalibrateDragstrModel") => Some(calibrate_dragstr_model(&argv)),
+        Some("GetSampleName") => Some(get_sample_name(&argv)),
         _ => None,
     }
 }
@@ -395,6 +396,75 @@ pub fn merge_mutect_stats(argv: &[String]) -> Res<()> {
     let usage = "mutect2-rs MergeMutectStats - port of GATK MergeMutectStats\n\nusage: mutect2-rs MergeMutectStats -stats a.vcf.stats [-stats b.vcf.stats ...] -O merged.stats\n";
     let (inputs, output) = inputs_and_output(argv, &["-stats", "--stats"], usage)?;
     m2_tools::walkers::merge_mutect_stats(&inputs, std::path::Path::new(&output)).map_err(boxed)
+}
+
+/// `URLEncoder.encode(s, "UTF-8")`: letters, digits and `.-*_` stay, a space is `+`, every other byte is `%XX`.
+fn java_url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'*' | b'_' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// `mutect2-rs GetSampleName <args>`: the distinct `SM` values of the read groups, in header order, one per line
+/// (no newline after the last, as GATK writes them).
+pub fn get_sample_name(argv: &[String]) -> Res<()> {
+    let usage = "mutect2-rs GetSampleName - port of GATK GetSampleName\n\n\
+usage: mutect2-rs GetSampleName -I reads.bam -O sample_name.txt [-encode]\n\n\
+  -I, --input FILE                   BAM or CRAM file(s); repeatable\n\
+  -O, --output FILE                  the sample names of the read groups, one per line\n\
+  -encode, --use-url-encoding        URL-encode the names\n\
+  -R, --reference FILE               accepted (needed by GATK for CRAM only)\n";
+    let (mut inputs, mut output, mut encode) = (Vec::new(), None::<String>, false);
+    let mut it = argv.iter().cloned().peekable();
+    while let Some(k) = it.next() {
+        match k.as_str() {
+            "-I" | "--input" => inputs.push(it.next().ok_or("missing value for -I")?),
+            "-O" | "--output" => output = Some(it.next().ok_or("missing value for -O")?),
+            "-R" | "--reference" => {
+                it.next().ok_or("missing value for -R")?;
+            }
+            "-encode" | "--use-url-encoding" => {
+                encode = true;
+                if let Some(v) = it.peek().filter(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "false")) {
+                    encode = v.eq_ignore_ascii_case("true");
+                    it.next();
+                }
+            }
+            "--quiet" => {}
+            "-h" | "--help" => {
+                print!("{usage}");
+                return Ok(());
+            }
+            o => return Err(format!("unknown argument {o}\n\n{usage}").into()),
+        }
+    }
+    let output = output.ok_or_else(|| format!("-O is required\n\n{usage}"))?;
+    if inputs.is_empty() {
+        return Err(format!("-I is required\n\n{usage}").into());
+    }
+    let mut names: Vec<String> = Vec::new();
+    for text in m2_bamout::header::read_header_texts(&inputs)? {
+        for line in text.lines().filter(|l| l.starts_with("@RG\t")) {
+            // a read group without SM has a null sample: Java's joining prints "null"
+            let sm = line.split('\t').skip(1).find_map(|f| f.strip_prefix("SM:")).map(str::to_string);
+            let name = sm.unwrap_or_else(|| "null".to_string());
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    if names.is_empty() {
+        return Err("A USER ERROR has occurred: Bad input: The given bam input has no sample names.".into());
+    }
+    let text = names.iter().map(|n| if encode { java_url_encode(n) } else { n.clone() }).collect::<Vec<_>>().join("\n");
+    std::fs::write(&output, text).map_err(|e| format!("{output}: {e}"))?;
+    Ok(())
 }
 
 /// `mutect2-rs CreateSomaticPanelOfNormals <args>`
