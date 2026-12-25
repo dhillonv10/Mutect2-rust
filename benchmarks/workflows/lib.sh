@@ -10,7 +10,7 @@ step() {
   # NO_COMMAND_LINE=1: no ##...CommandLine line in the VCFs the GATK tools write (the Picard tools write none), so
   # that the two runs write VCFs of the same size and their Tribble indexes can be compared byte for byte
   if [ "${NO_COMMAND_LINE:-0}" = 1 ]; then
-    case "$tool" in Mutect2|FilterMutectCalls|FilterAlignmentArtifacts|VariantFiltration|LeftAlignAndTrimVariants|SelectVariants|NuMTFilterTool|MTLowHeteroplasmyFilterTool)
+    case "$tool" in Mutect2|FilterMutectCalls|FilterAlignmentArtifacts|VariantFiltration|LeftAlignAndTrimVariants|SelectVariants|NuMTFilterTool|MTLowHeteroplasmyFilterTool|Funcotator)
       set -- "$@" --add-output-vcf-command-line false;; esac
   fi
   local t0=$(date +%s.%N) rc=0

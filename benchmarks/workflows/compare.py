@@ -2,6 +2,7 @@
 """compare.py GATK_DIR RUST_DIR: every file of two workflow runs (mutect2_wdl.sh / mito_wdl.sh), and the wall times.
 
   VCF            every line but the ##...CommandLine header lines (the two programs are started differently)
+  .maf           every line but the '## ...CommandLine' header line, with the date of the Funcotator line masked
   .idx           Tribble index without the path and modification time of the indexed file; skipped when the VCFs
                  differ in size (a command-line header line of another length moves every offset)
   .bam           the uncompressed stream: header text, sequence dictionary, every byte of every record
@@ -73,6 +74,10 @@ def compare(rel):
         if x == y: return True, f'{n} records, {sum(1 for l in x if l.startswith(b"#"))} header lines'
         first = next((i for i in range(min(len(x), len(y))) if x[i] != y[i]), min(len(x), len(y)))
         return False, f'{len(x)} vs {len(y)} lines, first difference at line {first + 1}'
+    if rel.endswith('.maf'):
+        import re
+        x, y = [[re.sub(rb'\| Date [0-9T]* \|', b'| Date |', l) for l in open(f, 'rb').read().split(b'\n') if not (l.startswith(b'## ') and b'CommandLine=' in l.split(b'<')[0])] for f in (a, b)]
+        return x == y, f'{sum(1 for l in x if l and not l.startswith(b"#")) - 1} MAF lines'
     if rel.endswith('.idx'):
         v = rel[:-4]
         if os.path.getsize(os.path.join(A, v)) != os.path.getsize(os.path.join(B, v)): return None, 'offsets depend on the command-line header line'

@@ -7,3 +7,4 @@ edition = "2021"
 m2-filter = { path = "../m2-filter" }
 m2-tools = { path = "../m2-tools" }
 rust-htslib = { version = "2.0.0", default-features = false }
+libc = "0.2"

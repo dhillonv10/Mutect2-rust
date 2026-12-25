@@ -22,8 +22,9 @@ VCFs, so that the VCFs of the two runs have the same size and their Tribble inde
 **`mutect2_wdl.sh`**: `SplitIntervals`; per shard `GetSampleName`, `Mutect2` with `--bam-output` and
 `--f1r2-tar-gz`, `GetPileupSummaries` for tumor and normal; `MergeVcfs`; `GatherBamFiles`, `SortSam`,
 `BuildBamIndex`; `MergeMutectStats`; `GatherPileupSummaries` twice; `LearnReadOrientationModel`;
-`CalculateContamination`; `FilterMutectCalls`; `FilterAlignmentArtifacts`. Not run: Funcotator and the Mutect3
-dataset options.
+`CalculateContamination`; `FilterMutectCalls`; `FilterAlignmentArtifacts`; and, when `FUNCO_DS` names a data sources
+directory, `Funcotator` on the final VCF with the arguments of `scripts/funcotator_wdl/funcotator.wdl`
+(`FUNCO_REF_VERSION`, `FUNCO_FORMAT` VCF or MAF, `FUNCO_EXTRA_ARGS`). Not run: the Mutect3 dataset options.
 
 **`mito_wdl.sh`** (`AlignAndCall.wdl` from the calls on, and the last task of `MitochondriaPipeline.wdl`): `Mutect2
 --mitochondria-mode` on chrM:576-16024 of the reference and on chrM:8025-9144 of the reference shifted by 8000

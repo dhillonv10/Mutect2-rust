@@ -444,6 +444,7 @@ dependencies = [
 name = "m2-funco"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "m2-filter",
  "m2-tools",
  "rust-htslib",

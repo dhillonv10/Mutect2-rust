@@ -698,7 +698,7 @@ usage: mutect2-rs Funcotator -R ref.fasta -V in.vcf -O out.vcf --output-file-for
   --data-sources-path DIR            unpacked data sources directory (repeatable): one sub-directory per source, each\n\
                                      with <ref-version>/<name>.config; GENCODE (required), VCF, simpleXSV, locatableXSV\n\
   --ref-version V                    the sub-directory of each data source to use (hg19, hg38, ...)\n\
-  --output-file-format VCF|MAF       VCF: a FUNCOTATION INFO field\n\
+  --output-file-format VCF|MAF       VCF: a FUNCOTATION INFO field; MAF: one line per allele and transcript\n\
   --transcript-selection-mode M      CANONICAL (default), BEST_EFFECT, ALL\n\
   --transcript-list X                transcript ids to prefer (repeatable), or one file with an id per line\n\
   --annotation-default K:V  --annotation-override K:V  --exclude-field K     (repeatable)\n\

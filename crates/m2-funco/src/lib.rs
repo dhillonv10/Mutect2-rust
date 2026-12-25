@@ -13,6 +13,8 @@ pub mod fasta;
 pub mod funcotation;
 pub mod gencode;
 pub mod gtf;
+pub mod maf_out;
+pub mod maf_tables;
 pub mod props;
 pub mod variant;
 pub mod vcf_out;

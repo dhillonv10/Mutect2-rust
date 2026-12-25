@@ -117,7 +117,7 @@ pub struct FuncotationMap {
 }
 
 impl FuncotationMap {
-    fn add(&mut self, tx: &str, funcotations: Vec<Funcotation>) {
+    pub(crate) fn add(&mut self, tx: &str, funcotations: Vec<Funcotation>) {
         let at = match self.entries.iter().position(|(t, _)| t == tx) {
             Some(i) => i,
             None => {
@@ -198,11 +198,21 @@ pub fn run(input: &VcfFile, traversed: &dyn Fn(usize) -> bool, a: &FuncoArgs, ou
             None => manual.push((k, v)),
         }
     }
-    if a.output_format != OutputFormat::Vcf {
-        return Err(FErr::Fatal("--output-file-format MAF is not ported yet".to_string()));
+    enum Renderer {
+        Vcf(VcfRenderer),
+        Maf(Box<crate::maf_out::MafRenderer>),
     }
-    let mut renderer = VcfRenderer::new(input, &factories, manual, &a.exclude_fields, &a.tool_header_lines, output)?;
-
+    let mut renderer = match a.output_format {
+        OutputFormat::Vcf => Renderer::Vcf(VcfRenderer::new(input, &factories, manual, &a.exclude_fields, &a.tool_header_lines, output)?),
+        OutputFormat::Maf => Renderer::Maf(Box::new(crate::maf_out::MafRenderer::new(input, &factories, unaccounted(&defaults, &factories), unaccounted(&overrides, &factories), &a.exclude_fields, &a.tool_header_lines, &a.ref_version, output)?)),
+    };
+    // the INFO lines of the input header, in its order: the fields of the funcotations of the input VCF
+    let header_info: Vec<String> = input.header.meta_lines.iter().filter_map(|l| l.strip_prefix("##INFO=<ID=")).map(|r| r[..r.find([',', '>']).unwrap_or(r.len())].to_string()).fold(Vec::new(), |mut acc, k| {
+        if !acc.contains(&k) {
+            acc.push(k);
+        }
+        acc
+    });
     let info_keys: HashSet<&str> = input.header.info.keys().map(|k| k.as_str()).collect();
     let mut summary = Summary { records: 0, written: 0, only_igrs: true };
     for (i, r) in input.records.iter().enumerate() {
@@ -265,11 +275,35 @@ pub fn run(input: &VcfFile, traversed: &dyn Fn(usize) -> bool, a: &FuncoArgs, ou
                 missing.join(", ")
             )));
         }
+        // FuncotatorUtils.createFuncotations(variant, inputMetadata, "INPUT_VCF")
+        let input_values: Vec<String> = header_info
+            .iter()
+            .map(|k| match r.info.iter().find(|(n, _)| n == k) {
+                None => String::new(),
+                Some((_, None)) => "true".to_string(),
+                Some((_, Some(val))) if val.contains(',') => format!("[{}]", val.split(',').collect::<Vec<_>>().join(", ")),
+                Some((_, Some(val))) => val.clone(),
+            })
+            .collect();
+        for t in 0..map.entries.len() {
+            let mut created = Vec::with_capacity(v.alts.len());
+            for alt in &v.alts {
+                created.push(Funcotation::Table(crate::funcotation::TableFuncotation::create(&header_info, &input_values, alt, "INPUT_VCF")?));
+            }
+            let tx = map.entries[t].0.clone();
+            map.add(&tx, created);
+        }
         let out_contig = if revert_to_b37 { datasources::hg19_to_b37(&v.contig) } else { v.contig.clone() };
-        renderer.write(r, &input.header.samples, &out_contig, &v, &map)?;
+        match &mut renderer {
+            Renderer::Vcf(w) => w.write(r, &input.header.samples, &out_contig, &v, &map)?,
+            Renderer::Maf(w) => w.write(r, &v, &mut map)?,
+        }
         summary.written += 1;
     }
-    renderer.finish()?;
+    match &mut renderer {
+        Renderer::Vcf(w) => w.finish()?,
+        Renderer::Maf(w) => w.finish()?,
+    }
     if summary.only_igrs {
         eprintln!("WARN  Funcotator - Only IGRs were produced for this dataset.  This STRONGLY indicates that this run was misconfigured. You MUST check your data sources to make sure they are correct for these data.");
     }

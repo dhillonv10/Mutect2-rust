@@ -4,6 +4,8 @@
 # Tasks: SplitIntervals, M2 per shard (GetSampleName, Mutect2 with --bam-output and --f1r2-tar-gz, GetPileupSummaries
 # for tumor and normal), MergeVCFs, MergeBamOuts (GatherBamFiles, SortSam, BuildBamIndex), MergeStats,
 # MergePileupSummaries x2, LearnReadOrientationModel, CalculateContamination, Filter, FilterAlignmentArtifacts.
+# Optional: Funcotator on the final VCF, with the arguments of scripts/funcotator_wdl/funcotator.wdl, when FUNCO_DS
+# names a data sources directory (FUNCO_REF_VERSION, FUNCO_FORMAT=VCF|MAF, FUNCO_EXTRA_ARGS).
 # Not run: the Mutect3 dataset options (Concatenate), which are not part of the default workflow.
 set -eu
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -20,6 +22,9 @@ CONTAM_VARIANTS=${CONTAM_VARIANTS-$D/very-small-gnomad.vcf}
 BWA_IMAGE=${BWA_IMAGE:-/home/user/bench/tools/bwa_image.gatk.r0.img}
 INTERVALS=${INTERVALS:--L 20:10000000-11000000}
 SCATTER=${SCATTER:-4}
+FUNCO_DS=${FUNCO_DS:-}
+FUNCO_REF_VERSION=${FUNCO_REF_VERSION:-hg19}
+FUNCO_FORMAT=${FUNCO_FORMAT:-MAF}
 start "$1" "$2"
 
 # task SplitIntervals
@@ -80,4 +85,13 @@ step FilterMutectCalls FilterMutectCalls -V unfiltered.vcf -R $REF -O filtered.v
 # task FilterAlignmentArtifacts (its output is also called filtered.vcf in the WDL, in another task directory)
 mkdir realignment
 step FilterAlignmentArtifacts FilterAlignmentArtifacts -R $REF -V filtered.vcf -I $TUMOR --bwa-mem-index-image $BWA_IMAGE -O realignment/filtered.vcf
+# task Funcotate of funcotator.wdl (optional)
+if [ -n "$FUNCO_DS" ]; then
+  funco_out=funcotated.$(echo $FUNCO_FORMAT | tr A-Z a-z)
+  step Funcotator Funcotator --data-sources-path $FUNCO_DS --ref-version $FUNCO_REF_VERSION --output-file-format $FUNCO_FORMAT \
+    -R $REF -V realignment/filtered.vcf -O $funco_out \
+    --annotation-default normal_barcode:Unknown --annotation-default tumor_barcode:Unknown \
+    --annotation-default Center:Unknown --annotation-default source:Unknown \
+    --transcript-selection-mode CANONICAL ${FUNCO_EXTRA_ARGS:-}
+fi
 echo "done: $OUT"

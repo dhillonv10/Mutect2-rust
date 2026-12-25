@@ -3,7 +3,7 @@
 //! Fixture: `tests/data/funcotator`: the PIK3CA region of GRCh37 chr3 moved to the start of a 105 kb contig, with
 //! a GENCODE, a VCF, two simple XSV and a locatable XSV data source made from GATK's Funcotator test data, and
 //! the files GATK wrote for `in.vcf` (`expected_*`, run with `--add-output-vcf-command-line false`). Every
-//! comparison is byte for byte.
+//! comparison is byte for byte (the MAF files with the date of their header masked as `D`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -31,7 +31,15 @@ fn same(test: &str, expected: &str, extra: &[&str]) {
     let out = d.join(expected).to_string_lossy().to_string();
     let run = funcotate(&out, extra);
     assert!(run.status.success(), "Funcotator {extra:?} failed: {}", String::from_utf8_lossy(&run.stderr));
-    let (got, want) = (std::fs::read(&out).unwrap(), std::fs::read(fx(expected)).unwrap());
+    let (mut got, want) = (std::fs::read(&out).unwrap(), std::fs::read(fx(expected)).unwrap());
+    if expected.ends_with(".maf") {
+        // the one line with the time of the run: "##  Funcotator 4.6.1.0 | Date <yyyymmddThhmmss> | ..."
+        let text = String::from_utf8(got).unwrap();
+        let at = text.find("| Date ").expect("no date line") + 7;
+        let end = at + text[at..].find(" |").unwrap();
+        assert_eq!(end - at, 15, "date of the MAF header");
+        got = format!("{}D{}", &text[..at], &text[end..]).into_bytes();
+    }
     if got != want {
         let (g, w) = (String::from_utf8_lossy(&got), String::from_utf8_lossy(&want));
         let line = g.lines().zip(w.lines()).position(|(a, b)| a != b).unwrap_or(0);
@@ -72,6 +80,18 @@ fn vcf_canonical() {
 #[test]
 fn vcf_all_transcripts_with_manual_annotations() {
     same("all", "expected_all.vcf", &ALL);
+}
+
+#[test]
+fn maf_canonical() {
+    same("maf_canonical", "expected_canonical.maf", &["--output-file-format", "MAF"]);
+}
+
+#[test]
+fn maf_all_transcripts_with_manual_annotations() {
+    let mut args = ALL[..17].to_vec();
+    args.extend_from_slice(&["--output-file-format", "MAF"]);
+    same("maf_all", "expected_all.maf", &args);
 }
 
 #[test]
