@@ -20,7 +20,7 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 9 | DRAGstr tools: `ComposeSTRTableFile`, `CalibrateDragstrModel` | `p4/dragstr` | done |
 | 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `GetSampleName`, `MergeVcfs`, `GatherBamFiles`/`SortSam`/`BuildBamIndex` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | done |
 | 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | done, merged |
-| 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | in progress (VCF output first, MAF if time allows) |
+| 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | done |
 | 13 | Final pass 2: re-verification, README, benchmarks | `p4/final` | not started |
 
 Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not ported. Out of scope: the Mutect3
@@ -99,6 +99,14 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
     `gendb://` with `-L`, `--call-genotypes`, `gendb://` in other tools (`crates/m2-gdb/NOTES.md`).
 12. **Funcotator.** Largest item: data sources, GENCODE parsing, VCF and MAF output. Ported last so the rest
     does not wait on it; done when Funcotator output on the public data sources equals GATK's.
+    DONE (`crates/m2-funco`): VCF and MAF output; GENCODE, simple and locatable XSV, VCF and COSMIC (SQLite, own
+    reader) data sources; transcript selection modes and lists, annotation defaults/overrides, excluded fields,
+    flank sizes, MANE preference, custom classification order, re-annotation, b37 to hg19 conversion. 52
+    configurations x 2 formats against GATK: 98 identical, 5 same error, 1 different (a malformed test VCF that
+    only GATK's lazy genotype parsing accepts in MAF mode). Data: GATK's Funcotator test data sources, GENCODE
+    v19 (chr20+21 and complete) with the DREAM, HCC1143 and NA12878 call sets. Left out: segments (`SEG`,
+    `FuncotateSegments`), `.tar.gz` and `gs://` data sources, Ensembl GTFs; the full Broad bundles were not
+    downloaded (`crates/m2-funco/NOTES.md`).
 13. **Final pass 2.** As stage 7.
 
 ## Open items carried forward
@@ -114,6 +122,7 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
 - Left by stage 8: remote outputs, requester-pays buckets, `hdfs://`; a large resource without any index and the resource of `CreateSomaticPanelOfNormals` are still read into memory. Remaining differences in what is accepted: docs/realism.md, "Open differences".
 - Left by stage 10: the alignment half of the mitochondria WDL and `PrintReads`; `MergeSamFiles`, `GatherVcfs`; SAM/CRAM and record validation in `GatherBamFiles`/`SortSam`/`BuildBamIndex`; the index Mutect2 `--bam-output` writes is still htslib's (valid, but not htsjdk's chunk boundaries; `BuildBamIndex` on the bamout gives Picard's bytes).
 - Left by stage 11: GenomicsDB outside the Mutect2 panel-of-normals path (list in `crates/m2-gdb/NOTES.md`).
+- Left by stage 12: Funcotator segment annotation, packed and remote data sources, Ensembl GTFs (list in `crates/m2-funco/NOTES.md`).
 - BWA is vendored from lh3/bwa branch `Apache2` (commit cb950614, Apache-2.0, the code GATK's JNI builds), behind cargo feature `bwa`.
 
 ## Rules for every stage
