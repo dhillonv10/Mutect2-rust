@@ -72,6 +72,7 @@ test reference serves; the expected files were made by GATK from those inputs.
   element-wise sum of `AS_SB_TABLE`-like fields are skipped with a warning), other compression than gzip,
   consolidated or updated arrays were not tested, cloud workspaces. An array is loaded into memory whole.
 - `-L` / `-XL` with `gendb://` in `SelectVariants` (refused); in `CreateSomaticPanelOfNormals` `-L` filters
-  the records of a full scan by overlap, which was not compared with GATK's interval query.
+  the records of a full scan by overlap; GATK queries GenomicsDB by interval instead. One run with two
+  intervals gave the same panel (109 records); more was not compared.
 - `--call-genotypes` and the other `--genomicsdb-*` read options; `gendb://` in any other tool
   (`GenotypeGVCFs` is not part of this project).
