@@ -1,0 +1,23 @@
+{
+  "callsets": [{
+    "sample_name": "G15512.prenormal.sorted",
+    "row_idx": "0",
+    "idx_in_file": "0",
+    "stream_name": "G15512.prenormal.sorted_stream"
+  }, {
+    "sample_name": "IS3.snv.indel.sv",
+    "row_idx": "1",
+    "idx_in_file": "0",
+    "stream_name": "IS3.snv.indel.sv_stream"
+  }, {
+    "sample_name": "synthetic.challenge.set1.normal",
+    "row_idx": "2",
+    "idx_in_file": "0",
+    "stream_name": "synthetic.challenge.set1.normal_stream"
+  }, {
+    "sample_name": "synthetic.challenge.set2.normal",
+    "row_idx": "3",
+    "idx_in_file": "0",
+    "stream_name": "synthetic.challenge.set2.normal_stream"
+  }]
+}

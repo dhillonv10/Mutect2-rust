@@ -38,6 +38,8 @@ const KNOWN: &[&str] = &[
     "-I", "-Infinity", "-L", "-LE", "-O", "-OBI", "-OBM", "-OVI", "-OVM", "-R", "-RF", "-V", "-VS", "-XL", "-XRF", "-bamout", "-encode", "--use-url-encoding", "-gcs-retries", "-h",
     "-imr", "-index", "-inf", "-ip", "-isr", "-ixp", "-jdk-deflater", "-jdk-inflater", "-matched", "-max-af", "-md", "-min-af", "-normal", "-ob-priors",
     "-segments", "-str", "-unique",
+    // GenomicsDBImport
+    "--merge-input-intervals", "--overwrite-existing-genomicsdb-workspace", "--genomicsdb-shared-posixfs-optimizations", "--consolidate", "--validate-sample-name-map", "--bypass-feature-reader", "--genomicsdb-use-gcs-hdfs-connector", "--genomicsdb-workspace-path", "--sample-name-map", "--reader-threads", "--max-num-intervals-to-import-in-parallel", "--genomicsdb-vcf-buffer-size", "--genomicsdb-segment-size", "--batch-size", "--genomicsdb-update-workspace-path", "--merge-contigs-into-num-partitions", "--header", "--avoid-nio", "--output-interval-list-to-file",
 ];
 
 /// GATK (Barclay) takes every argument name with one or two dashes (`--R`, `-variant`, `--stats`); the parsers

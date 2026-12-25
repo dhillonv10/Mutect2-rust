@@ -1,0 +1,278 @@
+{
+  "fields": [{
+    "name": "ID",
+    "type": ["char"],
+    "length": [{
+      "variable_length_descriptor": "var"
+    }]
+  }, {
+    "name": "AD",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }]
+  }, {
+    "name": "AF",
+    "type": ["Float"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "A"
+    }]
+  }, {
+    "name": "DP",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT", "INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "F1R2",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }]
+  }, {
+    "name": "F2R1",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }]
+  }, {
+    "name": "FAD",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }]
+  }, {
+    "name": "GQ",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "GT",
+    "type": ["int"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "PP"
+    }]
+  }, {
+    "name": "PGT",
+    "type": ["String"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "var"
+    }]
+  }, {
+    "name": "PID",
+    "type": ["String"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "var"
+    }]
+  }, {
+    "name": "PL",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "G"
+    }]
+  }, {
+    "name": "PS",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "SB",
+    "type": ["Integer"],
+    "vcf_field_class": ["FORMAT"],
+    "length": [{
+      "variable_length_descriptor": "4"
+    }]
+  }, {
+    "name": "AS_SB_TABLE",
+    "type": ["int"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }, {
+      "variable_length_descriptor": "var"
+    }],
+    "vcf_delimiter": ["|", ","],
+    "VCF_field_combine_operation": "element_wise_sum",
+    "disable_remap_missing_with_non_ref": true
+  }, {
+    "name": "AS_UNIQ_ALT_READ_COUNT",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "A"
+    }]
+  }, {
+    "name": "CONTQ",
+    "type": ["Float"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "ECNT",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "ECNTH",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "A"
+    }]
+  }, {
+    "name": "GERMQ",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "MBQ",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }]
+  }, {
+    "name": "MFRL",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }]
+  }, {
+    "name": "MMQ",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }]
+  }, {
+    "name": "MPOS",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "A"
+    }]
+  }, {
+    "name": "NALOD",
+    "type": ["Float"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "A"
+    }]
+  }, {
+    "name": "NCount",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "NLOD",
+    "type": ["Float"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "A"
+    }]
+  }, {
+    "name": "OCM",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "PON",
+    "type": ["Flag"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "POPAF",
+    "type": ["Float"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "A"
+    }]
+  }, {
+    "name": "ROQ",
+    "type": ["Float"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "RPA",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "R"
+    }]
+  }, {
+    "name": "RU",
+    "type": ["String"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "var"
+    }]
+  }, {
+    "name": "SEQQ",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "STR",
+    "type": ["Flag"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "STRANDQ",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "STRQ",
+    "type": ["Integer"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "1"
+    }]
+  }, {
+    "name": "TLOD",
+    "type": ["Float"],
+    "vcf_field_class": ["INFO"],
+    "length": [{
+      "variable_length_descriptor": "A"
+    }]
+  }],
+  "contigs": [{
+    "name": "20",
+    "length": "300000",
+    "tiledb_column_offset": "0"
+  }]
+}

@@ -402,6 +402,10 @@ pub fn run_genomicsdb_import(a: &ImportArgs) -> Res<ImportSummary> {
                     continue;
                 }
                 n_records += 1;
+                let symbolic = |x: &str| x.starts_with('<') || x.contains('[') || x.contains(']') || (x.len() > 1 && (x.starts_with('.') || x.ends_with('.')));
+                if f[3].len() >= 2 && alts.iter().all(|x| if symbolic(x) { *x == "<NON_REF>" } else { x.len() == f[3].len() }) {
+                    return Err(format!("A USER ERROR has occurred: Bad input: GenomicsDBImport does not support GVCFs with MNPs. MNP found at {}:{pos} in VCF {}", f[0], path.display()).into());
+                }
                 let off = contigs[ci].offset;
                 let (begin_col, end_col) = (off + pos - 1, off + end_pos - 1);
                 let mut values: Vec<Vec<u8>> = Vec::with_capacity(attrs.len());

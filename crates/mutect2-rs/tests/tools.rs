@@ -234,6 +234,58 @@ fn create_somatic_panel_of_normals() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// `gendb://` input and GenomicsDBImport. `gendb/ws` was written by GATK 4.6.1.0 GenomicsDBImport from the four
+/// single-sample VCFs (`-L 20:1-20000 -L 20:20001-300000 --batch-size 3`: one array, two fragments) and
+/// `gendb/pon.gatk.vcf` by GATK CreateSomaticPanelOfNormals from that workspace.
+#[test]
+fn genomicsdb_workspace_read_and_import_equal_gatk() {
+    let d = scratch("gendb");
+    let reference = bam("faa/mini20.fasta");
+    let expected = vcf_text(&fx("gendb/pon.gatk.vcf"));
+    // GATK's workspace
+    let out = p(&d, "pon.vcf");
+    run(&["CreateSomaticPanelOfNormals", "--quiet", "-V", &format!("gendb://{}", fx("gendb/ws")), "-R", &reference, "-O", &out]);
+    assert_eq!(vcf_text(&out), expected);
+    let e = run_err(&["CreateSomaticPanelOfNormals", "-V", &format!("gendb://{}", fx("gendb/ws")), "-O", &out]);
+    assert!(e.contains("You must provide a reference"), "{e}");
+    // a workspace of this port: the same JSON files, the same variants, the same panel
+    let ws = p(&d, "ws");
+    let mut args: Vec<String> = ["GenomicsDBImport", "--quiet", "--genomicsdb-workspace-path", &ws, "-L", "20:1-20000", "-L", "20:20001-300000", "--batch-size", "3"].iter().map(|s| s.to_string()).collect();
+    for v in ["normal_1", "normal_2", "normal_3", "tumor_3"] {
+        args.extend(["-V".to_string(), fx(&format!("gendb/{v}.vcf"))]);
+    }
+    run(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    for f in ["callset.json", "vidmap.json"] {
+        same_file(&Path::new(&ws).join(f), &fx(&format!("gendb/ws/{f}")));
+    }
+    let lines = |w: &str| {
+        let mut v = Vec::new();
+        m2_tools::gendb::for_each_line(Path::new(w), Some(Path::new(&reference)), &mut |l: &str| {
+            if !l.starts_with("##GATKCommandLine") && !l.starts_with("##Mutect2RsCommandLine") {
+                v.push(l.to_string());
+            }
+            Ok(())
+        })
+        .unwrap();
+        v
+    };
+    let (ours, gatk) = (lines(&ws), lines(&fx("gendb/ws")));
+    assert!(gatk.len() > 1400 && ours == gatk, "{} and {} lines", ours.len(), gatk.len());
+    let out2 = p(&d, "pon2.vcf");
+    run(&["CreateSomaticPanelOfNormals", "--quiet", "-V", &format!("gendb://{ws}"), "-R", &reference, "-O", &out2]);
+    assert_eq!(vcf_text(&out2), expected);
+    // an existing workspace is not overwritten, and MNPs are refused as by GATK
+    let e = run_err(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(e.contains("already exists"), "{e}");
+    let mnp = p(&d, "mnp.vcf");
+    let text = std::fs::read_to_string(fx("gendb/normal_1.vcf")).unwrap();
+    let header: String = text.lines().filter(|l| l.starts_with('#')).map(|l| format!("{l}\n")).collect();
+    std::fs::write(&mnp, format!("{header}20\t700\t.\tAC\tGT\t.\t.\tDP=1\tGT\t0/1\n")).unwrap();
+    let e = run_err(&["GenomicsDBImport", "--genomicsdb-workspace-path", &p(&d, "ws_mnp"), "-L", "20", "-V", &mnp]);
+    assert!(e.contains("does not support GVCFs with MNPs. MNP found at 20:700"), "{e}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn tabix_index_equals_gatk() {
     // GATK's own block-gzipped VCFs, indexed here: the same index as GATK wrote (hcc.vcf.gz has 249 records on two contigs)
