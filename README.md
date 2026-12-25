@@ -1,6 +1,6 @@
 # mutect2-rs
 
-A Rust port of **GATK Mutect2** (GATK 4.6.1.0), the somatic short-variant caller, and of the GATK tools that are run around it: filtering, contamination, read-orientation model, panel of normals, alignment-artifact filter and the mitochondria filters, and of the other steps of the Broad Mutect2 and mitochondria workflows (interval scattering, VCF and BAM merging, liftover, hard filtering, left-alignment, variant selection).
+A Rust port of **GATK Mutect2** (GATK 4.6.1.0), the somatic short-variant caller, and of the GATK tools that are run around it: filtering, contamination, read-orientation model, panel of normals, alignment-artifact filter and the mitochondria filters, and of the other steps of the Broad Mutect2, panel-of-normals, mitochondria and Funcotator workflows (interval scattering, VCF and BAM merging, liftover, hard filtering, left-alignment, variant selection, the DRAGstr model tools, `GenomicsDBImport`, and `Funcotator` for functional annotation).
 
 `mutect2-rs` writes VCF records and a `.stats` file that are **byte-identical** to GATK's. On the default caller path (17 benchmark configurations) it runs **11.6x-47.6x faster** in wall-clock time on 4 cores (4.4x-33x faster on a single thread) and uses **2.3x-5.4x less memory**. The other modes of the caller run 3.8x-13.9x faster and the 20 tools that were benchmarked 1.1x to over 100x faster; those measurements, and the few outputs that cannot be byte-identical, are under [Modes and companion tools](#modes-and-companion-tools).
 
