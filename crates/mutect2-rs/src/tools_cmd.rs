@@ -20,7 +20,7 @@ fn boxed(e: Box<dyn std::error::Error + Send + Sync>) -> Box<dyn std::error::Err
     e.to_string().into()
 }
 
-const TOOLS: &[&str] = &["CalculateContamination", "GatherPileupSummaries", "GetPileupSummaries", "CollectF1R2Counts", "GetNormalArtifactData", "GatherNormalArtifactData", "MergeMutectStats", "CreateSomaticPanelOfNormals", "IndexFeatureFile", "ComposeSTRTableFile", "CalibrateDragstrModel", "GetSampleName"];
+const TOOLS: &[&str] = &["CalculateContamination", "GatherPileupSummaries", "GetPileupSummaries", "CollectF1R2Counts", "GetNormalArtifactData", "GatherNormalArtifactData", "MergeMutectStats", "CreateSomaticPanelOfNormals", "IndexFeatureFile", "ComposeSTRTableFile", "CalibrateDragstrModel", "GetSampleName", "GenomicsDBImport"];
 
 /// Runs the subcommand named by the first argument, if it is one of this module's tools.
 pub fn dispatch() -> Option<Res<()>> {
@@ -38,6 +38,7 @@ pub fn dispatch() -> Option<Res<()>> {
         Some("ComposeSTRTableFile") => Some(compose_str_table_file(&argv)),
         Some("CalibrateDragstrModel") => Some(calibrate_dragstr_model(&argv)),
         Some("GetSampleName") => Some(get_sample_name(&argv)),
+        Some("GenomicsDBImport") => Some(genomicsdb_import(&argv)),
         _ => None,
     }
 }
@@ -411,6 +412,93 @@ fn java_url_encode(s: &str) -> String {
     out
 }
 
+/// `mutect2-rs GenomicsDBImport <args>`
+pub fn genomicsdb_import(argv: &[String]) -> Res<()> {
+    let usage = "mutect2-rs GenomicsDBImport - port of GATK GenomicsDBImport (new workspaces from single-sample VCFs)\n\n\
+usage: mutect2-rs GenomicsDBImport --genomicsdb-workspace-path DIR -L intervals (-V sample.vcf[.gz] ... | --sample-name-map FILE)\n\n\
+  --genomicsdb-workspace-path DIR    the workspace to create (must not exist)\n\
+  -V, --variant FILE                 single-sample VCF; repeatable\n\
+  --sample-name-map FILE             lines of sample<TAB>vcf[<TAB>index] instead of -V\n\
+  -L, --intervals X  -XL X  -ip N  -ixp N  -isr RULE  -imr RULE\n\
+                                     one array per interval\n\
+  --merge-input-intervals [BOOL]     one array per contig, spanning its intervals\n\
+  --batch-size N                     samples per fragment (0: all in one)\n\
+  --overwrite-existing-genomicsdb-workspace [BOOL]\n\
+  -R, --reference FILE               accepted\n\
+  accepted without effect: --reader-threads, --max-num-intervals-to-import-in-parallel, --consolidate,\n\
+  --genomicsdb-shared-posixfs-optimizations, --genomicsdb-vcf-buffer-size, --genomicsdb-segment-size,\n\
+  --validate-sample-name-map, --bypass-feature-reader, --genomicsdb-use-gcs-hdfs-connector\n\
+  not ported: --genomicsdb-update-workspace-path, --merge-contigs-into-num-partitions, --header, --avoid-nio,\n\
+  --output-interval-list-to-file, cloud paths\n\
+  --quiet\n";
+    let mut a = m2_tools::genomicsdb_import::ImportArgs::default();
+    let mut workspace = None::<String>;
+    let mut quiet = false;
+    let mut it = argv.iter().cloned().peekable();
+    while let Some(k) = it.next() {
+        let flag = |it: &mut std::iter::Peekable<std::iter::Cloned<std::slice::Iter<String>>>| -> bool {
+            match it.peek().map(|v| v.to_ascii_lowercase()) {
+                Some(v) if v == "true" || v == "false" => {
+                    it.next();
+                    v == "true"
+                }
+                _ => true,
+            }
+        };
+        match k.as_str() {
+            "--merge-input-intervals" => a.merge_input_intervals = flag(&mut it),
+            "--overwrite-existing-genomicsdb-workspace" => a.overwrite = flag(&mut it),
+            "--genomicsdb-shared-posixfs-optimizations" | "--consolidate" | "--validate-sample-name-map" | "--bypass-feature-reader" | "--genomicsdb-use-gcs-hdfs-connector" => {
+                flag(&mut it);
+            }
+            "--quiet" => quiet = true,
+            "-h" | "--help" => {
+                print!("{usage}");
+                return Ok(());
+            }
+            _ => {
+                let mut val = || it.next().ok_or_else(|| format!("missing value for {k}"));
+                match k.as_str() {
+                    "--genomicsdb-workspace-path" => workspace = Some(val()?),
+                    "-V" | "--variant" => a.variants.push(PathBuf::from(val()?)),
+                    "--sample-name-map" => a.sample_name_map = Some(PathBuf::from(val()?)),
+                    "-R" | "--reference" | "--reader-threads" | "--max-num-intervals-to-import-in-parallel" | "--genomicsdb-vcf-buffer-size" | "--genomicsdb-segment-size" => {
+                        val()?;
+                    }
+                    "-L" | "--intervals" => a.intervals.push(val()?),
+                    "-XL" | "--exclude-intervals" => a.exclude_intervals.push(val()?),
+                    "-ip" | "--interval-padding" => a.interval_padding = num(&k, val()?)?,
+                    "-ixp" | "--interval-exclusion-padding" => a.interval_exclusion_padding = num(&k, val()?)?,
+                    "-isr" | "--interval-set-rule" | "-imr" | "--interval-merging-rule" => {
+                        a.interval_rules.parse_arg(&k, &mut val).map_err(boxed)?;
+                    }
+                    "--batch-size" => a.batch_size = num(&k, val()?)?,
+                    "--genomicsdb-update-workspace-path" | "--merge-contigs-into-num-partitions" | "--header" | "--avoid-nio" | "--output-interval-list-to-file" => {
+                        return Err(format!("{k} is not ported (this GenomicsDBImport only creates new workspaces from VCF files)").into());
+                    }
+                    o => return Err(format!("unknown argument {o}\n\n{usage}").into()),
+                }
+            }
+        }
+    }
+    let workspace = workspace.ok_or_else(|| format!("--genomicsdb-workspace-path is required\n\n{usage}"))?;
+    if workspace.contains("://") {
+        return Err("cloud and URI workspace paths are not ported: give a local directory".into());
+    }
+    a.workspace = PathBuf::from(workspace);
+    if crate::out_cmd::OutOpts::from_env().vcf_command_line {
+        a.tool_header_lines = vec![
+            format!("##Mutect2RsCommandLine=<ID=GenomicsDBImport,Version=\"{}\",CommandLine=\"{}\">", env!("CARGO_PKG_VERSION"), std::env::args().collect::<Vec<_>>().join(" ").replace('"', "'")),
+            "##source=GenomicsDBImport".to_string(),
+        ];
+    }
+    let s = m2_tools::genomicsdb_import::run_genomicsdb_import(&a).map_err(boxed)?;
+    if !quiet {
+        eprintln!("GenomicsDBImport: {} samples, {} records ({} cells) in {} arrays written to {}", s.samples, s.records, s.cells, s.arrays, a.workspace.display());
+    }
+    Ok(())
+}
+
 /// `mutect2-rs GetSampleName <args>`: the distinct `SM` values of the read groups, in header order, one per line
 /// (no newline after the last, as GATK writes them).
 pub fn get_sample_name(argv: &[String]) -> Res<()> {
@@ -472,7 +560,7 @@ pub fn create_somatic_panel_of_normals(argv: &[String]) -> Res<()> {
     let usage = "mutect2-rs CreateSomaticPanelOfNormals - port of GATK CreateSomaticPanelOfNormals\n\n\
 usage: mutect2-rs CreateSomaticPanelOfNormals -V normals.vcf -O pon.vcf[.gz] [options]\n\n\
   -V, --variant FILE                 multi-sample VCF of the normals, each called by Mutect2 with --max-mnp-distance 0\n\
-                                     (GenomicsDB workspaces are not read: export one with SelectVariants -V gendb://...)\n\
+                                     or gendb://WORKSPACE, a GenomicsDB workspace of the normals (needs -R)\n\
   -O, --output FILE                  the panel of normals (.vcf, or .vcf.gz with a .tbi index)\n\
   --min-sample-count N               samples that must have the variant (2)\n\
   --germline-resource FILE           population VCF with AF, to keep germline variants out of the panel\n\

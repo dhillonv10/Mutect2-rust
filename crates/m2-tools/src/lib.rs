@@ -9,6 +9,7 @@ pub mod commons;
 pub mod compose_str_table;
 pub mod contamination;
 pub mod gendb;
+pub mod genomicsdb_import;
 pub mod get_pileup_summaries;
 pub mod intervals;
 pub mod locus;
