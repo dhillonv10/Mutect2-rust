@@ -16,6 +16,8 @@ both m2_dream4 "$H/mutect2_wdl.sh"
 NO_COMMAND_LINE=1 both m2_dream4_nocl "$H/mutect2_wdl.sh"
 TUMOR=$D/CEUTrio.HiSeq.WGS.b37.NA12878.20.21.bam NORMAL= INTERVALS="-L 20:10000000-10240000" both m2_na12878 "$H/mutect2_wdl.sh"
 NO_COMMAND_LINE=1 TUMOR=$D/CEUTrio.HiSeq.WGS.b37.NA12878.20.21.bam NORMAL= INTERVALS="-L 20:10000000-10240000" both m2_na12878_nocl "$H/mutect2_wdl.sh"
+# (the header of this call set lists every b37 contig, the chr20+21 reference does not: Funcotator, when FUNCO_DS is set, would refuse it)
+FUNCO_EXTRA_ARGS="${FUNCO_EXTRA_ARGS:-} --disable-sequence-dictionary-validation" \
 TUMOR=$D/hcc/HCC1143.20_21.bam NORMAL=$D/hcc/HCC1143_normal.20_21.bam CONTAM_VARIANTS= INTERVALS="-L 20:1000000-16000000 -L 21:30000000-45000000" both m2_hcc1143 "$H/mutect2_wdl.sh"
 # mitochondria WDL: real chrM reads (GATK test BAM, small) and simulated reads over the whole genome (make_mito_sim.py)
 BAM=$MITO_BAM SHIFTED_BAM=$MITO_SHIFTED_BAM both mito_na12878 "$H/mito_wdl.sh"

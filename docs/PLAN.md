@@ -107,7 +107,11 @@ All 13 stages are done. Stages 8-13 port what the stage 7 README listed as not p
     v19 (chr20+21 and complete) with the DREAM, HCC1143 and NA12878 call sets. Left out: segments (`SEG`,
     `FuncotateSegments`), `.tar.gz` and `gs://` data sources, Ensembl GTFs; the full Broad bundles were not
     downloaded (`crates/m2-funco/NOTES.md`).
-13. **Final pass 2.** As stage 7.
+13. **Final pass 2.** Done. Re-verification on the merged build: the stage 7 set of scripts (1,487
+    comparisons; every output line as in stage 7 except `--kmer-size 0`, identical since stage 8) and one batch
+    per tool of stages 8-12 (690 comparisons, whole workflows with Funcotator included); no regression. Tool
+    benchmarks extended to the DRAGstr, workflow, GenomicsDB and Funcotator tools; README, crate table and
+    licence notes brought up to date.
 
 ## Open items carried forward
 

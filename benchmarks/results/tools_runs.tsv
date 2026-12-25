@@ -172,3 +172,7 @@ timestamp	label	group	name	dataset	tool	threads	rep	rc	wall_s	user_s	sys_s	maxrs
 2026-12-24T10:51:34Z	faa_wex	tool	FilterAlignmentArtifacts	NA12878 exome filtered calls	rust	default	0	0	6.84	5.95	0.74	229.0	6888	0	vcf
 2026-12-24T10:51:41Z	faa_wex	tool	FilterAlignmentArtifacts	NA12878 exome filtered calls	rust	default	1	0	6.88	5.99	0.73	229.0	6888	0	vcf
 2026-12-24T10:51:48Z	faa_wex	tool	FilterAlignmentArtifacts	NA12878 exome filtered calls	rust	default	2	0	6.93	6.06	0.73	229.0	6888	0	vcf
+2026-12-25T07:59:21Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	gatk	default	0	0	11.49	13.96	0.63	372.0			
+2026-12-25T07:59:33Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	gatk	default	1	0	12.0	14.67	0.7	335.0			
+2026-12-25T07:59:45Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	gatk	default	2	0	11.63	14.12	0.61	374.0			
+2026-12-25T07:59:57Z	str_b37	wtool	ComposeSTRTableFile	b37 chr20+21 (111 Mb)	rust	default	0	0	5.46	5.37	0.08	129.0		1	zip

@@ -264,6 +264,28 @@ The row counts differ from the table at the top because the campaign table also 
 and repeated seeds. Nothing that was identical at the end of the campaign differs now. The scripts of the
 porting stages were re-run as well; their counts are in the README ("Re-verification of the final build").
 
+## Re-run on the final build (stage 13)
+
+After stage 12 (Funcotator) was merged, the same drivers were run once more with the final binary (GATK
+outputs cached where the arguments are the same; `c1.sh` and `c2b.sh` ran GATK again):
+
+| Driver | Comparisons | Identical | Both fail | Other |
+|---|---|---|---|---|
+| `c1.sh` integration-test scenarios | 83 | 83 | 0 | 0 |
+| `c2b.sh` sweep of the test resources | 210 | 64 | 140 | 6 (`.dict` required by GATK) |
+| `c3.sh` hg38 and other data | 14 | 14 | 0 | 0 |
+| `c5.sh`, `c5b.sh`, `c6.sh` companion tools | 77 | 70 | 4 | 3 (open differences 4 and 6) |
+| `rob.sh` malformed inputs | 91 | 21 | 54 | 16 (open difference 5; `--kmer-size 0` is identical since stage 8) |
+| `fuzz.py 777 50` | 99 | 96 | 1 | 2 (GATK crashes, open difference 4) |
+| `ffuzz.py 77 40` | 40 | 34 | 4 | 2 (index required by GATK) |
+| `pipe.py` whole workflow, 1 and 8 shards, two pairs | 4 | 4 | 0 | 0 |
+| inputs with different dictionaries | 16 | 13 | 2 | 1 (open difference 9) |
+
+Every line of every driver's output is the same as in the stage 7 run except the `--kmer-size 0` case of
+`rob.sh`. The scripts of the porting stages, including those of stages 8-12 (alignment-artifact filter
+leftovers, DRAGstr tools, workflow tools, GenomicsDB, Funcotator) and the whole-workflow drivers, were re-run
+as well; their counts are in the README ("Re-verification of the final build"). No regression was found.
+
 ## Not tested, and why
 
 * **A machine without AVX-512, or without AVX.** Only this machine was available. The kernel experiment

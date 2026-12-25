@@ -324,11 +324,11 @@ Each stage was ported from the GATK/htsjdk Java source and checked against the r
 
 ### Whole workflows
 
-`benchmarks/workflows/mutect2_wdl.sh` and `mito_wdl.sh` run the commands of the Broad WDLs task by task with one engine, each run feeding on its own intermediates; `compare.py` compares every file of an all-GATK run and an all-Rust run. Ten configurations (three data sets for `mutect2.wdl` with 4 shards each, real and simulated chrM reads for the mitochondria WDL) gave 440 files: 340 identical, 20 F1R2 archives that differ only in the column order of the alt histograms, 80 index files that cannot be compared as bytes in that run (Tribble indexes of VCFs whose command-line header lines differ in length, all identical in the runs without that line; and the `.bai` of Mutect2's own bamout), none different. Wall time of the whole chain, single runs on 4 cores: 57-95 s with GATK and 2-6 s with `mutect2-rs` for the Mutect2 workflow on small slices, 32-77 s against 2-16 s for the mitochondria workflow. The steps the port lacks (Funcotator; the alignment half of the mitochondria workflow) are not part of these runs, and the chrM data is small or simulated: [benchmarks/workflows/README.md](benchmarks/workflows/README.md).
+`benchmarks/workflows/mutect2_wdl.sh` and `mito_wdl.sh` run the commands of the Broad WDLs task by task with one engine, each run feeding on its own intermediates; `compare.py` compares every file of an all-GATK run and an all-Rust run. Ten configurations (three data sets for `mutect2.wdl` with 4 shards each, real and simulated chrM reads for the mitochondria WDL) gave 440 files: 340 identical, 20 F1R2 archives that differ only in the column order of the alt histograms, 80 index files that cannot be compared as bytes in that run (Tribble indexes of VCFs whose command-line header lines differ in length, all identical in the runs without that line; and the `.bai` of Mutect2's own bamout), none different. Wall time of the whole chain, single runs on 4 cores: 57-95 s with GATK and 2-6 s with `mutect2-rs` for the Mutect2 workflow on small slices, 32-77 s against 2-16 s for the mitochondria workflow. With `FUNCO_DS` set the Mutect2 driver also runs `Funcotator` on its final VCF (five more files in the re-run of the final build, all identical). The alignment half of the mitochondria workflow, which the port lacks, is not part of these runs, and the chrM data is small or simulated: [benchmarks/workflows/README.md](benchmarks/workflows/README.md).
 
 ### Re-verification of the final build
 
-After the last feature was merged, the comparison scripts of every porting stage were run again against GATK 4.6.1.0 with the final binary:
+After the last feature was merged (stage 13), the comparison scripts of every porting stage were run again against GATK 4.6.1.0 with the final binary. The first table is the set of scripts that was also run at the end of stage 7; the second is one batch of scripts for each tool added after it:
 
 | Area (scripts of the stage that ported it) | Comparisons | Identical | Both stop with the same error | Other |
 |---|--:|--:|--:|---|
@@ -350,9 +350,20 @@ After the last feature was merged, the comparison scripts of every porting stage
 | Random Mutect2 argument combinations (`fuzz.py`, seed 777) | 99 | 96 | 1 | 2: GATK crashes |
 | Random `FilterMutectCalls` argument combinations (`ffuzz.py`, seed 77) | 40 | 34 | 4 | 2: GATK demands an index |
 | Whole workflow, all-GATK against all-Rust, 1 and 8 shards, two pairs | 4 | 4 | 0 | - |
-| **Total** | **1,487** | **1,202** | **241** | **44** |
+| **Total** | **1,487** | **1,203** | **241** | **43** |
 
-Nothing that was identical when its feature was ported differs now. "Comparisons" counts lines of the scripts' output: one per VCF with its `.stats`, plus one per compared side file (BAM, graph, PairHMM dump) where a script checks those separately. The pass found one hang and one missing input check, both fixed (bugs 13 and 14 in [docs/realism.md](docs/realism.md)), and the disputed `--alleles very-small-gnomad.vcf` run on NA12878 WGS 20:10.0-10.4 Mb is identical (22,764 records). The 15-configuration regression (`benchmarks/validation/validate_all.sh`) is byte-identical with identical `.stats` on this build.
+| Area added in stages 8-12 | Comparisons | Identical | Both stop with the same error | Other |
+|---|--:|--:|--:|---|
+| `FilterAlignmentArtifacts` with `--bam-output`, read filters, several `-V` (VCF and realigned BAM, 303,000 BAM records) | 19 | 17 | 1 | 1: the BAM is identical, one VCF record is the tie case under caveats |
+| `ComposeSTRTableFile` (11 tables), `CalibrateDragstrModel` (57 runs, 9 of them parallel), chains table, parameters, Mutect2 (10) | 78 | 75 | 3 | - |
+| `LiftoverVcf` | 11 | 11 | 0 | - |
+| `GatherBamFiles`, `SortSam`, `BuildBamIndex` | 28 | 22 | 6 | - |
+| `gendb://` workspaces written by GATK, read by `CreateSomaticPanelOfNormals` and `SelectVariants` (7,134 records) | 5 | 5 | 0 | - |
+| `Funcotator`, 52 configurations as VCF and as MAF | 104 | 98 | 5 | 1: the malformed test VCF that only GATK's lazy genotype parsing accepts in MAF mode |
+| Whole workflows (`benchmarks/workflows/run_all.sh` with `FUNCO_DS`): files of the all-Rust chain against the all-GATK chain | 445 | 345 | 0 | 100: 20 F1R2 archives equal up to histogram column order, 80 index files not comparable as bytes |
+| **Total** | **690** | **573** | **15** | **102** |
+
+`SplitIntervals`, `GetSampleName`, `MergeVcfs`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` and `GenomicsDBImport` were run again as steps of the workflows and in the tool benchmarks (their outputs are compared with GATK's there). Nothing that was identical when its feature was ported differs now; this pass found no regression. "Comparisons" counts lines of the scripts' output: one per VCF with its `.stats`, plus one per compared side file (BAM, graph, PairHMM dump) where a script checks those separately. The stage 7 pass had found one hang and one missing input check, both fixed (bugs 13 and 14 in [docs/realism.md](docs/realism.md)), and the disputed `--alleles very-small-gnomad.vcf` run on NA12878 WGS 20:10.0-10.4 Mb is identical (22,764 records). The 15-configuration regression (`benchmarks/validation/validate_all.sh`) is byte-identical with identical `.stats` on this build.
 
 Reproducing the benchmarks (needs the GATK 4.6.1.0 jar and the test data; paths via `GATK_JAR` and `M2_DATA`):
 

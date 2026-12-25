@@ -122,9 +122,9 @@ def cfgs(P):
     wt("split_b37", "SplitIntervals", "chr20+21 into 50 lists", "SplitIntervals", ["-R", REF, "-L", "20", "-L", "21", "-scatter", "50", "-O", "{O}.intervals"], [("dir", "{O}.intervals")])
     wt("gsn_hcc", "GetSampleName", "HCC1143 tumor BAM", "GetSampleName", ["-I", HCC_T, "-O", "{O}.txt", "-encode"], [("bytes", "{O}.txt")])
     wt("mergevcfs_hcc", "MergeVcfs", "HCC1143 calls, 2 shards", "MergeVcfs", ["-I", P["hcc_20"], "-I", P["hcc_21"], "-O", "{O}.vcf"], [("vcf", "{O}.vcf")])
-    wt("gatherbam_hcc", "GatherBamFiles", "bamout BAM, 2 parts", "GatherBamFiles", ["-I", P["bamout"], "-I", P["bamout"], "-O", "{O}.bam", "-R", REF], [("bam", "{O}.bam")])
-    wt("sortsam_hcc", "SortSam", "bamout BAM", "SortSam", ["-I", P["bamout"], "-O", "{O}.bam", "--SORT_ORDER", "coordinate", "-VALIDATION_STRINGENCY", "LENIENT"], [("bam", "{O}.bam")])
-    wt("bamindex_hcc", "BuildBamIndex", "bamout BAM", "BuildBamIndex", ["-I", P["bamout"], "-O", "{O}.bai", "-VALIDATION_STRINGENCY", "LENIENT"], [("bytes", "{O}.bai")])
+    wt("gatherbam_wex", "GatherBamFiles", "NA12878 exome BAM (135 MB) + bamout BAM", "GatherBamFiles", ["-I", WEX, "-I", P["bamout"], "-O", "{O}.bam", "-R", REF], [("bam", "{O}.bam")])
+    wt("sortsam_wex", "SortSam", "NA12878 exome BAM (135 MB)", "SortSam", ["-I", WEX, "-O", "{O}.bam", "--SORT_ORDER", "coordinate", "-VALIDATION_STRINGENCY", "LENIENT"], [("bam", "{O}.bam")])
+    wt("bamindex_wex", "BuildBamIndex", "NA12878 exome BAM (135 MB)", "BuildBamIndex", ["-I", WEX, "-O", "{O}.bai", "-VALIDATION_STRINGENCY", "LENIENT"], [("bytes", "{O}.bai")])
     wt("vf_wex", "VariantFiltration", "NA12878 exome calls, 9,086 records", "VariantFiltration",
        ["-V", P["wex_unf"], "-O", "{O}.vcf", "--filter-expression", "DP < 20", "--filter-name", "lowDP", "--filter-expression", "TLOD < 6.3", "--filter-name", "lowTLOD"], [("vcf", "{O}.vcf")])
     wt("latv_wex", "LeftAlignAndTrimVariants", "NA12878 exome calls, 9,086 records", "LeftAlignAndTrimVariants",
