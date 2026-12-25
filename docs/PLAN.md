@@ -19,7 +19,7 @@ updated, pushed. Nothing is started in parallel with a running stage.
 | 8 | Leftovers: FilterAlignmentArtifacts `--bam-output`/read filters/multiple `-V`, `GetNormalArtifactData --max-depth-per-sample`, Tribble `.idx`, `kr`/`ti` flow tags, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL`, streaming resources without `-L`, cloud paths | `p4/leftovers` | done, merged |
 | 9 | DRAGstr tools: `ComposeSTRTableFile`, `CalibrateDragstrModel` | `p4/dragstr` | done |
 | 10 | Workflow tools used by the Broad Mutect2 and mitochondria WDLs: `SplitIntervals`, `GetSampleName`, `MergeVcfs`, `GatherBamFiles`/`SortSam`/`BuildBamIndex` (bamout merge), `LiftoverVcf`, `VariantFiltration`, `LeftAlignAndTrimVariants`, `SelectVariants` | `p4/wdl` | done |
-| 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | in progress (time-boxed to one usage window) |
+| 11 | GenomicsDB: `GenomicsDBImport` and `gendb://` input to `CreateSomaticPanelOfNormals` | `p4/gdb` | done for the panel-of-normals path (see stage 11 below) |
 | 12 | Funcotator (optional annotation step of the Mutect2 WDL) | `p4/funco` | not started |
 | 13 | Final pass 2: re-verification, README, benchmarks | `p4/final` | not started |
 
@@ -29,7 +29,7 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
 ## Stages
 
 1. **Companion tools.** `GetPileupSummaries`, `CalculateContamination`, `GatherPileupSummaries`,
-   `MergeMutectStats`, `CollectF1R2Counts`, `CreateSomaticPanelOfNormals` (VCF input; GenomicsDB out of scope),
+   `MergeMutectStats`, `CollectF1R2Counts`, `CreateSomaticPanelOfNormals` (VCF input; GenomicsDB added in stage 11),
    tabix index / MD5 outputs, `##contig assembly=` header attribute, `--sites-only-vcf-output`.
    Done when the all-Rust chain (call, learn priors, pileup summaries, contamination, filter) equals the all-GATK
    chain on the HCC1143 pair.
@@ -88,6 +88,15 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
 11. **GenomicsDB.** `GenomicsDBImport` and reading `gendb://` workspaces in `CreateSomaticPanelOfNormals`.
     GenomicsDB is MIT-licensed C++; FFI behind a cargo feature or a reader of the on-disk format, whichever
     can be verified. Done when the PoN built through GenomicsDB equals GATK's.
+    Done as a pure-Rust reader and writer of the on-disk format (crate `m2-gdb`, no native library, no cargo
+    feature): `GenomicsDBImport` for new workspaces from single-sample VCFs, `gendb://` in
+    `CreateSomaticPanelOfNormals`, and the plain `SelectVariants -V gendb://` export. Five workspaces written by
+    GATK and by the port hold the same cells and attribute values, with byte-identical `callset.json` and
+    `vidmap.json`; the panels and exports GATK and the port make from either side's workspaces are identical.
+    The workspace files themselves are not byte-identical (compressed bytes, fragment names, command-line
+    header line). Left out: workspace updates, `--merge-contigs-into-num-partitions`, `--header`, cloud
+    workspaces, FILTER values, HaplotypeCaller GVCF workspaces (`PL`, allele-specific raw annotations),
+    `gendb://` with `-L`, `--call-genotypes`, `gendb://` in other tools (`crates/m2-gdb/NOTES.md`).
 12. **Funcotator.** Largest item: data sources, GENCODE parsing, VCF and MAF output. Ported last so the rest
     does not wait on it; done when Funcotator output on the public data sources equals GATK's.
 13. **Final pass 2.** As stage 7.
@@ -102,8 +111,9 @@ Stages 1-7 are done. Stages 8-13 port what the stage 7 README listed as not port
 - DONE in stage 8: FilterAlignmentArtifacts `--bam-output`, read-filter arguments and multiple `-V`. 2 of 14,594 records differ where GATK itself is order-dependent.
 - DONE in stage 7: inputs whose BAMs have different sequence dictionaries (merged like `SamFileHeaderMerger`); `-RF` / `-XRF` / `-DF` in GetPileupSummaries, CollectF1R2Counts, GetNormalArtifactData; `-L` in CreateSomaticPanelOfNormals.
 - DONE in stage 8: Tribble `.idx` for uncompressed VCF output, `GetNormalArtifactData --max-depth-per-sample`, the `kr` / `ti` flow tag formats, `--kmer-size 0`, `--pair-hmm-implementation ORIGINAL` / `EXACT`, resources read on demand (tabix and Tribble index), remote inputs (`gs://`, `http(s)://`, `s3://`).
-- Left by stage 8: remote outputs, requester-pays buckets, `hdfs://`; a large resource without any index and the resource of `CreateSomaticPanelOfNormals` are still read into memory. Still not ported: GenomicsDB input. Remaining differences in what is accepted: docs/realism.md, "Open differences".
+- Left by stage 8: remote outputs, requester-pays buckets, `hdfs://`; a large resource without any index and the resource of `CreateSomaticPanelOfNormals` are still read into memory. Remaining differences in what is accepted: docs/realism.md, "Open differences".
 - Left by stage 10: the alignment half of the mitochondria WDL and `PrintReads`; `MergeSamFiles`, `GatherVcfs`; SAM/CRAM and record validation in `GatherBamFiles`/`SortSam`/`BuildBamIndex`; the index Mutect2 `--bam-output` writes is still htslib's (valid, but not htsjdk's chunk boundaries; `BuildBamIndex` on the bamout gives Picard's bytes).
+- Left by stage 11: GenomicsDB outside the Mutect2 panel-of-normals path (list in `crates/m2-gdb/NOTES.md`).
 - BWA is vendored from lh3/bwa branch `Apache2` (commit cb950614, Apache-2.0, the code GATK's JNI builds), behind cargo feature `bwa`.
 
 ## Rules for every stage

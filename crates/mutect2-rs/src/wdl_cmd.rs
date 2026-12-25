@@ -767,7 +767,8 @@ usage: mutect2-rs SelectVariants -V in.vcf -O out.vcf [-select EXPR ...] [-sn SA
   With -sn the AC, AN, AF and DP of the records are recomputed for the samples kept; alleles no sample carries\n\
   are removed with --remove-unused-alternates (PLs, GQ and AD follow; ploidy 1 and 2).\n\
 Not ported: --concordance, --discordance, --mendelian-violation (and -ped), --remove-fraction-genotypes (GATK\n\
-draws from an unseeded generator), --fully-decode, GenomicsDB inputs.\n";
+draws from an unseeded generator), --fully-decode. A GenomicsDB workspace (-V gendb://DIR, with -R) is exported\n\
+as it is: no selection arguments or intervals with it.\n";
 
 /// The values of a collection argument: a value that names a `.args` file stands for its lines.
 fn expand_args_file(value: String) -> Res<Vec<String>> {
